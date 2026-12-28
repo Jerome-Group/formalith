@@ -174,7 +174,7 @@ final class EnginesTests: XCTestCase {
         let sage = try configuredTool("FORMALITH_TEST_SAGE")
         let engine = Engines(configuration: .init(sage: sage))
         let run = try await engine.runScript("x = var('x')\nprint(factor(x^2 - 1))", language: .sage)
-        XCTAssertTrue(run.run.succeeded, run.run.standardError)
+        XCTAssertEqual(run.run.outcome, .exited(0), run.run.standardError)
         XCTAssertTrue(run.run.standardOutput.contains("x - 1"))
         XCTAssertTrue(run.run.standardOutput.contains("x + 1"))
         XCTAssertNotNil(run.versions["sage"])

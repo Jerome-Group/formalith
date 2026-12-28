@@ -74,7 +74,7 @@ extension Engines {
         language: ScriptLanguage = .python,
         files: [String: Data] = [:],
         path: String? = nil,
-        limits: RunLimits = .init()
+        limits: RunLimits = .init(timeout: 120)
     ) async throws -> ScriptResult {
         let sourcePath = path ?? (language == .sage ? "main.sage" : "main.py")
         var capturedInputs = files

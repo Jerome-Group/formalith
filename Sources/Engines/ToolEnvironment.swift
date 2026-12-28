@@ -5,7 +5,7 @@ struct ToolEnvironment: Sendable {
     let variables: [String: String]
 
     init(configuration: EngineConfiguration, primary: URL? = nil) {
-        let home = FileManager.default.homeDirectoryForCurrentUser
+        let home = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
         let defaults = ["/Library/TeX/texbin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
             .map { URL(fileURLWithPath: $0, isDirectory: true) }
         let user = [".local/bin", ".elan/bin"].map { home.appendingPathComponent($0, isDirectory: true) }
