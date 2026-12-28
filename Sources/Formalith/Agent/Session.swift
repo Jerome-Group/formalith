@@ -1,0 +1,221 @@
+import Foundation
+import Providers
+import Vault
+
+struct Question: Sendable {
+    var id = UUID()
+    var chat: UUID
+    var goal: UUID?
+    var text: String
+    var mode: TutorMode
+    var selection: Reference?
+    var additional: Set<UUID> = []
+    var annotate = false
+    var options: AgentOptions
+}
+
+struct Answer: Sendable {
+    var conversation: Saved
+    var turn: Turn
+    var annotation: Saved?
+}
+
+struct Session: Sendable {
+    let library: Library
+    var hooks = AgentHooks()
+
+    func ask(_ question: Question) async throws -> Answer {
+        try await hooks.prepare()
+        let state = try library.read()
+        guard let chat = state.current[question.chat], !chat.record.archived,
+              var dialogue = chat.record.content.conversation,
+              let prompt = question.text.nonempty else { throw Problem.message("Choose a chat and add a message.") }
+        guard question.goal.map({ state.current[$0]?.kind == .goal && chat.record.goals.contains($0) }) ?? true else { throw Problem.message("Select a conversation in this goal.") }
+        if let previous = dialogue.turns.first(where: { $0.id == question.id }) {
+            guard previous.question == prompt, previous.mode == question.mode, previous.passage == question.selection else {
+                throw Problem.message("This operation ID was used for another question.")
+            }
+            return Answer(conversation: chat, turn: previous)
+        }
+        if let ref = question.selection { _ = try library.dereference(ref) }
+        let manifest = state.context(workspace: library.id, goal: question.goal, selected: question.selection,
+                                     conversation: chat.id, additional: question.additional)
+        let options = question.options
+        let tools = WorkspaceTools(library: library, task: question.id, context: manifest, mode: question.mode, options: options, hooks: hooks)
+        var trace = AgentTrace(turn: question.id, manifest: manifest, access: options.access.rawValue,
+                               reviewChanges: options.reviewChanges, reviewDrafts: options.reviewDrafts)
+        var turn = Turn(id: question.id, mode: question.mode, question: prompt, passage: question.selection,
+                        context: manifest.excerpts.map(\.reference))
+        let request = try makeRequest(question, manifest: manifest, chat: dialogue)
+        turn.request = try library.vault.put(Codec.encode(trace))
+        dialogue.mode = question.mode
+        dialogue.turns.append(turn)
+        var starting = chat.record
+        starting.content = .conversation(dialogue)
+        if dialogue.turns.count == 1 && ["New chat", "Untitled chat"].contains(chat.title) { starting.title = prompt.clipped(65) }
+        try Task.checkCancellation()
+        let started = try library.save(starting, base: chat.revision, author: "You", operation: question.id)
+        await hooks.changed(started)
+        var mark: Saved?
+        do {
+            if question.annotate, let passage = question.selection {
+                let annotation = Annotation(passage: passage, question: prompt, conversation: chat.id, turn: turn.id)
+                let record = Record(title: prompt.clipped(90), content: .annotation(annotation), goals: chat.record.goals)
+                mark = try library.save(record)
+                if let mark { await hooks.changed(mark) }
+            }
+            await hooks.progress("Connecting")
+            let client = ProviderClient(codexExecutable: Device.codex)
+            let stream = client.stream(request) { call in try await tools.handle(call) }
+            var completed = false
+            for try await event in stream {
+                try Task.checkCancellation()
+                switch event {
+                case .request(let evidence):
+                    trace.requests.append(.init(boundary: evidence.boundary.rawValue, data: String(decoding: evidence.payload, as: UTF8.self)))
+                case .started(let info):
+                    turn.provider = Self.provider(info)
+                    await hooks.progress(turn.provider)
+                case .textDelta(let text):
+                    turn.answer += text
+                    await hooks.delta(text)
+                case .toolCall(let call):
+                    await hooks.progress(call.name.replacingOccurrences(of: "_", with: " ").capitalized)
+                case .completed(let completion):
+                    turn.provider = Self.provider(completion.execution)
+                    turn.answer = completion.text
+                    turn.trace = [completion.execution.sessionID, completion.execution.turnID, completion.finishReason].compactMap { $0 }.joined(separator: " · ")
+                    completed = true
+                }
+            }
+            try Task.checkCancellation()
+            guard completed else { throw Problem.message("The connection closed without a final answer.") }
+            turn.status = .finished
+        } catch {
+            turn.status = Task.isCancelled || error is CancellationError ? .cancelled : .failed
+            turn.trace = error.localizedDescription
+        }
+        await tools.finish()
+        trace.actions = await tools.actions
+        turn.tools = trace.actions
+        let ownChanges = await tools.changes
+        if turn.status == .finished {
+            do {
+                try await hooks.prepare()
+                let latest = try library.read()
+                let stale = manifest.revisions.contains { id, revision in
+                    latest.current[id]?.revision != (ownChanges[id] ?? revision)
+                }
+                if stale { turn.status = .stale }
+            } catch { turn.status = .stale }
+        }
+        turn.request = try library.vault.put(Codec.encode(trace))
+        let final = try finish(turn, in: started)
+        await hooks.changed(final)
+        if turn.status == .finished || turn.status == .stale {
+            if let original = mark, var annotation = original.record.content.annotation {
+                annotation.conversation = final.id
+                annotation.answer = Self.summary(turn.answer)
+                var record = original.record
+                record.content = .annotation(annotation)
+                do {
+                    let updated = try library.submit(record, target: original.ref, explanation: "Display a short answer and keep the original question.",
+                                                     role: "answer", turn: turn.id, review: options.reviewChanges || hooks.settings().reviewChanges)
+                    await hooks.changed(updated)
+                    if updated.kind == .annotation { mark = updated }
+                } catch is CancellationError {}
+            }
+        }
+        var saved = final
+        if turn.status == .finished, [.teach, .example, .proof, .research].contains(turn.mode),
+           await tools.draft == nil, turn.answer.nonempty != nil, !Task.isCancelled {
+            do { saved = try await retain(turn, chat: final, settings: options, previous: state) }
+            catch {
+                await hooks.progress("Chat retained. Couldn’t file the study note. \(error.localizedDescription)")
+            }
+        }
+        return Answer(conversation: saved, turn: turn, annotation: mark)
+    }
+
+    private func makeRequest(_ question: Question, manifest: ContextManifest, chat: Dialogue) throws -> ProviderRequest {
+        let settings = question.options
+        let history = chat.turns.suffix(14).map { turn in
+            "Learner: \(turn.question.clipped(3200))\nPrior response (\(turn.status.rawValue)): \(turn.answer.clipped(6000))"
+        }.joined(separator: "\n\n")
+        var input: [ProviderInput] = []
+        if let digest = question.selection?.region?.snapshot {
+            input.append(.image(ProviderImage(data: try library.vault.data(digest), format: .png)))
+        }
+        let materials = """
+        BEGIN REFERENCE MATERIAL
+        \(manifest.text)
+
+        Earlier discussion in this chat:
+        \(String(history.suffix(26_000)))
+        END REFERENCE MATERIAL
+
+        Current request:
+        \(question.text)
+        """
+        input.append(.text(materials))
+        let guidance = """
+        \(question.mode.systemPrompt)
+        \(settings.instructions)
+        This task uses \(settings.access.rawValue) in this workspace. Only request the operations needed for this turn. A proposed edit still awaits review. If a question concerns a selected passage, open with a direct answer that can stand on that passage. Then show the reasoning. For study sessions the host retains an explained draft automatically. Use save_note only for a distinct reusable result or if specifically requested.
+        """
+        return ProviderRequest(id: question.id, route: settings.route, model: settings.model, effort: settings.effort,
+                               instructions: guidance, input: input, tools: WorkspaceTools.tools)
+    }
+
+    private func finish(_ turn: Turn, in started: Saved) throws -> Saved {
+        if var latest = try? library.get(started.id), var dialogue = latest.record.content.conversation,
+           let index = dialogue.turns.firstIndex(where: { $0.id == turn.id }),
+           dialogue.turns[index].status == .started && dialogue.turns[index].question == turn.question {
+            dialogue.turns[index] = turn
+            latest.record.content = .conversation(dialogue)
+            do { return try library.save(latest.record, base: latest.revision, author: "Agent") }
+            catch VaultError.stale {}
+        }
+        var copy = turn
+        if copy.status == .finished { copy.status = .stale }
+        let alternate = Record(title: "Recovered · " + started.title.clipped(90),
+                               content: .conversation(Dialogue(turns: [copy], mode: turn.mode)), goals: started.record.goals)
+        return try library.save(alternate, author: "Recovered response")
+    }
+
+    private func retain(_ turn: Turn, chat: Saved, settings: AgentOptions, previous: LibraryState) async throws -> Saved {
+        guard var dialogue = chat.record.content.conversation else { return chat }
+        let prior = dialogue.study.flatMap { previous.current[$0] }
+        var note = prior?.record.content.note ?? Note(originGoal: chat.record.goals.first, blocks: [], draft: true)
+        let references = [turn.passage, chat.reference(block: turn.id, quote: turn.question)].compactMap { $0 }
+        note.blocks += [Block(role: .heading, text: turn.question.clipped(130), author: "You"),
+                        Block(role: .observation, text: turn.answer, citations: references, author: "Agent")]
+        var record = prior?.record ?? Record(title: chat.title, content: .note(note), goals: chat.record.goals)
+        record.content = .note(note)
+        let current = hooks.settings()
+        try await hooks.prepare()
+        let result = try library.submit(record, target: prior?.ref, explanation: "Study draft from \(chat.title)", role: "draft",
+                                        turn: turn.id, review: settings.reviewDrafts || settings.reviewChanges || current.reviewDrafts || current.reviewChanges)
+        await hooks.changed(result)
+        if result.kind == .note && dialogue.study == nil {
+            dialogue.study = result.id
+            var record = chat.record
+            record.content = .conversation(dialogue)
+            let updated = try library.save(record, base: chat.revision, author: "Formalith")
+            await hooks.changed(updated)
+            return updated
+        }
+        return chat
+    }
+
+    private static func provider(_ execution: ProviderExecution) -> String {
+        let route = execution.route == .codexChatGPT ? "Codex" : "API"
+        return ([route, execution.model, execution.effort]).compactMap { $0 }.joined(separator: " · ")
+    }
+
+    static func summary(_ answer: String) -> String {
+        let paragraphs = answer.components(separatedBy: "\n\n").compactMap(\.nonempty)
+        let first = paragraphs.first(where: { $0.count >= 32 && !$0.hasPrefix("#") }) ?? paragraphs.first ?? answer
+        return first.clipped(580)
+    }
+}

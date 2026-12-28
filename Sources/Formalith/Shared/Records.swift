@@ -327,6 +327,8 @@ struct Proposal: Codable, Hashable, Sendable {
     var turn: UUID?
     var heads: [String] = []
     var role = "edit"
+    var candidate: String?
+    var attachments: [String]?
 }
 
 enum Content: Codable, Hashable, Sendable {
@@ -414,6 +416,7 @@ struct Record: Codable, Hashable, Identifiable, Sendable {
         switch content {
         case .source(let value): values.append(value.original)
         case .annotation(let value): values.append(value.passage.region?.snapshot)
+        case .proposal(let value): values += value.attachments ?? []
         case .project(let value):
             for case .asset(let digest) in value.files.values { values.append(digest) }
         case .conversation(let value):

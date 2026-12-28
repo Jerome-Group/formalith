@@ -28,8 +28,7 @@ enum Device {
 
     static var search: URL? {
         let sibling = Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("formalith-search")
-        let built = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("Search/target/release/formalith-search")
-        return executable("formalith-search", preferred: [sibling, built].compactMap { $0 })
+        return executable("formalith-search", preferred: [sibling].compactMap { $0 })
     }
 
     static var tex: URL? {
