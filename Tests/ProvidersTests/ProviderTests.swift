@@ -65,6 +65,24 @@ final class ProviderTests: XCTestCase {
     }
 
     #if os(macOS)
+    func testLocalKeychainRoundTripForSyntheticEndpoint() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["FORMALITH_KEYCHAIN_LIVE_TEST"] == "1",
+                          "Requires a locally accessible macOS Keychain.")
+        let keys = ProviderKeychain()
+        let url = try XCTUnwrap(URL(string: "https://fixture.invalid/\(UUID().uuidString)/v1"))
+        let endpoint = OpenAIEndpoint(baseURL: url)
+        XCTAssertFalse(try keys.hasKey(for: endpoint))
+        defer { try? keys.remove(for: endpoint) }
+        try keys.save("synthetic-fixture", for: endpoint)
+        XCTAssertTrue(try keys.hasKey(for: endpoint))
+        XCTAssertFalse(try keys.hasKey(for: .init(baseURL: url.appendingPathComponent("other"))))
+        XCTAssertEqual(try keys.key(for: endpoint), "synthetic-fixture")
+        try keys.save("updated-synthetic-fixture", for: endpoint)
+        XCTAssertEqual(try keys.key(for: endpoint), "updated-synthetic-fixture")
+        try keys.remove(for: endpoint)
+        XCTAssertFalse(try keys.hasKey(for: endpoint))
+    }
+
     func testCancellingConsumerCancelsInstalledCodexToolHandler() async throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["FORMALITH_CODEX_LIVE_TEST"] == "1",
                           "Requires an installed, signed-in Codex CLI.")
