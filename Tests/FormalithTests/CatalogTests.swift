@@ -1,0 +1,281 @@
+import Foundation
+import Vault
+import XCTest
+@testable import Formalith
+
+final class CatalogTests: XCTestCase {
+    func testPDFIntakePreservesOriginalAndOutlinePagesInLibrary() throws {
+        let workspace = try makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: workspace.folder) }
+        let filename = "Supplied group theory lecture.pdf"
+        let input = workspace.folder.appendingPathComponent(filename)
+        let bytes = makePDF()
+        try bytes.write(to: input)
+
+        let records = try Catalog.importFile(input, into: workspace.library.vault, kind: .lecture)
+        let record = try XCTUnwrap(records.first)
+        let saved = try workspace.library.save(record)
+        let reloaded = try workspace.library.get(saved.id).record
+        let source = try information(in: reloaded)
+        XCTAssertEqual(reloaded.title, "Group theory lecture notes")
+        XCTAssertEqual(source.filename, filename)
+        XCTAssertEqual(source.authors, "Ada Example")
+        XCTAssertEqual(source.doi, "10.1234/groups")
+        XCTAssertEqual(source.rights, .unknown)
+        XCTAssertEqual(source.pages, 4)
+        XCTAssertEqual(source.units.map(\.title), ["Groups", "Groups › Examples", "Quotients"])
+        XCTAssertEqual(source.units.map(\.first), [1, 2, 3])
+        XCTAssertEqual(source.units.map(\.last), [2, 2, 4])
+        XCTAssertEqual(try source.original.map(workspace.library.vault.data), bytes)
+        XCTAssertTrue(source.provenance.contains(bytes.digest))
+        XCTAssertTrue(reloaded.tags.contains("algebra"))
+        let alias = try Catalog.exportFilename(for: reloaded)
+        XCTAssertEqual(alias, try Catalog.exportFilename(for: record))
+        XCTAssertTrue(alias.hasPrefix("lecture_group-theory-lecture-notes_v1_"))
+        XCTAssertTrue(alias.hasSuffix(".pdf"))
+        XCTAssertNotEqual(alias, try Catalog.exportFilename(for: Record(title: reloaded.title, content: reloaded.content)))
+        XCTAssertThrowsError(try Catalog.importFile(workspace.folder, into: workspace.library.vault))
+    }
+
+    func testBibliographyRoundTripPreservesPublicationDetailsAndSeparatesCitationAsset() throws {
+        let workspace = try makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: workspace.folder) }
+        let input = workspace.folder.appendingPathComponent("collection.bib")
+        let fixture = #"""
+        @string{j = "Algebra " # "Letters"}
+        @article{doe2024,
+          title={On {Hecke} algebras and \{flags\}},
+          author={Doe, Jane and Coe, John}, year=2024, journal=j, volume=8, number=2,
+          pages={12--20}, doi={https://doi.org/10.1234/FLAGS}, issn={1234-5678},
+          abstract="Algebraic examples with {nested \"quotation\"}.",
+          keywords={groups, flags}
+        }
+        @book{another, title = {A textbook}, isbn = {1234567890123}, editor = "E, Editor"}
+        """#.utf8Data
+        try fixture.write(to: input)
+
+        let records = try Catalog.importFile(input, into: workspace.library.vault)
+        XCTAssertEqual(records.count, 2)
+        let record = records[0]
+        let source = try information(in: record)
+        XCTAssertNil(source.original)
+        XCTAssertEqual(source.access, "Metadata only")
+        XCTAssertEqual(try source.citationAsset.map(workspace.library.vault.data), fixture)
+        XCTAssertEqual(record.assets, [fixture.digest])
+        XCTAssertEqual(record.title, "On Hecke algebras and {flags}")
+        XCTAssertEqual(source.bibliography?.container, "Algebra Letters")
+        XCTAssertEqual(source.doi, "10.1234/flags")
+        XCTAssertEqual(source.authors, "Doe, Jane and Coe, John")
+        XCTAssertEqual(source.year, "2024")
+        XCTAssertEqual(source.bibliography?.volume, "8")
+        XCTAssertEqual(source.bibliography?.issue, "2")
+        XCTAssertEqual(source.bibliography?.pages, "12--20")
+        XCTAssertEqual(source.bibliography?.issn, "1234-5678")
+        XCTAssertEqual(try information(in: records[1]).type, .textbook)
+
+        for format in Catalog.BibliographyFormat.allCases {
+            let representation = try Catalog.export(records, as: format)
+            let roundTrip = try Catalog.importBibliography(representation, as: format, locator: "fixture")
+            XCTAssertEqual(roundTrip.map(\.title), records.map(\.title))
+            XCTAssertEqual(try information(in: roundTrip[0]).bibliography, source.bibliography)
+            XCTAssertEqual(try information(in: roundTrip[1]).bibliography, try information(in: records[1]).bibliography)
+            XCTAssertEqual(try information(in: roundTrip[0]).authors, source.authors)
+        }
+
+        XCTAssertThrowsError(try Catalog.importBibliography("@article{x, title={broken}".utf8Data, as: .bibtex, locator: "fixture"))
+        XCTAssertThrowsError(try Catalog.importBibliography("TY  - JOUR\nTI  - broken".utf8Data, as: .ris, locator: "fixture"))
+    }
+
+    func testMarkdownKeepsUploadedBytesAndSeparatesObservedFromInferredFields() throws {
+        let workspace = try makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: workspace.folder) }
+        let input = workspace.folder.appendingPathComponent("lecture_notes.md")
+        let bytes = "# Lecture notes on probability\n\nDOI: 10.5072/notes.\n".utf8Data
+        try bytes.write(to: input)
+        let record = try XCTUnwrap(Catalog.importFile(input, into: workspace.library.vault).first)
+        let source = try information(in: record)
+        XCTAssertEqual(record.title, "Lecture notes on probability")
+        XCTAssertEqual(source.type, .lecture)
+        XCTAssertEqual(source.doi, "10.5072/notes")
+        XCTAssertEqual(record.tags, ["probability"])
+        XCTAssertEqual(try source.original.map(workspace.library.vault.data), bytes)
+        XCTAssertTrue(source.catalogEvidence?.contains { $0.basis == .inferred && $0.fields.contains("doi") } == true)
+    }
+
+    func testCrossrefDoesNotTreatTextMiningOrDifferentVersionAsDownloadPermission() throws {
+        let response = #"""
+        {"message":{"items":[
+          {"DOI":"10.1234/oa","title":["Algebra &amp; geometry"],"type":"journal-article",
+           "author":[{"given":"Jane","family":"Doe"}],"published":{"date-parts":[[2023,2]]},
+           "container-title":["Geometry Letters"],"publisher":"Scholarly press",
+           "license":[{"URL":"https://creativecommons.org/licenses/by/4.0/","content-version":"vor","delay-in-days":0}],
+           "link":[{"URL":"https://journals.example.org/open.pdf","content-version":"vor","content-type":"application/pdf"}]},
+          {"DOI":"10.1234/other","title":["Restricted"],"type":"journal-article","issued":{"date-parts":[[null]]},
+           "license":[{"URL":"https://creativecommons.org/licenses/by/4.0/","content-version":"am","delay-in-days":0}],
+           "link":[{"URL":"https://journals.example.org/restricted.pdf","content-version":"vor","content-type":"application/pdf"},
+                   {"URL":"https://journals.example.org/mining.pdf","content-version":"am","content-type":"application/pdf","intended-application":"text-mining"},
+                   {"URL":"http://journals.example.org/insecure.pdf","content-version":"am","content-type":"application/pdf"}]}
+        ]}}
+        """#.utf8Data
+        let results = try Catalog.crossrefRecords(response)
+        XCTAssertEqual(results.count, 2)
+        let open = try information(in: results[0])
+        let restricted = try information(in: results[1])
+        XCTAssertEqual(results[0].title, "Algebra & geometry")
+        XCTAssertEqual(open.openPDF, "https://journals.example.org/open.pdf")
+        XCTAssertEqual(open.rights, .openAccess)
+        XCTAssertEqual(open.bibliography?.container, "Geometry Letters")
+        XCTAssertEqual(open.authors, "Doe, Jane")
+        XCTAssertEqual(open.year, "2023")
+        XCTAssertNil(open.original)
+        XCTAssertNil(restricted.openPDF)
+        XCTAssertEqual(restricted.rights, .unknown)
+        XCTAssertNil(restricted.original)
+        XCTAssertEqual(restricted.year, "")
+    }
+
+    func testArXivVersionAndPublicAccessAreIndependentOfReuseLicense() throws {
+        let payload = #"""
+        <feed xmlns="http://www.w3.org/2005/Atom" xmlns:arxiv="http://arxiv.org/schemas/atom">
+          <entry>
+            <id>http://arxiv.org/abs/math/0301234v2</id>
+            <title>  Homology &amp; examples </title>
+            <published>2003-01-01T00:00:00Z</published>
+            <summary> The abstract. </summary><author><name>Ada Example</name></author>
+            <link href="https://arxiv.org/pdf/math/0301234v2" title="pdf" type="application/pdf"/>
+            <category term="math.AT"/>
+            <arxiv:doi>10.1234/homology</arxiv:doi>
+          </entry>
+          <entry>
+            <id>http://arxiv.org/abs/2301.01234v2</id><title>Different version</title>
+            <link href="https://arxiv.org/pdf/2301.01234v1" title="pdf" type="application/pdf"/>
+          </entry>
+        </feed>
+        """#.utf8Data
+        let records = try Catalog.arxivRecords(payload)
+        XCTAssertEqual(records.count, 2)
+        let first = try information(in: records[0])
+        XCTAssertEqual(records[0].title, "Homology & examples")
+        XCTAssertEqual(records[0].tags, ["topology", "math.AT"])
+        XCTAssertEqual(first.rights, .openAccess)
+        XCTAssertEqual(first.licence, "")
+        XCTAssertEqual(first.openPDF, "https://arxiv.org/pdf/math/0301234v2")
+        XCTAssertEqual(first.url, "https://arxiv.org/abs/math/0301234v2")
+        XCTAssertEqual(first.doi, "10.1234/homology")
+        XCTAssertNil(first.original)
+        XCTAssertNil(try information(in: records[1]).openPDF)
+    }
+
+    func testDOIEnrichmentRefusesMismatchedIdentityAndPreservesUserData() throws {
+        var local = Source()
+        local.doi = "DOI:10.1234/EXAMPLE"
+        local.authors = "Author supplied by user"
+        local.provenance = "User-entered source"
+        var remote = Source()
+        remote.doi = "10.1234/example"
+        remote.authors = "Remote metadata"
+        remote.year = "2025"
+        remote.provenance = "Crossref record"
+        let item = Record(title: "An introduction to group theory", content: .source(local))
+        let unrelated = Record(title: "A result in differential equations", content: .source(remote))
+        XCTAssertThrowsError(try Catalog.mergeDOILookup(item, hit: unrelated))
+        let hit = Record(title: "An Introduction to Group Theory!", content: .source(remote))
+        let revised = try Catalog.mergeDOILookup(item, hit: hit)
+        XCTAssertEqual(revised.id, item.id)
+        XCTAssertEqual(revised.title, item.title)
+        let source = try information(in: revised)
+        XCTAssertEqual(source.authors, local.authors)
+        XCTAssertEqual(source.doi, remote.doi)
+        XCTAssertEqual(source.year, "2025")
+        XCTAssertEqual(source.provenance, "User-entered source\nCrossref record")
+        XCTAssertEqual(try Catalog.mergeDOILookup(revised, hit: hit), revised)
+        remote.doi = "10.1234/wrong"
+        XCTAssertThrowsError(try Catalog.mergeDOILookup(item, hit: Record(title: item.title, content: .source(remote))))
+    }
+
+    func testProtectedAndNonPublicLinksCannotEnterDownloadPath() async throws {
+        for invalid in ["http://arxiv.org/pdf/test", "https://localhost/test", "https://127.0.0.1/test",
+                        "https://[::1]/test", "https://user@arxiv.org/pdf/test", "https://arxiv.org:8443/pdf/test"] {
+            XCTAssertFalse(CatalogHTTP.isPublicHTTPS(try XCTUnwrap(URL(string: invalid))))
+        }
+        XCTAssertTrue(CatalogHTTP.isPublicHTTPS(try XCTUnwrap(URL(string: "https://arxiv.org/pdf/test"))))
+
+        let workspace = try makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: workspace.folder) }
+        var source = Source()
+        source.openPDF = "https://arxiv.org/pdf/test"
+        source.rights = .openAccess
+        let record = Record(title: "An unevidenced link", content: .source(source))
+        do {
+            _ = try await Catalog.downloadPDF(for: record, into: workspace.library.vault)
+            XCTFail("The path fetched a PDF without provider evidence.")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("advertised open-access PDF"))
+        }
+        XCTAssertTrue(try workspace.library.read().active.isEmpty)
+    }
+
+    func testMSCQuotedTableSearchAndSuggestions() throws {
+        let bytes = [
+            "code\ttext\tdescription",
+            "\"20-XX\"\t\"Group theory\"\t\"Group theory\"",
+            "\"20Cxx\"\t\"Representation theory of groups\"\t\"Representations\"",
+            "\"20C08\"\t\"Hecke algebras\"\t\"Structures with \"\"parameters\"\" and\ta quoted tab\"",
+            "\"54-XX\"\t\"General topology\"\t\"General topology\"",
+        ].joined(separator: "\r\n").utf8Data
+        let catalog = try MSCCatalog(data: bytes)
+        XCTAssertEqual(catalog.search("").map(\.code), ["20-XX", "54-XX"])
+        XCTAssertEqual(catalog.search("20c").map(\.code), ["20C08", "20Cxx"])
+        XCTAssertEqual(catalog.search("Hecke").map(\.code), ["20C08"])
+        XCTAssertEqual(catalog.search("quoted tab").first?.code, "20C08")
+        XCTAssertEqual(catalog["20C08"]?.parentCode, "20Cxx")
+        XCTAssertEqual(catalog["20C08"]?.description, "Structures with \"parameters\" and\ta quoted tab")
+        let record = Record(title: "Hecke algebras over finite fields", content: .source(Source()))
+        XCTAssertEqual(catalog.suggest(for: record).first?.code, "20C08")
+        XCTAssertThrowsError(try MSCCatalog(data: "code\ttext\tdescription\n20C08\t\"unfinished".utf8Data))
+        let legacy = Data("code\ttext\tdescription\n03F40\tG".utf8) + Data([0xf6]) + Data("del numberings\tNumberings\n".utf8)
+        XCTAssertEqual(try MSCCatalog(data: legacy)["03F40"]?.title, "Gödel numberings")
+    }
+
+    private func information(in record: Record) throws -> Source {
+        guard case .source(let info) = record.content else { throw Problem.message("Expected a source.") }
+        return info
+    }
+
+    private func makeWorkspace() throws -> (folder: URL, library: Library) {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let folder = root.appendingPathComponent(".build/catalog-tests", isDirectory: true)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return (folder, try Library(folder.appendingPathComponent("workspace"), create: true))
+    }
+
+    private func makePDF() -> Data {
+        let page = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 12 0 R /Resources << >> >>"
+        let objects = [
+            "<< /Type /Catalog /Pages 2 0 R /Outlines 7 0 R >>",
+            "<< /Type /Pages /Count 4 /Kids [3 0 R 4 0 R 5 0 R 6 0 R] >>",
+            page, page, page, page,
+            "<< /Type /Outlines /First 8 0 R /Last 10 0 R /Count 3 >>",
+            "<< /Title (Groups) /Parent 7 0 R /Next 10 0 R /First 9 0 R /Last 9 0 R /Count 1 /Dest [3 0 R /Fit] >>",
+            "<< /Title (Examples) /Parent 8 0 R /Dest [4 0 R /Fit] >>",
+            "<< /Title (Quotients) /Parent 7 0 R /Prev 8 0 R /Dest [5 0 R /Fit] >>",
+            "<< /Title (Group theory lecture notes) /Author (Ada Example) /Subject (DOI: 10.1234/groups) >>",
+            "<< /Length 4 >>\nstream\nq\nQ\nendstream",
+        ]
+        var pdf = "%PDF-1.4\n".utf8Data
+        var offsets: [Int] = []
+        for (index, object) in objects.enumerated() {
+            offsets.append(pdf.count)
+            pdf.append("\(index + 1) 0 obj\n\(object)\nendobj\n".utf8Data)
+        }
+        let xref = pdf.count
+        let count = objects.count + 1
+        pdf.append("xref\n0 \(count)\n0000000000 65535 f \n".utf8Data)
+        for offset in offsets {
+            pdf.append(String(format: "%010d 00000 n \n", offset).utf8Data)
+        }
+        pdf.append("trailer\n<< /Size \(count) /Root 1 0 R /Info 11 0 R >>\nstartxref\n\(xref)\n%%EOF\n".utf8Data)
+        return pdf
+    }
+}

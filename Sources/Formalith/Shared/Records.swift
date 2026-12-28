@@ -103,6 +103,32 @@ struct Milestone: Codable, Identifiable, Hashable, Sendable {
     var author = "You"
 }
 
+enum CatalogRights: String, Codable, Hashable, Sendable {
+    case unknown, openAccess
+}
+
+struct CatalogEvidence: Codable, Hashable, Sendable {
+    enum Basis: String, Codable, Hashable, Sendable {
+        case observed, inferred, reported
+    }
+
+    var fields: [String]
+    var locator: String
+    var basis: Basis
+    var observedAt = Date()
+}
+
+struct CatalogBibliography: Codable, Hashable, Sendable {
+    var type: String?
+    var container: String?
+    var volume: String?
+    var issue: String?
+    var pages: String?
+    var editor: String?
+    var isbn: String?
+    var issn: String?
+}
+
 struct Source: Codable, Hashable, Sendable {
     enum Kind: String, CaseIterable, Codable, Sendable {
         case paper = "Paper", textbook = "Textbook", lecture = "Lecture", syllabus = "Syllabus"
@@ -130,6 +156,11 @@ struct Source: Codable, Hashable, Sendable {
     var substitutions: [Substitution] = []
     var citationKey = ""
     var ruleVersion = 1
+    var openPDF: String?
+    var rights: CatalogRights?
+    var catalogEvidence: [CatalogEvidence]?
+    var bibliography: CatalogBibliography?
+    var citationAsset: String?
 
     var isPDF: Bool { filename.lowercased().hasSuffix(".pdf") }
     var access: String { original == nil ? "Metadata only" : "Local copy" }
@@ -414,7 +445,7 @@ struct Record: Codable, Hashable, Identifiable, Sendable {
     var assets: [String] {
         var values: [String?] = []
         switch content {
-        case .source(let value): values.append(value.original)
+        case .source(let value): values += [value.original, value.citationAsset]
         case .annotation(let value): values.append(value.passage.region?.snapshot)
         case .proposal(let value): values += value.attachments ?? []
         case .project(let value):
