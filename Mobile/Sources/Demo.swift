@@ -1,0 +1,237 @@
+import Foundation
+import PDFKit
+import UIKit
+
+extension MobileDisk {
+    func makeDemo() async throws -> WorkspaceSession {
+        let parser = await DemoPaper.make()
+        let opened = try create("Algebra notebook")
+        let store = try Library(libraryURL(for: opened.folder.id))
+        let sourceAsset = try store.vault.put(parser)
+        let units = [SourceUnit(title: "Finite groups and actions", first: 1, last: 1),
+                     SourceUnit(title: "Orbits and stabilizers", first: 2, last: 2)]
+        let paper = try store.save(Record(title: "Symmetry and group actions", content: .source(Source(
+            type: .notes, filename: "Symmetry and group actions.pdf", original: sourceAsset, authors: "Formalith",
+            abstract: "Two short pages on group actions, orbits, and stabilizers.", provenance: "Built-in sample", pages: 2, units: units
+        ))))
+        let reference = paper.reference(page: 2, unit: units[1].id, quote: "An orbit has one point for each left coset of the stabilizer.")
+        let goal = try store.save(Record(title: "Understand orbit–stabilizer", content: .goal(Goal(
+            objective: "Explain why the orbit of $x$ has one point for each coset of its stabilizer.",
+            notation: "$G_x$ denotes the subgroup of elements fixing $x$.",
+            questions: "How does the counting argument change when the group is infinite?",
+            progress: "Identified the fibers of the orbit map.",
+            path: [
+                Milestone(title: "Define an action and identify an orbit", stage: .done),
+                Milestone(title: "Construct the coset map", reason: "The fibers identify precisely which group elements move x to the same point.", source: reference, stage: .reading),
+                Milestone(title: "Read Burnside’s lemma after the counting proof")
+            ], primarySource: paper.id
+        ))))
+        try store.save(Record(title: "Counting a symmetry orbit", content: .note(Note(type: .argument, originGoal: goal.id, blocks: [
+            Block(role: .heading, text: "The orbit map"),
+            Block(role: .definition, text: #"Let $G$ act on a set $X$. The **stabilizer** of $x$ is $G_x=\{g\in G:g\cdot x=x\}$."#),
+            Block(role: .equation, text: #"G/G_x \longrightarrow G\cdot x,\qquad gG_x\longmapsto g\cdot x"#),
+            Block(role: .proof, text: #"The equality $g\cdot x=h\cdot x$ holds exactly when $h^{-1}g\in G_x$. Hence this map is well-defined and injective. Surjectivity follows from the definition of the orbit."#),
+            Block(role: .example, text: #"The rotation group $C_4$ acts on the vertices of a square. The orbit of one vertex has size $4$, and the stabilizer has size $1$."#),
+            Block(role: .question, text: "What changes if we include reflections?")
+        ], sources: [reference])), goals: [goal.id], tags: ["group theory"]))
+        var project = Project.starter(.script)
+        project.files[project.root] = .text("""
+        rotations = range(4)
+        orbit = {(g + 0) % 4 for g in rotations}
+        stabilizer = {g for g in rotations if (g + 0) % 4 == 0}
+        print(f"Orbit: {sorted(orbit)}")
+        print(f"Stabilizer: {sorted(stabilizer)}")
+        """)
+        let experiment = try store.save(Record(title: "Rotate the square", content: .project(project), goals: [goal.id]))
+        try store.save(Record(title: "Rotation orbit example", content: .result(ResultRecord(
+            input: experiment.reference(file: project.root), source: "Built-in sample", action: "Python example",
+            state: .completed, output: "Orbit: [0, 1, 2, 3]\nStabilizer: [0]", environment: "Example transcript"
+        )), goals: [goal.id]))
+        try store.save(Record(title: "Why the coset matters", content: .conversation(Dialogue(turns: [
+            Turn(mode: .discuss, question: "Why do we use left cosets here?",
+                 answer: #"The fiber through $g$ consists of the elements $gh$ with $h\in G_x$. This is the left coset $gG_x$."#,
+                 passage: reference, status: .finished, provider: "Built-in sample")
+        ])), goals: [goal.id]))
+        return try refresh()
+    }
+}
+
+@MainActor
+private enum DemoPaper {
+    static func make() -> Data {
+        let page = CGRect(x: 0, y: 0, width: 612, height: 792)
+        let renderer = UIGraphicsPDFRenderer(bounds: page)
+        return renderer.pdfData { context in
+            let pages = [
+                ("Symmetry and group actions", "An action turns abstract multiplication into transformations of a set.",
+                ["A group action of G on X assigns to each g in G a transformation of X. The identity acts as the identity map, and multiplying elements agrees with composing transformations.",
+                 "Example. Rotate a square through multiples of a quarter-turn. Adding the number of quarter-turns gives the same result as applying the rotations in sequence.",
+                 "For a fixed point x, its orbit is the set of points reachable by applying every group element. The stabilizer is the set of group elements that fix x."]),
+                ("Orbits and stabilizers", "Fibers of the orbit map give the counting formula.",
+                ["An orbit has one point for each left coset of the stabilizer.",
+                 "To see this, fix x. Group elements g and h have the same value at x exactly when the element h⁻¹g fixes x. Therefore the fiber of g is the coset gGₓ.",
+                 "If G is finite, each of these cosets has the same number of elements. Counting all fibers yields |G| = |Gₓ| · |G·x|."])
+            ]
+            for (index, (title, subtitle, paragraphs)) in pages.enumerated() {
+                context.beginPage()
+                UIColor(red: 0.99, green: 0.983, blue: 0.95, alpha: 1).setFill()
+                context.fill(page)
+                word("FORMALITH  /  STUDY NOTES", at: CGRect(x: 64, y: 62, width: 480, height: 24),
+                     font: .systemFont(ofSize: 12, weight: .semibold), color: .systemTeal)
+                word(title, at: CGRect(x: 64, y: 110, width: 480, height: 90),
+                     font: UIFont(name: "Georgia", size: 36) ?? .systemFont(ofSize: 36), color: .black)
+                word(subtitle, at: CGRect(x: 64, y: 167, width: 480, height: 70),
+                     font: .systemFont(ofSize: 17), color: .darkGray)
+                for (line, paragraph) in paragraphs.enumerated() {
+                    word(paragraph, at: CGRect(x: 64, y: 235 + line * 122, width: 480, height: 117),
+                         font: UIFont(name: "Georgia", size: 18) ?? .systemFont(ofSize: 18), color: .black)
+                }
+                word("\(index + 1)", at: CGRect(x: 64, y: 723, width: 470, height: 30),
+                     font: .systemFont(ofSize: 14), color: .darkGray)
+            }
+        }
+    }
+
+    private static func word(_ text: String, at rect: CGRect, font: UIFont, color: UIColor) {
+        let layout = NSMutableParagraphStyle()
+        layout.lineSpacing = 5
+        (text as NSString).draw(in: rect, withAttributes: [.font: font, .foregroundColor: color, .paragraphStyle: layout])
+    }
+}
+
+#if DEBUG
+extension MobileDisk {
+    func verifyJourney() async throws -> [String: String] {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("Formalith-verification-" + UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: root) }
+        let local = MobileDisk(directory: root.appendingPathComponent("Local"))
+        let remote = MobileDisk(directory: root.appendingPathComponent("Remote"))
+        let exchange = root.appendingPathComponent("Exchange")
+        let clean = root.appendingPathComponent("Clean")
+        try fm.createDirectory(at: exchange, withIntermediateDirectories: true)
+        try fm.createDirectory(at: clean, withIntermediateDirectories: true)
+
+        let workspace = try await local.create("Verification")
+        let data = await DemoPaper.make()
+        let pdf = root.appendingPathComponent("Paper.pdf")
+        try data.write(to: pdf)
+        let imported = try await local.transfer(.source, url: pdf)
+        guard let paper = imported.state.records(.source).first, case .source(let source) = paper.record.content,
+              let original = source.original, source.pages == 2 else { throw Problem.message("Imported PDF was not admitted.") }
+        let admittedBytes = try await local.data(original)
+        guard admittedBytes == data else { throw Problem.message("Offline PDF bytes changed.") }
+
+        let captured = try await Self.captureRegion(data, paper: paper)
+        let passage = captured.passage
+        let annotation = try await local.annotate(passage, title: "Cosets", idea: "Inspect the fibers", question: "",
+                                                  snapshot: captured.snapshot)
+        let exact = try await local.exact(passage)
+        guard let stored = annotation.state.records(.annotation).first,
+              case .annotation(let mark) = stored.record.content, let image = mark.passage.region?.snapshot,
+              exact.id == paper.id else {
+            throw Problem.message("Passage annotation or its exact reference was not saved.")
+        }
+        let snapshot = try await local.data(image)
+        guard snapshot == captured.snapshot else { throw Problem.message("The saved region image changed.") }
+
+        let note = Record(title: "Proof", content: .note(Note(blocks: [
+            Block(role: .equation, text: #"G/G_x \to G\cdot x"#), Block(role: .proof, text: "Initial step")
+        ])))
+        let initial = try await local.save(note, base: nil)
+        guard let base = initial.state.current[note.id] else { throw Problem.message("Saved note is unavailable.") }
+
+        var project = try Record.make(kind: .manuscript, title: "Draft")
+        if case .project(var value) = project.content {
+            value.remarks.append(Project.Remark(file: value.root, line: 1, text: "private review comment"))
+            project.content = .project(value)
+        }
+        let writing = try await local.save(project, base: nil)
+        guard let manuscript = writing.state.current[project.id] else { throw Problem.message("Saved project is unavailable.") }
+        let exported = try await local.exportProject(manuscript, to: clean)
+        let cleanSource = try String(contentsOf: exported.appendingPathComponent("main.tex"), encoding: .utf8)
+        guard cleanSource.contains("\\documentclass"), !cleanSource.contains("private review comment") else {
+            throw Problem.message("Clean export contains review remarks or lacks project files.")
+        }
+
+        _ = try await local.transfer(.send, url: exchange)
+        let clone = exchange.appendingPathComponent("Formalith-" + workspace.folder.id.uuidString)
+        _ = try await remote.transfer(.open, url: clone)
+
+        var localEdit = note
+        try localEdit.edit(text: "Revised proof", block: secondBlock(note))
+        _ = try await local.save(localEdit, base: base.revision)
+        var remoteEdit = note
+        remoteEdit.tags = ["orbit"]
+        _ = try await remote.save(remoteEdit, base: base.revision)
+        _ = try await remote.transfer(.send, url: exchange)
+        let combined = try await local.transfer(.receive, url: clone)
+        guard let merged = combined.state.current[note.id], merged.record.tags == ["orbit"],
+              merged.record.text.contains("Revised proof"), combined.state.conflicts.isEmpty else {
+            throw Problem.message("Workspace round trip lost a disjoint change.")
+        }
+
+        _ = try await local.transfer(.send, url: exchange)
+        _ = try await remote.transfer(.receive, url: clone)
+        var firstEdit = merged.record
+        var secondEdit = merged.record
+        firstEdit.title = "First title"
+        secondEdit.title = "Second title"
+        _ = try await local.save(firstEdit, base: merged.revision)
+        _ = try await remote.save(secondEdit, base: merged.revision)
+        _ = try await remote.transfer(.send, url: exchange)
+        let collision = try await local.transfer(.receive, url: clone)
+        guard let choices = collision.state.conflicts[note.id], choices.count == 2 else {
+            throw Problem.message("Overlapping title edits failed to surface a conflict.")
+        }
+        let resolved = try await local.save(choices[0].record, base: nil, resolving: choices.map(\.revision))
+        let history = try await local.history(note.id)
+        guard resolved.state.conflicts.isEmpty, history.contains(where: { $0.title == "First title" }),
+              history.contains(where: { $0.title == "Second title" }) else {
+            throw Problem.message("Resolving the conflict erased an original revision.")
+        }
+
+        return [
+            "asset": original, "assetBytes": String(admittedBytes.count), "sourcePages": String(source.pages),
+            "annotationQuote": passage.quote, "disjointNote": merged.record.text, "disjointTag": merged.record.tags.first ?? "",
+            "annotationImageBytes": String(snapshot.count),
+            "resolvedTitle": resolved.state.current[note.id]?.record.title ?? "", "historyCount": String(history.count),
+            "cleanEntry": cleanSource.components(separatedBy: .newlines)[0],
+            "negativeControl": "Overlapping title edits surfaced two heads"
+        ]
+    }
+
+    @MainActor
+    private static func captureRegion(_ data: Data, paper: Saved) throws -> PassageDraft {
+        let quote = "An orbit has one point for each left coset of the stabilizer."
+        guard let document = PDFDocument(data: data),
+              let selected = document.findString(quote).first, let page = selected.pages.first else {
+            throw Problem.message("PDFKit could not find the sample passage.")
+        }
+        let control = ReaderControl()
+        let view = PDFView(frame: CGRect(x: 0, y: 0, width: 612, height: 792))
+        view.document = document
+        view.displayMode = .singlePage
+        view.layoutIfNeeded()
+        view.go(to: page)
+        view.layoutIfNeeded()
+        control.view = view
+        view.setCurrentSelection(selected, animate: false)
+        guard control.passage(from: paper, unit: nil)?.passage.quote == quote else {
+            throw Problem.message("The PDFKit text selection did not retain the exact quote.")
+        }
+        let rect = view.convert(selected.bounds(for: page).insetBy(dx: -3, dy: -3), from: page)
+        guard let captured = control.region(from: paper, location: rect, unit: nil),
+              captured.passage.quote.trimmed == quote, captured.passage.page == 2,
+              captured.snapshot.flatMap(UIImage.init(data:)) != nil else {
+            throw Problem.message("The PDFKit region did not retain the exact page, quote and image.")
+        }
+        return captured
+    }
+
+    private func secondBlock(_ note: Record) -> UUID? {
+        guard case .note(let value) = note.content else { return nil }
+        return value.blocks.dropFirst().first?.id
+    }
+}
+#endif

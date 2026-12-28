@@ -1,0 +1,366 @@
+import Foundation
+import PDFKit
+import SwiftUI
+import Vault
+
+extension Kind {
+    var label: String {
+        switch self {
+        case .subject: "Subject"
+        case .goal: "Goal"
+        case .source: "Source"
+        case .note: "Note"
+        case .annotation: "Annotation"
+        case .conversation: "Conversation"
+        case .relation: "Connection"
+        case .exercise: "Exercise"
+        case .manuscript: "LaTeX"
+        case .python: "Python"
+        case .sage: "SageMath"
+        case .notebook: "Notebook"
+        case .lean: "Lean"
+        case .result: "Result"
+        case .proposal: "Proposal"
+        }
+    }
+
+    var glyph: String {
+        switch self {
+        case .subject: "square.grid.2x2"
+        case .goal: "scope"
+        case .source: "book.closed"
+        case .note: "note.text"
+        case .annotation: "highlighter"
+        case .conversation: "bubble.left.and.bubble.right"
+        case .relation: "link"
+        case .exercise: "pencil.and.list.clipboard"
+        case .manuscript: "doc.text"
+        case .python, .sage: "function"
+        case .notebook: "text.document"
+        case .lean: "checkmark.shield"
+        case .result: "chart.xyaxis.line"
+        case .proposal: "text.badge.checkmark"
+        }
+    }
+}
+
+struct WorkspaceFolder: Identifiable, Hashable {
+    let id: UUID
+    let name: String
+}
+
+enum Transfer: String, Identifiable {
+    case open = "Open a workspace copy"
+    case receive = "Merge changes from a copy"
+    case send = "Export or update a workspace copy"
+    case source = "Import a PDF"
+
+    var id: Self { self }
+    var isSource: Bool { self == .source }
+}
+
+struct WorkspaceSession: Sendable {
+    let folder: WorkspaceFolder
+    let state: LibraryState
+}
+
+actor MobileDisk {
+    private let directory: URL
+    private let fm = FileManager.default
+    private var library: Library?
+
+    init(directory: URL) {
+        self.directory = directory
+    }
+
+    func folders() throws -> [WorkspaceFolder] {
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        return try fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
+            .compactMap { root in
+                guard let id = UUID(uuidString: root.lastPathComponent),
+                      let local = try? Library(root), local.id == id else { return nil }
+                return folder(for: local)
+            }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    func libraryURL(for id: UUID) -> URL {
+        directory.appendingPathComponent(id.uuidString, isDirectory: true)
+    }
+
+    func open(_ id: UUID) throws -> WorkspaceSession {
+        try activate(Library(libraryURL(for: id)))
+    }
+
+    func create(_ name: String) throws -> WorkspaceSession {
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        let staging = directory.appendingPathComponent("." + UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: staging) }
+        let seed = try Library(staging, create: true)
+        try name.utf8Data.write(to: staging.appendingPathComponent("name.txt"), options: .atomic)
+        let destination = directory.appendingPathComponent(seed.id.uuidString, isDirectory: true)
+        try fm.moveItem(at: staging, to: destination)
+        return try activate(Library(destination))
+    }
+
+    func transfer(_ action: Transfer, url: URL) throws -> WorkspaceSession {
+        switch action {
+        case .open:
+            return try coordinated(url) { source in
+                let incoming = try Library(source)
+                try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+                let target = directory.appendingPathComponent(incoming.id.uuidString, isDirectory: true)
+                if fm.fileExists(atPath: target.path) {
+                    let existing = try Library(target)
+                    return try activate(existing, state: existing.merge(source))
+                }
+                let local = try replica(of: incoming, at: target, name: source.lastPathComponent)
+                return try activate(local, state: local.read())
+            }
+        case .receive:
+            let current = try requireLibrary()
+            return try coordinated(url) { source in
+                try activate(current, state: current.merge(source))
+            }
+        case .send:
+            let current = try requireLibrary()
+            return try coordinated(url, forWriting: true) { parent in
+                let target = parent.appendingPathComponent("Formalith-" + current.id.uuidString, isDirectory: true)
+                if fm.fileExists(atPath: target.path) {
+                    let external = try Library(target)
+                    // Read back remote changes before publishing the combined graph.
+                    let merged = try current.merge(external.root)
+                    _ = try external.merge(current.root)
+                    return try activate(current, state: merged)
+                }
+                _ = try replica(of: current, at: target)
+                return try activate(current)
+            }
+        case .source:
+            let current = try requireLibrary()
+            return try coordinated(url) { file in
+                let data = try Data(contentsOf: file)
+                guard let pdf = PDFDocument(data: data), pdf.pageCount > 0, !pdf.isLocked else {
+                    throw Problem.message("Choose an unlocked PDF with at least one page.")
+                }
+                try savePDF(data, name: file.lastPathComponent, pages: pdf.pageCount, in: current)
+                return try activate(current)
+            }
+        }
+    }
+
+    func refresh() throws -> WorkspaceSession {
+        try activate(requireLibrary())
+    }
+
+    func save(_ record: Record, base: String?, resolving heads: [String]? = nil) throws -> WorkspaceSession {
+        let current = try requireLibrary()
+        if let heads {
+            try current.resolve(record, heads: heads)
+        } else {
+            try current.save(record, base: base)
+        }
+        return try activate(current)
+    }
+
+    func data(_ digest: String) throws -> Data {
+        try requireLibrary().vault.data(digest)
+    }
+
+    func history(_ id: UUID) throws -> [Saved] {
+        try requireLibrary().history(id)
+    }
+
+    func exact(_ reference: Reference) throws -> Saved {
+        try requireLibrary().dereference(reference)
+    }
+
+    func annotate(_ passage: Reference, title: String, idea: String, question: String, snapshot: Data?) throws -> WorkspaceSession {
+        let current = try requireLibrary()
+        let source = try current.dereference(passage)
+        var anchor = passage
+        if let snapshot, anchor.region != nil {
+            anchor.region?.snapshot = try current.vault.put(snapshot)
+        }
+        let annotation = Annotation(passage: anchor, idea: idea, question: question)
+        try current.save(Record(title: title, content: .annotation(annotation), goals: source.record.goals,
+                                subjects: source.record.subjects))
+        return try activate(current)
+    }
+
+    func exportProject(_ saved: Saved, to parent: URL) throws -> URL {
+        guard case .project(let project) = saved.record.content else { throw Problem.message("Choose a project.") }
+        let files = try requireLibrary().files(project)
+        return try coordinated(parent, forWriting: true) { parent in
+            let stamp = UUID().uuidString.prefix(8)
+            let title = String(saved.title.map { $0.isLetter || $0.isNumber || $0 == "-" ? $0 : " " }.prefix(66)).trimmed
+            let target = parent.appendingPathComponent((title.nonempty ?? "Project") + "–" + stamp, isDirectory: true)
+            try fm.createDirectory(at: target, withIntermediateDirectories: false)
+            do {
+                for (name, data) in files {
+                    let path = target.appendingPathComponent(name)
+                    try fm.createDirectory(at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try data.write(to: path, options: .atomic)
+                }
+            } catch {
+                try? fm.removeItem(at: target)
+                throw error
+            }
+            return target
+        }
+    }
+
+    func savePDF(_ data: Data, name: String, pages: Int, in library: Library) throws {
+        let title = URL(fileURLWithPath: name).deletingPathExtension().lastPathComponent
+        let digest = try library.vault.put(data)
+        let source = Source(filename: name, original: digest, provenance: "Imported from Files", pages: pages)
+        try library.save(Record(title: title.nonempty ?? "Untitled PDF", content: .source(source)))
+    }
+
+    private func folder(for library: Library) -> WorkspaceFolder {
+        let name = try? String(contentsOf: library.root.appendingPathComponent("name.txt"), encoding: .utf8)
+        return WorkspaceFolder(id: library.id, name: name?.nonempty ?? "Workspace " + library.id.uuidString.prefix(8))
+    }
+
+    private func activate(_ opened: Library, state: LibraryState? = nil) throws -> WorkspaceSession {
+        let state = try state ?? opened.reconcile()
+        library = opened
+        return WorkspaceSession(folder: folder(for: opened), state: state)
+    }
+
+    private func requireLibrary() throws -> Library {
+        guard let library else { throw Problem.message("Open a workspace first.") }
+        return library
+    }
+
+    private func replica(of source: Library, at destination: URL, name: String? = nil) throws -> Library {
+        let staging = destination.deletingLastPathComponent()
+            .appendingPathComponent("Formalith-transfer-" + UUID().uuidString, isDirectory: true)
+        try fm.createDirectory(at: staging, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: staging) }
+        try fm.copyItem(at: source.root.appendingPathComponent("workspace.json"), to: staging.appendingPathComponent("workspace.json"))
+        if let name { try name.utf8Data.write(to: staging.appendingPathComponent("name.txt"), options: .atomic) }
+        let replica = try Library(staging)
+        let state = try replica.merge(source.root)
+        guard state.pending.isEmpty else {
+            throw Problem.message("The copy is incomplete. Make its files available offline and try again. " + state.pending.prefix(2).joined(separator: " "))
+        }
+        try fm.moveItem(at: staging, to: destination)
+        return try Library(destination)
+    }
+
+    private func coordinated<T>(_ url: URL, forWriting: Bool = false, body: (URL) throws -> T) throws -> T {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+        let coordinator = NSFileCoordinator()
+        var coordinatorError: NSError?
+        var result: Result<T, Error>?
+        let read: (URL) -> Void = { location in result = Result { try body(location) } }
+        if forWriting {
+            coordinator.coordinate(writingItemAt: url, options: .forMerging, error: &coordinatorError, byAccessor: read)
+        } else {
+            coordinator.coordinate(readingItemAt: url, options: .withoutChanges, error: &coordinatorError, byAccessor: read)
+        }
+        if let result { return try result.get() }
+        throw coordinatorError ?? Problem.message("Files could not grant access to that location.")
+    }
+}
+
+@MainActor @Observable
+final class MobileWorkspace {
+    let disk: MobileDisk
+    var folder: WorkspaceFolder?
+    var folders: [WorkspaceFolder] = []
+    var state = LibraryState()
+    var busy = false
+    var alert: String?
+    var notice: String?
+    var transfer: Transfer?
+    private let preferences: UserDefaults
+    private var started = false
+    private let fixture: Bool
+    private let verify: Bool
+
+    init() {
+        let root = URL.applicationSupportDirectory
+        #if DEBUG
+        fixture = ProcessInfo.processInfo.arguments.contains("--formalith-demo")
+        verify = ProcessInfo.processInfo.arguments.contains("--formalith-verify")
+        #else
+        fixture = false
+        verify = false
+        #endif
+        let domain = fixture ? "org.formalith.Mobile.demo" : "org.formalith.Mobile"
+        preferences = UserDefaults(suiteName: domain) ?? .standard
+        disk = MobileDisk(directory: root.appendingPathComponent(fixture ? "Formalith-Demo" : "Formalith", isDirectory: true))
+    }
+
+    func start() async {
+        guard !started else { return }
+        started = true
+        do {
+            folders = try await disk.folders()
+            if let raw = preferences.string(forKey: "activeWorkspace"), let id = UUID(uuidString: raw),
+               folders.contains(where: { $0.id == id }) {
+                accept(try await disk.open(id))
+            } else if let first = folders.first {
+                accept(try await disk.open(first.id))
+            } else if fixture {
+                try await demo()
+            }
+        } catch {
+            alert = error.localizedDescription
+        }
+        #if DEBUG
+        if verify, fixture {
+            let receipt = URL.applicationSupportDirectory.appendingPathComponent("Formalith-verify.json")
+            do {
+                var evidence = try await disk.verifyJourney()
+                evidence["offlineMath"] = try await MathText.verifyOfflineMath()
+                try Codec.encode(evidence, pretty: true).write(to: receipt, options: .atomic)
+            } catch {
+                let message = ["error": error.localizedDescription]
+                try? Codec.encode(message).write(to: receipt, options: .atomic)
+            }
+        }
+        #endif
+    }
+
+    func run(_ operation: () async throws -> WorkspaceSession) async -> Bool {
+        guard !busy else { return false }
+        busy = true
+        defer { busy = false }
+        do {
+            accept(try await operation())
+            folders = try await disk.folders()
+            return true
+        } catch {
+            alert = error.localizedDescription
+            return false
+        }
+    }
+
+    func accept(_ session: WorkspaceSession) {
+        folder = session.folder
+        state = session.state
+        preferences.set(session.folder.id.uuidString, forKey: "activeWorkspace")
+    }
+
+    func perform(_ action: Transfer, url: URL) {
+        Task {
+            if await run({ try await disk.transfer(action, url: url) }) {
+                notice = switch action {
+                case .open: "Available offline"
+                case .source: "PDF added to the library"
+                case .receive: "Changes merged"
+                case .send: "Workspace copy updated"
+                }
+            }
+        }
+    }
+
+    func demo() async throws {
+        accept(try await disk.makeDemo())
+        folders = try await disk.folders()
+    }
+}

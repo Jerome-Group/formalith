@@ -1,0 +1,327 @@
+import SwiftUI
+
+struct EditRecord: View {
+    @Environment(MobileWorkspace.self) private var workspace
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft: RecordDraft
+    @State private var tags: String
+    @State private var showDiscard = false
+    @State private var error: String?
+    private let original: RecordDraft
+
+    init(draft: RecordDraft) {
+        original = draft
+        _draft = State(initialValue: draft)
+        _tags = State(initialValue: draft.record.tags.joined(separator: ", "))
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let error {
+                    Section { Text(error).foregroundStyle(.red).textSelection(.enabled) }
+                }
+                Section("Record") {
+                    TextField("Title", text: $draft.record.title)
+                    TextField("Tags, separated by commas", text: $tags)
+                        .textInputAutocapitalization(.never)
+                }
+                fields
+                filing
+            }
+            .scrollContentBackground(.hidden)
+            .background(Theme.paper)
+            .navigationTitle(draft.heads != nil ? "Resolve changes" : (draft.base == nil ? "New " : "Edit ") + draft.record.kind.label)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        if changed { showDiscard = true } else { dismiss() }
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(draft.heads == nil ? "Save" : "Resolve", action: save)
+                        .disabled(workspace.busy || draft.record.title.nonempty == nil)
+                }
+            }
+            .confirmationDialog("Discard this draft?", isPresented: $showDiscard, titleVisibility: .visible) {
+                Button("Discard changes", role: .destructive) { dismiss() }
+            }
+        }
+        .interactiveDismissDisabled(changed)
+    }
+
+    private var changed: Bool { draft.record != original.record || tags != original.record.tags.joined(separator: ", ") }
+
+    private func save() {
+        var record = draft.record
+        record.title = record.title.trimmed
+        record.tags = Array(Set(tags.split(separator: ",").compactMap { String($0).nonempty })).sorted()
+        if draft.heads == nil, draft.base != nil, record == original.record { dismiss(); return }
+        Task {
+            if await workspace.run({
+                try await workspace.disk.save(record, base: draft.base, resolving: draft.heads)
+            }) {
+                dismiss()
+            } else if let message = workspace.alert {
+                error = message
+                workspace.alert = nil
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var fields: some View {
+        switch draft.record.content {
+        case .note(let note):
+            let value = lens(note, wrap: Content.note) { if case .note(let value) = $0 { value } else { nil } }
+            NoteFields(note: value)
+        case .goal(let goal):
+            let value = lens(goal, wrap: Content.goal) { if case .goal(let value) = $0 { value } else { nil } }
+            GoalFields(goal: value, nested: workspace.state.records(.goal).filter { $0.id != draft.record.id },
+                       sources: workspace.state.records(.source))
+        case .project(let project):
+            let value = lens(project, wrap: Content.project) { if case .project(let value) = $0 { value } else { nil } }
+            ProjectFields(project: value)
+        case .conversation(let chat):
+            let value = lens(chat, wrap: Content.conversation) { if case .conversation(let value) = $0 { value } else { nil } }
+            DialogueFields(chat: value)
+        case .annotation(let mark):
+            let value = lens(mark, wrap: Content.annotation) { if case .annotation(let value) = $0 { value } else { nil } }
+            Section("Annotation") {
+                LongField("Idea", value.idea)
+                LongField("Question", value.question)
+                LongField("Saved answer", value.answer)
+            }
+        case .source(let source):
+            let value = lens(source, wrap: Content.source) { if case .source(let value) = $0 { value } else { nil } }
+            Section("Bibliography") {
+                Picker("Kind", selection: value.type) {
+                    ForEach(Source.Kind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                TextField("Authors", text: value.authors)
+                TextField("Year", text: value.year).keyboardType(.numberPad)
+                TextField("Edition", text: value.edition)
+                TextField("Publisher", text: value.publisher)
+                TextField("DOI", text: value.doi).textInputAutocapitalization(.never)
+                TextField("URL", text: value.url).keyboardType(.URL).textInputAutocapitalization(.never)
+                LongField("Abstract", value.abstract)
+                TextField("Licence", text: value.licence)
+            }
+            if source.pages > 0 {
+                Section("Reading units") {
+                    ForEach(value.units) { $unit in
+                        TextField("Unit title", text: $unit.title)
+                        Stepper("First page: \(unit.first)", value: $unit.first, in: 1...max(unit.last, 1))
+                        Stepper("Last page: \(unit.last)", value: $unit.last, in: min(unit.first, source.pages)...source.pages)
+                    }
+                    .onDelete { value.units.wrappedValue.remove(atOffsets: $0) }
+                    Button("Add reading unit", systemImage: "plus") {
+                        value.units.wrappedValue.append(SourceUnit(title: "", first: 1, last: source.pages))
+                    }
+                }
+            }
+        case .subject(let subject):
+            let value = lens(subject, wrap: Content.subject) { if case .subject(let value) = $0 { value } else { nil } }
+            Section("Subject") {
+                TextField("MSC code", text: value.code)
+                Picker("Parent subject", selection: value.parent) {
+                    Text("None").tag(nil as UUID?)
+                    ForEach(workspace.state.records(.subject).filter { $0.id != draft.record.id }) {
+                        Text($0.title).tag(Optional($0.id))
+                    }
+                }
+                LongField("Overview", value.overview)
+            }
+        case .exercise(let exercise):
+            let value = lens(exercise, wrap: Content.exercise) { if case .exercise(let value) = $0 { value } else { nil } }
+            Section("Exercise") {
+                LongField("Prompt", value.prompt)
+                LongField("Solution", value.solution)
+                Toggle("Open exercise", isOn: value.open)
+            }
+        case .relation(let relation):
+            let value = lens(relation, wrap: Content.relation) { if case .relation(let value) = $0 { value } else { nil } }
+            Section("Connection") {
+                Picker("Relation", selection: value.kind) {
+                    ForEach(Relation.Kind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                LongField("Reason", value.reason)
+                Toggle("Tentative", isOn: value.tentative)
+            }
+        case .result, .proposal:
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder
+    private var filing: some View {
+        let goals = workspace.state.records(.goal).filter { $0.id != draft.record.id }
+        let subjects = workspace.state.records(.subject).filter { $0.id != draft.record.id }
+        if !goals.isEmpty || !subjects.isEmpty || draft.record.archived {
+            Section("Filing") {
+                if !goals.isEmpty {
+                    DisclosureGroup("Goals") {
+                        ForEach(goals) { value in Toggle(value.title, isOn: membership(value.id, field: $draft.record.goals)) }
+                    }
+                }
+                if !subjects.isEmpty {
+                    DisclosureGroup("Subjects") {
+                        ForEach(subjects) { value in Toggle(value.title, isOn: membership(value.id, field: $draft.record.subjects)) }
+                    }
+                }
+                if draft.base != nil { Toggle("Archived", isOn: $draft.record.archived) }
+            }
+        } else if draft.base != nil {
+            Section("Filing") { Toggle("Archived", isOn: $draft.record.archived) }
+        }
+    }
+
+    private func membership(_ id: UUID, field: Binding<[UUID]>) -> Binding<Bool> {
+        Binding(get: { field.wrappedValue.contains(id) }, set: { added in
+            if added { if !field.wrappedValue.contains(id) { field.wrappedValue.append(id) } }
+            else { field.wrappedValue.removeAll { $0 == id } }
+        })
+    }
+
+    private func lens<Value>(_ value: Value, wrap: @escaping (Value) -> Content,
+                             unwrap: @escaping (Content) -> Value?) -> Binding<Value> {
+        Binding(get: { unwrap(draft.record.content) ?? value }, set: { draft.record.content = wrap($0) })
+    }
+}
+
+private struct LongField: View {
+    let label: String
+    @Binding var text: String
+
+    init(_ label: String, _ text: Binding<String>) {
+        self.label = label
+        _text = text
+    }
+
+    var body: some View {
+        TextField(label, text: $text, axis: .vertical).lineLimit(3...12)
+    }
+}
+
+private struct NoteFields: View {
+    @Binding var note: Note
+    @State private var preview = false
+
+    var body: some View {
+        Section("Note") {
+            Picker("Kind", selection: $note.type) {
+                ForEach(Note.Kind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            Toggle("Draft", isOn: $note.draft)
+            Button("Preview", systemImage: "eyes") { preview = true }
+        }
+        ForEach($note.blocks) { $block in
+            Section {
+                Picker("Section type", selection: $block.role) {
+                    ForEach(Block.Role.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                TextEditor(text: $block.text)
+                    .font(block.role == .equation || block.role == .code ? .body.monospaced() : .body)
+                    .frame(minHeight: 115)
+                    .accessibilityLabel("Section text")
+                    .autocorrectionDisabled(block.role == .equation || block.role == .code)
+                    .textInputAutocapitalization(block.role == .equation || block.role == .code ? .never : .sentences)
+                if let index = note.blocks.firstIndex(where: { $0.id == block.id }) {
+                    HStack {
+                        Button("Move earlier", systemImage: "arrow.up") { note.blocks.swapAt(index, index - 1) }
+                            .labelStyle(.iconOnly).disabled(index == 0)
+                        Button("Move later", systemImage: "arrow.down") { note.blocks.swapAt(index, index + 1) }
+                            .labelStyle(.iconOnly).disabled(index == note.blocks.count - 1)
+                        Spacer()
+                        Button("Remove section", systemImage: "trash", role: .destructive) {
+                            note.blocks.removeAll { $0.id == block.id }
+                        }.labelStyle(.iconOnly).disabled(note.blocks.count < 2)
+                    }.buttonStyle(.bordered)
+                }
+            }
+        }
+        Section {
+            Menu("Add section", systemImage: "plus.circle") {
+                ForEach(Block.Role.allCases, id: \.self) { role in
+                    Button(role.rawValue) { note.blocks.append(Block(role: role)) }
+                }
+            }
+        }
+        .sheet(isPresented: $preview) {
+            NavigationStack {
+                Page { MathText(parts: note.blocks.map(MathPart.init)) }
+                    .navigationTitle("Note preview")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { preview = false } } }
+            }
+        }
+    }
+}
+
+private struct GoalFields: View {
+    @Binding var goal: Goal
+    let nested: [Saved]
+    let sources: [Saved]
+
+    var body: some View {
+        Section("Goal") {
+            Picker("Kind", selection: $goal.kind) {
+                ForEach(Goal.Kind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            Picker("Parent goal", selection: $goal.parent) {
+                Text("None").tag(nil as UUID?)
+                ForEach(nested) { Text($0.title).tag(Optional($0.id)) }
+            }
+            Picker("Main reference", selection: $goal.primarySource) {
+                Text("None").tag(nil as UUID?)
+                ForEach(sources) { Text($0.title).tag(Optional($0.id)) }
+            }
+            LongField("Objective", $goal.objective)
+            LongField("Progress", $goal.progress)
+            LongField("Notation", $goal.notation)
+            LongField("Decisions", $goal.decisions)
+            LongField("Open questions", $goal.questions)
+        }
+        Section("Learning path") {
+            ForEach($goal.path) { $milestone in
+                TextField("Milestone", text: $milestone.title)
+                Picker("Stage", selection: $milestone.stage) {
+                    ForEach(Milestone.Stage.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                TextField("Why this step matters", text: $milestone.reason, axis: .vertical)
+            }
+            .onDelete { goal.path.remove(atOffsets: $0) }
+            Button("Add milestone", systemImage: "plus") { goal.path.append(Milestone(title: "")) }
+        }
+        Section("Course grouping") {
+            TextField("Programme", text: $goal.programme)
+            TextField("Year", text: $goal.year)
+            TextField("Term", text: $goal.term)
+        }
+    }
+}
+
+private struct DialogueFields: View {
+    @Binding var chat: Dialogue
+    @State private var question = ""
+
+    var body: some View {
+        Section {
+            Picker("Mode", selection: $chat.mode) {
+                ForEach(TutorMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            if let turn = chat.turns.last { Subtitle("Last saved question: " + turn.question.clipped(110)) }
+            LongField("Question for next time", $question)
+            Button("Add question to conversation", systemImage: "plus") {
+                guard let text = question.nonempty else { return }
+                chat.turns.append(Turn(mode: chat.mode, question: text, status: .finished))
+                question = ""
+            }.disabled(question.nonempty == nil)
+        } header: {
+            Text("Conversation")
+        } footer: {
+            Text("Questions are saved locally. Open the conversation on your desktop for agent work.")
+        }
+    }
+}
