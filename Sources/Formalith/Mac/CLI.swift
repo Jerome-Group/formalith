@@ -14,10 +14,13 @@ enum CLI {
     edit ID --base HASH (--text TEXT | --from PATH) [--file NAME | --block ID]
     replace ID --base HASH --from JSON | restore ID --base HASH --revision HASH
     receipt OPERATION_ID | context GOAL_ID | search QUERY [--literal] [--goal ID]
-    import FILE [--goal ID] | export ID DIRECTORY | discover QUERY [--arxiv]
+    import FILE [--goal ID] [--root FILE] [--type TYPE] | discover QUERY [--arxiv]
+    export ID NEW_DIRECTORY [--format original|json|bib|ris|pdf|reviewPDF|overleaf]
     annotate SOURCE_ID --page N --quote TEXT --text IDEA [--goal ID]
     calculate EXPRESSION [--goal ID] | run PROJECT_ID --base HASH [--kernel NAME]
     lean-goals ID --line N --column N | ask CHAT_ID QUESTION [--source ID --page N]
+    ask options: --mode MODE --annotate --review --full --goal ID
+    trace CHAT_ID TURN_ID | review PROPOSAL_ID accept|decline --base HASH
     select ID | jobs | cancel JOB_ID | models
 
     Keep the operation ID for retry or receipt lookup. An explicit run executes the
@@ -59,7 +62,7 @@ enum CLI {
                 }
                 return await CommandService(library: library, instance: UUID(), owner: "reader").handle(request)
             }
-            let reads = ["show", "list", "context", "validate", "receipt", "history", "search", "discover", "models", "lean-goals"]
+            let reads = ["show", "list", "context", "validate", "receipt", "history", "search", "discover", "models", "lean-goals", "trace"]
             if reads.contains(request.command) {
                 return await CommandService(library: library, instance: UUID(), owner: "reader").handle(request)
             }

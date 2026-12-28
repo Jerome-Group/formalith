@@ -25,7 +25,7 @@ extension Project {
                 "references.bib": .text("")
             ])
         case .lean:
-            let file = "import Mathlib\n\ntheorem add_zero_example (x : ℝ) : x + 0 = x := by\n  simp\n"
+            let file = "import Mathlib.Basic.Real.Basic\n\ntheorem add_zero_example (x : ℝ) : x + 0 = x := by\n  simp\n"
             return Project(language: language, root: "Main.lean", files: ["Main.lean": .text(file)], declaration: "add_zero_example")
         case .script:
             let file = "import sympy as sp\n\nx = sp.symbols('x')\nprint(sp.factor(x**4 - 1))\n"
