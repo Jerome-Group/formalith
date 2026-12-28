@@ -1,0 +1,72 @@
+import AppKit
+import Foundation
+
+enum CLI {
+    static let usage = """
+    Formalith  ·  A mathematical workspace
+
+    Open the app with Formalith --gui [folder]. For structured commands:
+      formalith --workspace <folder> [--operation <UUID>] [--instance <UUID>] <command>
+
+    init | doctor | observe | validate | refresh | merge <other-copy>
+    list [--kind KIND] [--goal ID] | show ID [--revision HASH] | history ID
+    new goal|subject|note|conversation|exercise|manuscript|python|sage|notebook|lean TITLE [--goal ID] [--text TEXT]
+    edit ID --base HASH (--text TEXT | --from PATH) [--file NAME | --block ID]
+    replace ID --base HASH --from JSON | restore ID --base HASH --revision HASH
+    receipt OPERATION_ID | context GOAL_ID | search QUERY [--literal] [--goal ID]
+    import FILE [--goal ID] | export ID DIRECTORY | discover QUERY [--arxiv]
+    annotate SOURCE_ID --page N --quote TEXT --text IDEA [--goal ID]
+    calculate EXPRESSION [--goal ID] | run PROJECT_ID --base HASH [--kernel NAME]
+    lean-goals ID --line N --column N | ask CHAT_ID QUESTION [--source ID --page N]
+    select ID | jobs | cancel JOB_ID | models
+
+    Keep the operation ID for retry or receipt lookup. An explicit run executes the
+    selected code on this Mac. Inspect the saved result state and diagnostics.
+    """
+
+    static func dispatch(_ commandLine: [String]) async -> Reply {
+        guard !commandLine.contains("--help"), commandLine.first != "help" else {
+            return Reply(code: 0, data: usage.utf8Data)
+        }
+        var arguments = commandLine
+        var operation = UUID()
+        do {
+            func extract(_ name: String) throws -> String? {
+                guard let index = arguments.firstIndex(of: name) else { return nil }
+                guard arguments.indices.contains(index + 1) else { throw Problem.message("Missing \(name) value.") }
+                let value = arguments[index + 1]
+                arguments.removeSubrange(index...index + 1)
+                return value
+            }
+            guard let location = try extract("--workspace"), !location.isEmpty, !arguments.isEmpty else {
+                throw Problem.message("Specify --workspace and a command. See formalith help.")
+            }
+            func uuid(_ name: String) throws -> UUID? {
+                guard let string = try extract(name) else { return nil }
+                guard let uuid = UUID(uuidString: string) else { throw Problem.message("Expected a UUID for \(name).") }
+                return uuid
+            }
+            operation = try uuid("--operation") ?? operation
+            let expected = try uuid("--instance")
+            let url = URL(fileURLWithPath: (location as NSString).expandingTildeInPath, isDirectory: true)
+            let library = try Library(url, create: arguments.first == "init" && expected == nil)
+            let request = Invocation(library: library, operation: operation, arguments: arguments, instance: expected)
+            if expected != nil { return try Writer.forward(request, to: library) }
+            if ["observe", "doctor", "jobs", "cancel", "select"].contains(request.command) {
+                if let reply = try? Writer.forward(request, to: library) { return reply }
+                if ["jobs", "cancel", "select"].contains(request.command) {
+                    throw Problem.message("Open this workspace in Formalith first.")
+                }
+                return await CommandService(library: library, instance: UUID(), owner: "reader").handle(request)
+            }
+            let reads = ["show", "list", "context", "validate", "receipt", "history", "search", "discover", "models", "lean-goals"]
+            if reads.contains(request.command) {
+                return await CommandService(library: library, instance: UUID(), owner: "reader").handle(request)
+            }
+            guard let lease = try Writer(library: library) else { return try Writer.forward(request, to: library) }
+            defer { withExtendedLifetime(lease) {} }
+            _ = try library.reconcile()
+            return await CommandService(library: library, instance: lease.instance).handle(request)
+        } catch { return Reply.failure(error, operation: operation) }
+    }
+}

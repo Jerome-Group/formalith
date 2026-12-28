@@ -10,6 +10,9 @@ extension Saved {
     init(_ version: Revision) throws {
         let value = try Codec.decode(Record.self, version.payload)
         guard value.id == version.record else { throw Problem.message("The revision refers to another record.") }
+        guard Set(value.assets).isSubset(of: Set(version.assets)) else {
+            throw Problem.message("The revision is missing an attachment reference.")
+        }
         try value.validate()
         self.init(record: value, revision: version.id, date: version.date, author: version.author)
     }

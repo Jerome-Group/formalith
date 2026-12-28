@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+"""Drive a disposable workspace using the installed Formalith executable."""
+import argparse
+import json
+import pathlib
+import subprocess
+import tempfile
+
+
+def run():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("executable", type=pathlib.Path)
+    parser.add_argument("--evidence", type=pathlib.Path, required=True)
+    parser.add_argument("--control", action="store_true")
+    args = parser.parse_args()
+    args.evidence.mkdir(parents=True, exist_ok=True)
+    executable = args.executable.resolve(strict=True)
+    with tempfile.TemporaryDirectory(prefix="formalith-drive-") as temp:
+        root = pathlib.Path(temp) / "Local mathematics"
+
+        def invoke(*command, expect=0):
+            result = subprocess.run([executable, "--workspace", root, *command],
+                                    capture_output=True, text=True, timeout=60)
+            record = dict(command=command, status=result.returncode, stdout=result.stdout,
+                          stderr=result.stderr)
+            with (args.evidence / "actions.jsonl").open("a") as f:
+                print(json.dumps(record), file=f)
+            if result.returncode != expect:
+                raise RuntimeError(record)
+            return json.loads(result.stdout or result.stderr)
+
+        created = invoke("init")
+        assert invoke("doctor")["workspace"] == created["workspace"]
+        goal = invoke("new", "goal", "Quotient groups")
+        note = invoke("new", "note", "Multiply cosets", "--goal", goal["id"])
+        first = invoke("edit", note["id"], "--base", note["revision"], "--text", "Assume H is normal.")
+        invoke("edit", note["id"], "--base", note["revision"], "--text", "Expired proposal", expect=1)
+        actual = invoke("show", note["id"])
+        assert actual["revision"] == first["revision"]
+        expected = "Expired proposal" if args.control else "Assume H is normal."
+        assert actual["text"] == expected, (actual["text"], expected)
+        assert len(invoke("history", note["id"])) == 2
+    print("Reopened the workspace and preserved the later edit.")
+
+
+if __name__ == "__main__":
+    run()

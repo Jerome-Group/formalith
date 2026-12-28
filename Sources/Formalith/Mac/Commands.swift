@@ -1,0 +1,197 @@
+import Foundation
+import Vault
+import Engines
+
+struct CommandArguments {
+    let values: [String]
+    let cwd: String
+
+    func argument(_ index: Int) throws -> String {
+        guard values.indices.contains(index), !values[index].hasPrefix("--") else {
+            throw Problem.message("Missing argument \(index). See formalith help.")
+        }
+        return values[index]
+    }
+
+    func option(_ name: String) -> String? {
+        guard let index = values.firstIndex(of: "--" + name), values.indices.contains(index + 1) else { return nil }
+        return values[index + 1]
+    }
+
+    func required(_ name: String) throws -> String {
+        guard let value = option(name) else { throw Problem.message("Specify --\(name).") }
+        return value
+    }
+
+    func id(_ value: String) throws -> UUID {
+        guard let uuid = UUID(uuidString: value) else { throw Problem.message("Expected an exact record ID.") }
+        return uuid
+    }
+
+    func url(_ path: String) -> URL {
+        URL(fileURLWithPath: (path as NSString).expandingTildeInPath, relativeTo: URL(fileURLWithPath: cwd, isDirectory: true))
+            .standardizedFileURL
+    }
+}
+
+struct RecordSummary: Codable {
+    var id: UUID
+    var revision: String
+    var title: String
+    var kind: Kind
+    var date: Date
+    var author: String
+    var text: String?
+    var record: Record?
+    init(_ item: Saved, full: Bool = false) {
+        id = item.id
+        revision = item.revision
+        title = item.title
+        kind = item.kind
+        date = item.date
+        author = item.author
+        if full { text = item.record.text; record = item.record }
+    }
+}
+
+struct Observation: Codable {
+    var workspace: UUID
+    var instance: UUID
+    var version = Device.version
+    var revision = Device.build
+    var owner: String
+    var root: String
+    var records: Int
+    var pending: [String]
+    var conflicts: [UUID]
+    var review: Int
+    var tools: [String: String]
+    var selection: UUID?
+    var jobs: [String] = []
+}
+
+struct CommandService: Sendable {
+    let library: Library
+    let instance: UUID
+    var owner = "headless"
+    var selection: UUID?
+    var jobs: [String] = []
+
+    func handle(_ request: Invocation) async -> Reply {
+        do { return try await execute(request) }
+        catch { return Reply.failure(error, operation: request.operation) }
+    }
+
+    private func execute(_ request: Invocation) async throws -> Reply {
+        let args = CommandArguments(values: request.arguments, cwd: request.cwd)
+        let op = request.operation
+        let state = try library.read()
+        func item(_ index: Int = 1) throws -> Saved {
+            let id = try args.id(args.argument(index))
+            guard let item = state.current[id] else { throw Problem.message("This record is not available.") }
+            return item
+        }
+        func saved(_ record: Record, _ base: String? = nil, _ author: String = "CLI") throws -> Reply {
+            let value = try library.save(record, base: base, author: author, operation: op)
+            return try .success(RecordSummary(value, full: true))
+        }
+        let goal = try args.option("goal").map(args.id)
+        if let goal, state.current[goal]?.kind != .goal { throw Problem.message("Unknown work goal.") }
+        switch request.command {
+        case "init", "observe", "doctor":
+            return try .success(Observation(workspace: library.id, instance: instance, owner: owner, root: library.root.path,
+                                           records: state.current.count, pending: state.pending, conflicts: Array(state.conflicts.keys),
+                                           review: state.reviewSteps.count, tools: Device.installed, selection: selection, jobs: jobs))
+        case "validate":
+            let issues = try Set(library.vault.verifyIntegrity() + state.pending)
+            guard issues.isEmpty else { throw Problem.message(issues.sorted().joined(separator: "\n")) }
+            return try .success(["status": "complete", "workspace": library.id.uuidString])
+        case "list":
+            let kind = args.option("kind")
+            return try .success(state.all.filter { (kind == nil || $0.kind.rawValue == kind) && $0.record.belongs(to: goal) }
+                .map { RecordSummary($0) })
+        case "new":
+            guard let kind = Kind(rawValue: try args.argument(1)) else { throw Problem.message("Unknown record type.") }
+            var record = try Record.make(kind: kind, title: args.argument(2), goal: goal)
+            record.id = op
+            if kind == .note { record.content = .note(Note(originGoal: goal, blocks: [Block(id: op)])) }
+            if let text = args.option("text") { try record.edit(text: text) }
+            return try saved(record)
+        case "show":
+            let current = try item()
+            if let revision = args.option("revision") {
+                return try .success(RecordSummary(library.dereference(Reference(record: current.id, revision: revision)), full: true))
+            }
+            return try .success(RecordSummary(current, full: true))
+        case "edit":
+            let current = try item()
+            let base = try args.required("base")
+            var edited = try library.dereference(Reference(record: current.id, revision: base)).record
+            let text: String
+            if let file = args.option("from") { text = try String(contentsOf: args.url(file), encoding: .utf8) }
+            else { text = try args.required("text") }
+            try edited.edit(text: text, file: args.option("file"), block: args.option("block").map(args.id), author: "CLI")
+            return try saved(edited, base)
+        case "replace":
+            let id = try args.id(args.argument(1))
+            let record = try Codec.decode(Record.self, Data(contentsOf: args.url(args.required("from"))))
+            guard record.id == id, record.kind == (try item()).kind else { throw Problem.message("Record ID or kind changed.") }
+            return try saved(record, args.required("base"))
+        case "history":
+            return try .success(library.history(args.id(args.argument(1))).map { RecordSummary($0) })
+        case "receipt":
+            let operation = try args.id(args.argument(1))
+            for id in Set(state.current.keys).union(state.conflicts.keys) {
+                if let revision = try library.vault.history(id).first(where: { $0.operation == operation }) {
+                    return try .success(RecordSummary(Saved(revision)))
+                }
+            }
+            throw Problem.message("No complete receipt for that operation.")
+        case "restore":
+            var ref = try item().ref
+            ref.revision = try args.required("revision")
+            return try saved(library.dereference(ref).record, args.required("base"), "Restored")
+        case "context":
+            let target = try item()
+            guard target.kind == .goal else { throw Problem.message("Select a goal.") }
+            return try .success(state.context(workspace: library.id, goal: target.id, selected: nil))
+        case "search":
+            let query = try args.argument(1)
+            return try .success(PassageSearch.run(query, library: library, entries: state.active.filter { $0.record.belongs(to: goal) },
+                                                  literal: request.arguments.contains("--literal")))
+        case "annotate":
+            let source = try item()
+            let page = Int(try args.required("page")) ?? 0
+            guard case .source(let value) = source.record.content, page > 0, page <= value.pages else {
+                throw Problem.message("Choose a page in the source.")
+            }
+            let mark = try Annotation(passage: source.reference(page: page, quote: args.required("quote")), idea: args.required("text"))
+            return try saved(Record(id: op, title: "\(source.title) · p. \(page)", content: .annotation(mark), goals: goal.map { [$0] } ?? []))
+        case "calculate", "run":
+            let runner = Runner(library)
+            let output: RunOutput
+            if request.command == "calculate" { output = try await runner.calculate(args.argument(1), goal: goal) }
+            else {
+                let target = try item()
+                guard target.revision == (try args.required("base")) else { throw Problem.message("The requested revision has changed.") }
+                output = try await runner.execute(target, kernel: args.option("kernel"))
+            }
+            var record = output.record
+            record.id = op
+            return try saved(record, nil, "Tool")
+        case "lean-goals":
+            let source = try item()
+            guard case .project(let project) = source.record.content, project.language == .lean else { throw Problem.message("Open a Lean file.") }
+            let line = Int(try args.required("line")) ?? 1
+            let column = Int(try args.required("column")) ?? 1
+            let details = try await Device.engines.inspectLean(source: source.record.text, project: Device.leanProject,
+                                                              line: line, column: column, path: project.root)
+            return try .success(["goals": details.goals ?? [], "diagnostics": details.diagnostics.map(\.description),
+                                 "completions": details.completions.map(\.label), "expectedType": [details.expectedType ?? ""]])
+        case "merge", "refresh":
+            let after = try request.command == "merge" ? library.merge(args.url(args.argument(1))) : library.reconcile()
+            return try .success(["pending": after.pending, "conflicts": after.conflicts.keys.map(\.uuidString)])
+        default: return try await extended(request, args: args, state: state)
+        }
+    }
+}
