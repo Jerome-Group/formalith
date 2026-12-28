@@ -2,3 +2,12 @@
 .env
 .env.*
 !.env.example
+.build/
+.swiftpm/
+DerivedData/
+*.xcuserdata/
+*.xcodeproj/
+node_modules/
+Search/target/
+dist/
+.audit/
