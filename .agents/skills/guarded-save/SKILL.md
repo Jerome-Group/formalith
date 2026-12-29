@@ -24,6 +24,6 @@ The model counts publications. Runtime checks also compare returned revisions an
 
 ## Maintenance
 
-Last correspondence review at 5b29761e2f2b5194216f99d9cdd0ee1d50cb609c. TLC 2.19 reached 19 distinct states. SkipBase violates NoLostWork after another copy arrives. RepeatWrite violates SingleReceipt on retry. In an isolated checkout, removing the parent check let 12 simultaneous saves succeed instead of one. Rejecting a matching receipt failed testIdempotentReplayUsesOriginalReceiptBeforeCheckingBase. Restoring both checks passed all 14 Vault tests.
+Last correspondence review at c597827ac4a5bbaae8378931884bc19ba054ab3b. TLC 2.19 reached 19 distinct states. SkipBase violates NoLostWork after another copy arrives. RepeatWrite violates SingleReceipt on retry. In an isolated checkout, removing the parent check let 12 simultaneous saves succeed instead of one. Rejecting a matching receipt failed testIdempotentReplayUsesOriginalReceiptBeforeCheckingBase. Restoring both checks passed all 14 Vault tests.
 
 After changes, compare the critical section, publication boundary and retry order with the model. Minimize a failing trace in the actual CLI or [VaultTests](../../../Tests/VaultTests/VaultTests.swift) before deciding whether to change the model. Advance the reviewed commit only after the comparison and both positive and negative runs.
