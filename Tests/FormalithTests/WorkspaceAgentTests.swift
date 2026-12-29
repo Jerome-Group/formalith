@@ -116,6 +116,48 @@ final class WorkspaceAgentTests: XCTestCase {
         XCTAssertEqual(desk.nextContext.selection, note.ref)
     }
 
+    @MainActor func testFilingPDFKeepsExactChatEditionAndReaderBackPosition() async throws {
+        let left = SourceUnit(title: "2.1 Rings", first: 1, last: 3)
+        let right = SourceUnit(title: "2.2 Exercises", first: 3, last: 3)
+        var chapter = Source(filename: "lesson.pdf", original: try library.vault.put(Data("original".utf8)),
+                             pages: 3, units: [left, right])
+        let book = try library.save(Record(title: "Lesson", content: .source(chapter)))
+        let tools = try toolset(ContextRequest(fullWorkspace: true))
+        let result = try await call(tools, "organize_study", ["record": book.id.uuidString, "goal": "Rings",
+                        "objective": "Study", "steps": "@sections", "why": "Set up the plan"])
+        XCTAssertTrue(result.success, result.text)
+        let saved = try library.get(book.id)
+        XCTAssertNotEqual(book.revision, saved.revision)
+        let original = try await tools.passage(.object(["record": .string(book.id.uuidString),
+                                                        "page": .string("3")]), reason: "Confirm source")
+        XCTAssertEqual(original.revision, book.revision)
+        let desk = Desk()
+        desk.library = library
+        desk.state = try library.read()
+        desk.access = .full
+        desk.visit(.item(book.id))
+        desk.readingPages[book.id] = 2
+        let exact = book.reference(page: 3, unit: right.id)
+        let link = InlineLink(text: "Exercises", label: "Read", targets: [exact])
+        desk.openCitation(link)
+        XCTAssertNil(desk.panel)
+        XCTAssertEqual(desk.openMaterial?.unit, right.id)
+        XCTAssertEqual(desk.openMaterial?.page, 3)
+        desk.back()
+        XCTAssertEqual(desk.location.anchor?.page, 2)
+        XCTAssertEqual(link.resolved, exact)
+
+        var revised = saved.record
+        chapter.original = try library.vault.put(Data("new printing".utf8))
+        revised.content = .source(chapter)
+        _ = try library.save(revised, base: saved.revision)
+        desk.state = try library.read()
+        desk.openCitation(link)
+        guard case .previous(let copy, let ref) = desk.panel else { return XCTFail("Crossed editions") }
+        XCTAssertEqual(copy.revision, book.revision)
+        XCTAssertEqual(ref, exact)
+    }
+
     func testPlanUnderReviewNeverPublishesOrGrantsUnapprovedWork() async throws {
         let tools = try toolset(review: true)
         let result = try await call(tools, "organize_study", ["goal": "Matrices", "subject": "Algebra",
