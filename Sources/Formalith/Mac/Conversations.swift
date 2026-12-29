@@ -47,12 +47,10 @@ extension Desk {
         guard let text = (override ?? composer).nonempty else { return }
         attempt {
             try flush()
-            if chat == nil || chat?.record.belongs(to: goal) != true {
-                let new = try Record.make(kind: .conversation, title: "New chat", goal: goal)
-                activeChat = try add(new, navigate: false).id
-            }
+            _ = try modelChat()
             guard let chat, activity[chat.id] == nil else { throw Problem.message("Wait for this response, or start a separate conversation.") }
             var options = AgentOptions.load()
+            options.applyModels(workspace: try store().id, chat: chat.id, project: modelProject, goal: modelGoal)
             options.access = access
             options.literature = literature
             let question = Question(chat: chat.id, goal: goal ?? chat.record.goals.first, text: text, mode: mode, selection: attachment,
@@ -87,6 +85,7 @@ extension Desk {
             perform("Agent · " + text.clipped(48), record: id, finish: { [self] in
                 streaming[id] = nil
                 activity[id] = nil
+                AccountModels.shared.refresh(force: true)
                 for request in additions where request.task == question.id { decide(request, allow: false) }
             }) { [self] library in
                 let answer = try await Session(library: library, hooks: hooks).ask(question)

@@ -79,6 +79,9 @@ struct UsageTotals: Codable {
     var total: Int64?
     var equivalentUSD: Double?
 
+    init() {}
+    init(_ entry: UsageEntry) { add(entry) }
+
     mutating func add(_ entry: UsageEntry) {
         requests += 1
         if (0...Int.max - tools).contains(entry.tools) { tools += entry.tools }
@@ -116,6 +119,7 @@ struct UsageReport: Codable {
         var kind: Kind
         var title: String
         var totals = UsageTotals()
+        var requests = Set<UUID>()
     }
     var rateDate = StandardRates.date
     var estimate = "Standard API equivalent in USD. Assumes 30-minute writes, uncached input for missing splits and one request per combined total. Reasoning is part of output. Excludes unknown rates and unreported usage. Background suggestions are local to this device."
@@ -166,6 +170,7 @@ struct UsageReport: Codable {
             for id in groups {
                 guard let item = state.current[id] else { continue }
                 byID[id, default: Group(id: id, kind: item.kind, title: item.title)].totals.add(entry)
+                byID[id]?.requests.insert(entry.id)
             }
         }
         groups = byID.values.sorted { $0.title == $1.title ? $0.id.uuidString < $1.id.uuidString : $0.title < $1.title }

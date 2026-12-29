@@ -94,7 +94,7 @@ struct AgentOptions: Sendable {
         options.reviewChanges = defaults.bool(forKey: "agent.review")
         options.reviewDrafts = defaults.bool(forKey: "agent.drafts")
         options.instructions = Device.option("agent.instructions") ?? ""
-        options.suggestionsModel = Device.option("agent.suggestions")
+        options.suggestionsModel = Device.option("agent.suggestions") ?? "gpt-6-luna"
         options.suggestionEffort = (defaults.string(forKey: "agent.suggestionEffort") ?? "low").nonempty
         if defaults.bool(forKey: "agent.useAPI") {
             let configured = Device.option("agent.endpoint") ?? "https://api.openai.com/v1"

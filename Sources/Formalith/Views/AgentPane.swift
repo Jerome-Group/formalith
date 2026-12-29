@@ -32,6 +32,7 @@ struct AgentPane: View {
                 if !expanded, let id = desk.activeChat { Glyph("Expand chat", "arrow.up.left.and.arrow.down.right") { desk.visit(.item(id)) } }
                 Glyph("New chat", "square.and.pencil") { desk.newChat(expanded: expanded) }
             }.padding(.horizontal, 13).padding(.vertical, 7)
+            ChatModels()
             Divider()
             messages
             if !desk.extraContext.isEmpty || desk.attachment != nil {
@@ -276,6 +277,10 @@ private struct TurnView: View {
                         Text(verbatim: turn.tools.joined(separator: "\n\n")).font(.caption).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                     }.font(.caption).foregroundStyle(.secondary)
                 }
+                if let usage = turn.usage {
+                    Text(usage.timing).font(.caption).foregroundStyle(.secondary)
+                        .help("Elapsed includes time waiting for approval. Active excludes it.")
+                }
                 HStack(spacing: 1) {
                     Glyph("Copy Markdown", "doc.on.doc") { copyString(turn.answer) }
                     Glyph("Inspect request", "list.bullet.rectangle") { desk.inspectTrace(turn) }
@@ -307,8 +312,8 @@ private struct TurnView: View {
                     }
                     Spacer()
                     if let tokens = turn.reportedTokens {
-                        Text("\(tokens.formatted()) tokens").font(.caption2).foregroundStyle(.secondary)
-                            .help("Token total reported for this Codex thread. Billing and plan usage may differ.")
+                        Button("\(tokens.formatted()) tokens") { desk.panel = .usage }
+                            .buttonStyle(.link).font(.caption2).help("Model usage")
                     }
                     Text(turn.date, style: .time).font(.caption2).foregroundStyle(.tertiary)
                 }

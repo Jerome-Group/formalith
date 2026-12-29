@@ -28,6 +28,7 @@ struct Modal: View {
                     if let ref = link.resolved, ref.sourceDigest != nil, !desk.state.available(ref) { ReferenceButton(ref: ref) }
                 }
             }.padding().frame(width: 460)
+        case .usage: UsagePanel()
         case .navigator: NavigatorSettings()
         case .switcher(let scope): Switcher(scope: scope)
         case .edition(let item, let link): EditionPanel(item: item, link: link)
