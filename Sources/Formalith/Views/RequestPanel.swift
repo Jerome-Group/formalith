@@ -79,6 +79,10 @@ struct RequestPanel: View {
     @ViewBuilder private var context: some View {
         let manifest = trace.manifest
         SectionTitle("At send time")
+        if let version = manifest.policyVersion {
+            Text("Context policy \(version) · rank affects attention only. Check the assumptions and sources of each claim.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
         Text("The context below excludes your new message and earlier chat. The Requests tab shows the full input sent to the adapter.")
             .font(.callout).foregroundStyle(.secondary)
         if let digest = manifest.textDigest { Text(digest).font(.caption.monospaced()) }
@@ -98,6 +102,7 @@ struct RequestPanel: View {
         }
         ForEach(Array(((manifest.passages ?? []) + manifest.excerpts).enumerated()), id: \.offset) { _, row in
             DisclosureGroup {
+                if let reasons = row.reasons { Text(reasons.joined(separator: " · ")).font(.caption).foregroundStyle(Color.jade) }
                 ReferenceButton(ref: row.reference)
                 Text(verbatim: row.text)
             } label: {

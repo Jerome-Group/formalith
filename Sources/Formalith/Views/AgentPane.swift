@@ -420,6 +420,9 @@ struct ContextPanel: View {
 
     private var records: some View {
         let companions = Dictionary(grouping: preview?.companions ?? [], by: \.record)
+        let reasons = Dictionary(uniqueKeysWithValues: (preview?.excerpts ?? []).map {
+            ($0.id, ($0.reasons ?? []).joined(separator: " · "))
+        })
         var included = preview?.revisions ?? [:]
         for passage in preview?.passages ?? [] where included[passage.id] == nil {
             included[passage.id] = passage.reference.revision
@@ -452,6 +455,7 @@ struct ContextPanel: View {
                                         .font(.caption.monospaced()).foregroundStyle(.secondary)
                                 } else {
                                     Badge(desk.extraContext.contains(item.id) ? "Attached" : "In context")
+                                        .help(reasons[item.id] ?? "Included passage")
                                     Text(revision.shortDigest).font(.caption.monospaced()).foregroundStyle(.secondary)
                                 }
                             } else if request.excludes(item.id) { Badge("Excluded", .rust) }

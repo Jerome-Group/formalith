@@ -169,7 +169,8 @@ extension CommandService {
         func ids(_ name: String) throws -> Set<UUID> {
             try Set((args.option(name) ?? "").split(separator: ",").map { try args.id(String($0)) })
         }
-        var request = try ContextRequest(goal: goal, chat: chat, additional: ids("include"), excluded: ids("exclude"))
+        var request = try ContextRequest(goal: goal, chat: chat, additional: ids("include"), excluded: ids("exclude"),
+                                         question: args.option("question")?.trimmed ?? "")
         guard request.additional.isDisjoint(with: request.excluded),
               request.additional.allSatisfy({ id in
                   guard let value = state.current[id] else { return false }

@@ -8,6 +8,7 @@ struct ContextRequest: Hashable, Sendable {
     var additional = Set<UUID>()
     var excluded = Set<UUID>()
     var companions: [Reference] = []
+    var question = ""
 
     func excludes(_ id: UUID) -> Bool {
         excluded.contains(id) && id != selection?.record && !additional.contains(id)

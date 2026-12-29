@@ -35,7 +35,7 @@ struct Session: Sendable {
               let prompt = question.text.nonempty else { throw Problem.message("Choose a chat and add a message.") }
         guard question.goal.map({ state.current[$0]?.kind == .goal && chat.record.goals.contains($0) }) ?? true else { throw Problem.message("Select a conversation in this goal.") }
         let context = ContextRequest(goal: question.goal, selection: question.selection, chat: chat.id,
-                                     additional: question.additional, excluded: question.excluded, companions: question.companions)
+                                     additional: question.additional, excluded: question.excluded, companions: question.companions, question: prompt)
         let companions = question.companions.filter { !context.excludes($0.record) }
         if let previous = dialogue.turns.first(where: { $0.id == question.id }) {
             guard previous.question == prompt, previous.mode == question.mode, previous.passage == question.selection, previous.annotation == question.replyingTo, (previous.companions ?? []) == companions else {

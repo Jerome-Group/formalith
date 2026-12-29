@@ -24,7 +24,7 @@ enum CLI {
     diff ID --from HASH [--to HASH] [--file NAME | --structured]
     versions ID | resolve ID --heads HASH,HASH (--text TEXT | --from JSON)
     replace ID --base HASH --from JSON | restore ID --base HASH --revision HASH
-    receipt OPERATION_ID | context GOAL_ID | search QUERY [--literal] [--goal ID]
+    receipt OPERATION_ID | context GOAL_ID [--question TEXT] | search QUERY [--literal] [--goal ID]
     import FILE [--goal ID] [--root FILE] [--type TYPE] | discover QUERY [--arxiv]
     working list PROJECT | working create PROJECT --base HASH
     working compare|apply PROJECT --base HASH --copy ID

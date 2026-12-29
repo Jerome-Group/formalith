@@ -8,6 +8,7 @@ struct ContextManifest: Codable, Sendable {
         var reference: Reference
         var text: String
         var priority: Int
+        var reasons: [String]?
     }
     let workspace: UUID
     let goal: UUID?
@@ -19,7 +20,7 @@ struct ContextManifest: Codable, Sendable {
     var companions: [Reference]?
     var headsAtLaunch: [UUID: String]?
     var omitted = 0
-    var policyVersion: Int? = 2
+    var policyVersion: Int? = 3
     var textDigest: String?
     var citations: [Citation]?
 
@@ -84,23 +85,24 @@ extension LibraryState {
             guard let goal else { return false }
             return item.record.goals.contains(goal)
         }
-        func rank(_ entry: Saved) -> Int {
-            if entry.id == goal { return 200 }
-            if entry.id == selected?.record { return 180 }
-            if additional.contains(entry.id) { return 150 }
-            if entry.id == study?.id { return 140 }
-            var score = entry.record.priority(in: goal) * 10
-            if reviews[entry.id] != nil { score += 60 }
-            if case .note(let note) = entry.record.content, let origin = note.originGoal, origin != goal { score -= 5 }
-            if case .goal(let target)? = goal.flatMap({ current[$0]?.record.content }), target.primarySource == entry.id { score += 20 }
-            return score
+        let attention = ContextAttention(question: request.question, reading: selected)
+        let primary = goal.flatMap { current[$0]?.record.content.goal?.primarySource }
+        let ranked = eligible.map { item in
+            var value = attention.match(item, in: goal)
+            if reviews[item.id] != nil { value.score += 60; value.reasons.insert("Needs review", at: 0) }
+            if item.id == primary { value.score += 25; value.reasons.insert("Main reference", at: 0) }
+            if item.id == goal { value.score = 300; value.reasons = ["Active goal"] }
+            else if item.id == selected?.record { value.score = 290; value.reasons.insert("Selected", at: 0) }
+            else if additional.contains(item.id) { value.score = 280; value.reasons.insert("Attached", at: 0) }
+            else if item.id == study?.id { value.score = 240; value.reasons.insert("Study record", at: 0) }
+            return (item, value)
         }
-        for item in eligible.sorted(by: { rank($0) > rank($1) }) {
+        for (item, relevance) in ranked.sorted(by: { $0.1.score > $1.1.score }) {
             let record = item.record
             var label = record.kind.rawValue
             var text = ""
             var ref = item.ref
-            let budget = min(item.id == selected?.record ? 9_000 : 4_000, remaining)
+            let budget = min(item.id == selected?.record ? 9_000 : item.id == goal ? 5_600 : 4_000, remaining)
             guard budget > 120 else { manifest.omitted += 1; continue }
             var references: [(String, ContextManifest.Citation)] = []
             func passage(_ link: Reference, length: Int) -> String {
@@ -150,8 +152,14 @@ extension LibraryState {
                         text += "Waiting on \(passage(wait, length: 0)).\n"
                     }
                 }
-                let blocks = note.sessionRecord == true ? note.recentSections : note.blocks
-                if note.sessionRecord == true { text += "Recent draft entries, newest first. Discussion does not establish mastery.\n" }
+                var blocks = note.sessionRecord == true ? note.recentSections : note.blocks
+                if note.sessionRecord == true { text += "Study draft. Discussion does not establish mastery.\n" }
+                if let key = relevance.block, let index = blocks.firstIndex(where: { $0.id == key }) {
+                    ref.block = key
+                    let match = blocks.remove(at: index)
+                    blocks.insert(match, at: 0)
+                    text += "Relevant block first. Check its place in the original argument.\n"
+                }
                 for block in blocks {
                     if text.count >= budget { break }
                     text += "\(block.role.rawValue) \(block.id) [\(block.author)]: \(block.text)\n"
@@ -167,7 +175,11 @@ extension LibraryState {
                     ref.unit = unit.id
                 }
                 if let summary = source.abstract.nonempty { text += "\nAbstract: \(summary.clipped(1200))" }
-                for unit in source.units.prefix(24) {
+                if let unit = source.units.first(where: { $0.id == relevance.unit && $0.id != ref.unit }) {
+                    text += "\nMatching unit: \(unit.title), \(unit.label)"
+                    if ref.unit == nil { ref.unit = unit.id; ref.page = unit.first }
+                }
+                for unit in source.units.filter({ $0.id != relevance.unit && $0.id != ref.unit }).prefix(24) {
                     text += "\n\(unit.label) · \(unit.title)"
                 }
             case .relation(let link):
@@ -206,7 +218,7 @@ extension LibraryState {
             default: text = record.text
             }
             let excerpt = ContextManifest.Excerpt(title: record.title, label: label, reference: ref,
-                                                   text: text.clipped(budget), priority: record.priority(in: goal))
+                                                   text: text.clipped(budget), priority: record.priority(in: goal), reasons: relevance.reasons)
             manifest.excerpts.append(excerpt)
             if !references.isEmpty {
                 if manifest.citations == nil { manifest.citations = [] }
