@@ -78,13 +78,31 @@ final class UsageTests: XCTestCase {
         XCTAssertEqual(project.totals.suggestions, 1)
         let value = try XCTUnwrap(turn.recordedUsage.map(UsageTotals.init))
         XCTAssertEqual(try XCTUnwrap(value.equivalentUSD), 0.0115154, accuracy: 1e-10)
-        XCTAssertTrue(value.priceLabel.contains("0.01152"))
+        XCTAssertEqual(value.priceLabel, "≈ US$0.01")
         XCTAssertTrue(value.tokenLabel.contains("tokens"))
         XCTAssertTrue(value.splitLabel.contains("in"))
         XCTAssertTrue(value.splitLabel.contains("out"))
-        XCTAssertFalse(UsageTotals(insertion).priceLabel.contains("$0.00 "))
+        XCTAssertEqual(UsageTotals(insertion).priceLabel, "< US$0.01 · assumed split")
         XCTAssertEqual(report.totals(for: project, route: .api).total, 22)
         XCTAssertEqual(report.totals(for: project, route: .subscription).total, 9563)
+    }
+
+    func testPricesRoundOnlyAfterAddingTheUnroundedRequests() throws {
+        var totals = UsageTotals()
+        for _ in 0..<30 {
+            totals.add(UsageEntry(id: UUID(), purpose: .insertion, route: .subscription,
+                                  samples: [.init(model: "gpt-6.2-sol", input: 250, cached: 0, writes: 0, output: 10)], status: "finished"))
+        }
+        XCTAssertEqual(try XCTUnwrap(totals.equivalentUSD), 0.018, accuracy: 1e-10)
+        XCTAssertEqual(totals.priceLabel, "≈ US$0.02")
+        totals.equivalentUSD = 0
+        XCTAssertEqual(totals.priceLabel, "≈ US$0.00")
+        totals.equivalentUSD = 0.0099
+        XCTAssertEqual(totals.priceLabel, "< US$0.01")
+        totals.equivalentUSD = 1.2
+        XCTAssertEqual(totals.priceLabel, "≈ US$1.20")
+        totals.equivalentUSD = 1234.567
+        XCTAssertEqual(totals.priceLabel, "≈ US$1,234.57")
     }
 
     func testLegacyTotalsAndPartialEstimatesDoNotInventReportedSplits() throws {
