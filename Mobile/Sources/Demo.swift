@@ -114,11 +114,15 @@ extension MobileDisk {
 
         let workspace = try await local.create("Verification")
         let data = await DemoPaper.make()
-        let pdf = root.appendingPathComponent("Paper.pdf")
+        let pdf = root.appendingPathComponent("Chapter 1 notes.pdf")
         try data.write(to: pdf)
         let imported = try await local.transfer(.source, url: pdf)
         guard let paper = imported.state.records(.source).first, case .source(let source) = paper.record.content,
               let original = source.original, source.pages == 2 else { throw Problem.message("Imported PDF was not admitted.") }
+        guard source.type == .lecture, source.units.first?.first == 1, source.units.last?.last == 2,
+              source.catalogEvidence?.contains(where: { $0.fields.contains("units") }) == true else {
+            throw Problem.message("Files lost the lecture type or reading units.")
+        }
         let admittedBytes = try await local.data(original)
         guard admittedBytes == data else { throw Problem.message("Offline PDF bytes changed.") }
 
@@ -201,7 +205,7 @@ extension MobileDisk {
         }
 
         return [
-            "asset": original, "assetBytes": String(admittedBytes.count), "sourcePages": String(source.pages),
+            "sourceType": source.type.rawValue, "asset": original, "assetBytes": String(admittedBytes.count), "sourcePages": String(source.pages),
             "annotationQuote": passage.quote, "disjointNote": merged.record.text, "disjointTag": merged.record.tags.first ?? "",
             "annotationImageBytes": String(snapshot.count),
             "resolvedTitle": resolved.state.current[note.id]?.record.title ?? "", "historyCount": String(history.count),
