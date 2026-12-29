@@ -16,7 +16,7 @@ struct Navigator: View {
                 Menu {
                     Button("Open workspace…") { desk.choose(create: false) }
                     Button("Create workspace…") { desk.choose(create: true) }
-                    Button("Recent workspaces") { desk.showWelcome = true }
+                    Button("Workspaces…") { desk.showWorkspaces() }
                     if let root = desk.library?.root { Button("Show in Finder") { NSWorkspace.shared.open(root) } }
                     Divider()
                     Button("Customize navigator…") { desk.panel = .navigator }

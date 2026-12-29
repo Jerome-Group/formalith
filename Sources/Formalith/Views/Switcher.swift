@@ -55,6 +55,7 @@ struct Switcher: View {
     private var commands: [Row] {
         var rows = [
             Row("magnifyingglass", "Search workspace", "⌘K") { desk.panel = .search },
+            Row("square.grid.2x2", "Workspaces", "⌘2") { desk.showWorkspaces() },
             Row("bubble.left", "Focus agent", "⌘J") { desk.focusAgent() },
             Row("square.and.pencil", "New chat", "⇧⌘N") { desk.newChat() },
             Row("paperclip", "Context and attachments") { desk.panel = .context },
@@ -148,7 +149,7 @@ struct Switcher: View {
     }
 }
 
-private struct SwitcherField: NSViewRepresentable {
+struct SwitcherField: NSViewRepresentable {
     @Binding var query: String
     let prompt: String
     let move: (Int) -> Void

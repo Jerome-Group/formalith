@@ -8,7 +8,7 @@ struct Workbench: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if desk.library == nil || desk.showWelcome {
+            if desk.library == nil {
                 if desk.location.screen == .settings { Preferences() } else { Welcome() }
             } else {
                 WorkspaceBar()
@@ -142,40 +142,23 @@ struct Brand: View {
 
 struct Welcome: View {
     @EnvironmentObject var desk: Desk
-    private var recents: [String] { UserDefaults.standard.stringArray(forKey: "recentFolders") ?? [] }
 
     var body: some View {
         ZStack {
             GeometryNet().opacity(0.36).allowsHitTesting(false)
-            HStack(alignment: .center, spacing: 75) {
+            HStack(alignment: .center, spacing: 48) {
                 VStack(alignment: .leading, spacing: 17) {
-                    Brand(size: 70)
-                    Text("Formalith").serif(53, .medium).tracking(-1.7)
-                    Text("Read, work out a proof, and write it up\nwith your sources beside you.").font(.title3).lineSpacing(5).foregroundStyle(.secondary)
-                    HStack {
-                        Button("Create Workspace…") { desk.choose(create: true) }.buttonStyle(.borderedProminent)
-                        Button("Open Folder…") { desk.choose(create: false) }
-                    }.controlSize(.large).padding(.top, 9)
-                    if desk.library != nil { Button("Return to \(desk.title)") { desk.showWelcome = false }.buttonStyle(.link) }
-                }
-                VStack(alignment: .leading, spacing: 14) {
-                    if !recents.isEmpty && !CommandLine.arguments.contains("--gui") {
-                        SectionTitle("Recent workspaces")
-                        ForEach(recents.prefix(5), id: \.self) { path in
-                            Button { desk.open(URL(fileURLWithPath: path)) } label: {
-                                Label((path as NSString).lastPathComponent, systemImage: "folder").frame(maxWidth: .infinity, alignment: .leading)
-                            }.buttonStyle(.plain).help(path)
-                        }
-                        Divider()
-                    }
-                    Label("Store your work", systemImage: "externaldrive").fontWeight(.semibold)
-                    Text("Choose a new, empty folder. For access across your Macs, use Google Drive for desktop and make the whole folder available offline.")
-                    Divider()
-                    Label("Work with an agent", systemImage: "bubble.left.and.text.bubble.right").fontWeight(.semibold)
-                    Text("Sign in to Codex once on this Mac. You choose when to send a question and which passages to include.")
+                    Brand(size: 60)
+                    Text("Formalith").serif(48, .medium).tracking(-1.5)
+                    Text("Read, work out a proof, and write it up with your sources beside you.")
+                        .font(.title3).lineSpacing(4).foregroundStyle(.secondary)
                     Button("Check tools and accounts…") { desk.visit(.settings) }.buttonStyle(.link)
-                }.foregroundStyle(.secondary).lineSpacing(4).frame(width: 270).tableSurface(23)
-            }.padding(40)
+                }.frame(width: 260, alignment: .leading)
+                WorkspacePicker(list: desk.workspaces)
+                    .frame(maxWidth: 520).padding(24)
+                    .background(Color.parchment, in: RoundedRectangle(cornerRadius: 14))
+                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.rule))
+            }.padding(30)
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
@@ -201,6 +184,10 @@ private struct WorkspaceBar: View {
     var body: some View {
         HStack(spacing: 4) {
             Glyph("Toggle navigator", "sidebar.left", active: desk.sidebar) { desk.sidebar.toggle() }
+            Button { desk.showWorkspaces() } label: {
+                Label("Workspaces", systemImage: "square.grid.2x2")
+                    .fontWeight(.medium).foregroundStyle(Color.jade).fixedSize().padding(.horizontal, 5)
+            }.buttonStyle(.plain).help("Workspaces").accessibilityLabel("Workspaces")
             Glyph("Go back", "chevron.left") { desk.back() }.disabled(desk.backStack.isEmpty)
             Glyph("Go forward", "chevron.right") { desk.forward() }.disabled(desk.forwardStack.isEmpty)
             Divider().frame(height: 16).padding(.horizontal, 6)

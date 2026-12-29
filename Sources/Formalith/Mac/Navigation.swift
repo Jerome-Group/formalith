@@ -116,7 +116,7 @@ enum Inspector: String, CaseIterable, Codable {
 }
 
 enum Panel: Identifiable {
-    case usage(UUID?, request: UUID? = nil), nearby
+    case usage(UUID?, request: UUID? = nil), nearby, workspaces
     case citation(InlineLink)
     case switcher(SwitcherScope)
     case edition(Saved, Source.EditionLink)

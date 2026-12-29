@@ -120,7 +120,7 @@ final class Desk: ObservableObject {
     @Published var highlight: Reference?
     @Published var passagePrompt: PassagePrompt?
     @Published var clip: Reference?
-    @Published var showWelcome = false
+    lazy var workspaces = WorkspaceList(defaults: isolated ? nil : .standard)
     var quitting = false
     func stopEditors() {
         for session in projectSessions.values { session.end() }
@@ -197,34 +197,70 @@ final class Desk: ObservableObject {
             }
         if let index = CommandLine.arguments.firstIndex(of: "--gui") {
             if CommandLine.arguments.indices.contains(index + 1) { open(URL(fileURLWithPath: CommandLine.arguments[index + 1])) }
-        } else if let recent = Device.option("recentWorkspace") {
-            open(URL(fileURLWithPath: recent))
+        } else if let recent = workspaces.startup {
+            open(recent)
         }
     }
 
+    private var showingWorkspaces: Bool {
+        if case .workspaces = panel { return true }
+        return false
+    }
+
+    func showWorkspaces() {
+        guard panel == nil, !loading else { return }
+        workspaces.feedback = nil
+        if library == nil { visit(.home) }
+        else { panel = .workspaces }
+    }
+
     func choose(create: Bool) {
+        guard !loading else { return }
         let picker = NSOpenPanel()
         picker.canChooseDirectories = true
         picker.canChooseFiles = false
         picker.canCreateDirectories = create
-        picker.prompt = create ? "Create workspace here" : "Open workspace"
+        picker.allowsMultipleSelection = !create
+        picker.prompt = create ? "Create workspace here" : "Open"
         picker.message = create
-            ? "Choose an empty folder on this Mac or in Google Drive for desktop. Keep a complete offline copy on each Mac."
-            : "Choose the workspace folder, containing workspace.json."
-        guard picker.runModal() == .OK, let url = picker.url else { return }
-        open(url, create: create)
+            ? "Choose an empty folder. If you use cloud storage, keep the whole folder available offline."
+            : "Select one workspace to open it or several to add to Workspaces. Each folder must contain workspace.json."
+        guard picker.runModal() == .OK, let url = picker.urls.first else { return }
+        let urls = picker.urls
+        if urls.count == 1 { open(url, create: create); return }
+        showWorkspaces()
+        loading = true
+        Task {
+            defer { loading = false }
+            do { try await workspaces.add(urls) }
+            catch { workspaceError(error) }
+        }
+    }
+
+    private func workspaceError(_ error: Error) {
+        if (library == nil && location.screen != .settings) || showingWorkspaces {
+            workspaces.feedback = .problem(error.localizedDescription)
+        } else {
+            report(error, title: "Couldn’t open workspace")
+        }
     }
 
     func open(_ url: URL, create: Bool = false) {
         guard !loading else { return }
-        if library?.root == url.standardizedFileURL.resolvingSymlinksInPath() { showWelcome = false; return }
-        guard jobs.isEmpty else { report(Problem.message("Finish or cancel running work before switching folders.")); return }
-        do { try flush() } catch { report(error); return }
+        if library?.root.path == url.standardizedFileURL.resolvingSymlinksInPath().path {
+            if showingWorkspaces { panel = nil }
+            return
+        }
+        guard jobs.isEmpty else { workspaceError(Problem.message("Finish or cancel running work before switching folders.")); return }
+        do { try flush() } catch { workspaceError(error); return }
         loading = true
         Task { [self] in
             defer { loading = false }
             do {
                 let (lib, lease, snapshot) = try await Task.detached(priority: .userInitiated) {
+                    if !FileManager.default.fileExists(atPath: url.path) {
+                        throw Problem.message("Can’t find “\(url.lastPathComponent)”. Reconnect its drive or use Open Folder to locate it.")
+                    }
                     if create {
                         let keys: [URLResourceKey] = [.isDirectoryKey]
                         let URLs = try FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: keys)
@@ -282,13 +318,10 @@ final class Desk: ObservableObject {
                 trust = []
                 stopEditors()
                 projectSessions.removeAll()
-                showWelcome = false
+                workspaces.opened(lib.root)
                 lastSync = Date()
                 saveError = nil
                 if !isolated {
-                    UserDefaults.standard.set(lib.root.path, forKey: "recentWorkspace")
-                    let previous = UserDefaults.standard.stringArray(forKey: "recentFolders") ?? []
-                    UserDefaults.standard.set(Array(([lib.root.path] + previous.filter { $0 != lib.root.path }).prefix(12)), forKey: "recentFolders")
                     if let key = Device.option("selection.\(lib.id)"), let id = UUID(uuidString: key), snapshot.current[id] != nil {
                         visit(.item(id))
                     }
@@ -299,7 +332,7 @@ final class Desk: ObservableObject {
                         await self?.refresh()
                     }
                 }
-            } catch { report(error, title: "Couldn’t open workspace") }
+            } catch { workspaceError(error) }
         }
     }
 
@@ -488,6 +521,15 @@ final class Desk: ObservableObject {
             switch request.command {
             case "window":
                 let width = try args.argument(1)
+                if width == "workspaces" || width == "resume" {
+                    if width == "workspaces" {
+                        try await changeWindow("show")
+                        showWorkspaces()
+                    } else if showingWorkspaces {
+                        panel = nil
+                    }
+                    return try .success(["workspaces": showingWorkspaces])
+                }
                 if ["show", "close", "fullscreen", "normal"].contains(width) {
                     try await changeWindow(width)
                     return try .success(["visible": windowVisible, "fullScreen": fullScreen])

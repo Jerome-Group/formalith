@@ -87,6 +87,9 @@ def run():
                     time.sleep(0.15)
                 invoke("select", note["id"])
                 assert invoke("observe")["selection"] == note["id"]
+                assert invoke("window", "workspaces")["workspaces"]
+                assert not invoke("window", "resume")["workspaces"]
+                assert invoke("observe")["selection"] == note["id"]
                 invoke("window", "close")
                 assert not invoke("observe")["windowVisible"]
                 invoke("window", "show")
