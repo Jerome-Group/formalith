@@ -131,6 +131,22 @@ extension Desk {
 
     var windowVisible: Bool { mainWindow?.isVisible == true && mainWindow?.isMiniaturized == false }
 
+    static let windowTimeout = Duration.seconds(4)
+
+    private var changingFullScreen: Bool {
+        fullScreenTransitionDeadline.map { $0 > .now } ?? false
+    }
+
+    func applyStartupPresentation() {
+        guard launchPresentationPending, !quitting, !changingFullScreen, NSApp.isActive,
+              let window = mainWindow, window.identifier?.rawValue == "desk", window.isVisible,
+              window.isKeyWindow, window.attachedSheet == nil, !window.isMiniaturized else { return }
+        launchPresentationPending = false
+        if fullScreen != UserDefaults.standard.bool(forKey: "window.fullScreen") {
+            window.toggleFullScreen(nil)
+        }
+    }
+
     func closeWindow() throws {
         guard let window = mainWindow else { return }
         guard window.attachedSheet == nil else { throw Problem.message("Finish the open dialog before closing this window.") }
@@ -140,6 +156,7 @@ extension Desk {
     }
 
     func changeWindow(_ mode: String) async throws {
+        if mode == "normal" || mode == "fullscreen" { launchPresentationPending = false }
         if mode == "close" {
             if mainWindow?.isVisible == true || mainWindow?.isMiniaturized == true { try closeWindow() }
         } else {
@@ -149,11 +166,11 @@ extension Desk {
             mainWindow?.makeKeyAndOrderFront(nil)
         }
         var toggled = false
-        let deadline = ContinuousClock.now + .seconds(4)
+        let deadline = ContinuousClock.now + Self.windowTimeout
         while ContinuousClock.now < deadline {
             if mode == "close" {
                 if mainWindow?.isVisible != true && mainWindow?.isMiniaturized != true { return }
-            } else if windowVisible {
+            } else if windowVisible && !changingFullScreen {
                 if mode == "show" || (mode == "fullscreen") == fullScreen { return }
                 if !toggled {
                     mainWindow?.toggleFullScreen(nil)
@@ -166,7 +183,7 @@ extension Desk {
     }
 
     func fitWindow(_ size: CGSize? = nil) throws {
-        guard let window = mainWindow, windowVisible, let screen = window.screen, !fullScreen else {
+        guard let window = mainWindow, windowVisible, let screen = window.screen, !fullScreen, !changingFullScreen else {
             throw Problem.message("Open a workspace window outside full screen first.")
         }
         let available = screen.visibleFrame
