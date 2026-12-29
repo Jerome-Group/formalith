@@ -8,22 +8,56 @@ function citationBoundary(source, start, text) {
   return !(/\d$/.test(text) && /^\.\d/.test(source.slice(end)));
 }
 
+function citationGap(name, gap, key) {
+  if (!name || name.status || key.status || name.text.startsWith("[[")) return { gap };
+  const covered = key.coveredBy?.includes(name.text);
+  if (/^\s*[.,;:]?\s*$/.test(gap)) return covered ? { gap: gap.trimEnd(), covered } : { gap };
+  const location = gap.match(/(?:,\s*|\s+on\s+)(?:printed\s+)?p\.\s*([\w-]+)(?:,\s*§([\d.]*\d))?([.,;:]?)\s*$/i);
+  if (!location || location[1] !== key.page) return { gap };
+  if (location[2] && !key.text.endsWith(":s" + location[2] + "]]")) return { gap };
+  const prior = gap.slice(0, location.index);
+  if (prior && (!covered || !location[0].startsWith(",") || /[;.!?,:]/.test(prior))) return { gap };
+  return { gap: prior + location[3] + (covered ? "" : " "), covered };
+}
+
+function keepPunctuation(button) {
+  if (button.classList.contains("review") || button.textContent.length > 30) return;
+  const before = button.previousSibling;
+  const after = button.nextSibling;
+  const prefix = button.classList.contains("marker") ? /(?<![\p{L}\p{N}])[\p{L}\p{N}]{1,18}[.,;:]? $/u : /\($/;
+  const opening = before?.nodeValue?.match(prefix)?.[0] || "";
+  const closing = after?.nodeValue?.match(/^[).,;:!?]+/)?.[0] || "";
+  if (!opening && !closing) return;
+  if (opening) before.deleteData(before.length - opening.length, opening.length);
+  if (closing) after.deleteData(0, closing.length);
+  const group = document.createElement("span");
+  group.className = "citation-group";
+  button.replaceWith(group);
+  group.append(opening, button, closing);
+}
+
 function linkCitations(root, links, follow) {
   if (!links?.length) return;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-    acceptNode: node => node.parentElement.closest("a, button, pre, .katex") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
+    acceptNode: node => node.parentElement.closest("a, button, pre, .katex, .question, .prompt") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
   });
+  const numbers = new Map();
+  const destinations = new WeakMap();
   const nodes = [];
   while (walker.nextNode()) nodes.push(walker.currentNode);
   for (const node of nodes) {
     const source = node.nodeValue;
+    const code = node.parentElement.closest("code");
     let start = 0;
+    const sibling = node.previousSibling;
+    const prior = sibling?.matches?.("strong, em, .statement-name") ? sibling.lastChild : sibling;
+    let previous = destinations.get(prior);
     const output = document.createDocumentFragment();
     while (start < source.length) {
       let position = -1;
       let selected;
       for (const link of links) {
-        if (!link.text) continue;
+        if (!link.text || (code && link.text.startsWith("[["))) continue;
         let n = source.indexOf(link.text, start);
         while (n >= 0 && !citationBoundary(source, n, link.text)) {
           n = source.indexOf(link.text, n + 1);
@@ -35,35 +69,42 @@ function linkCitations(root, links, follow) {
       }
       if (!selected) break;
       const key = selected.text.startsWith("[[");
+      const before = source.slice(start, position);
+      const { gap, covered } = key ? citationGap(previous, before, selected) : { gap: before };
+      start = position + selected.text.length;
+      output.append(gap);
+      if (covered) continue;
       const button = document.createElement("button");
       button.type = "button";
       button.className = "citation";
       button.title = selected.label;
-      button.textContent = key ? (selected.shortLabel || selected.label) : selected.text;
-      if (key && selected.shortLabel) {
-        const status = selected.status ? " · " + selected.status : "";
-        button.setAttribute("aria-label", selected.label + status);
+      if (key) {
+        if (!numbers.has(selected.text)) numbers.set(selected.text, numbers.size + 1);
+        button.classList.add("marker");
+        button.textContent = "[" + numbers.get(selected.text) + "]";
+        button.setAttribute("aria-label", selected.label + (selected.status ? " · " + selected.status : ""));
+      } else {
+        button.textContent = selected.text;
       }
       if (selected.status) {
         button.classList.add("review");
-        button.textContent += " · " + selected.status;
+        const status = document.createElement("span");
+        status.className = "citation-status";
+        status.textContent = " · " + selected.status;
+        button.append(status);
       }
       button.onclick = event => {
         event.stopPropagation();
         follow(selected.text);
       };
-      let before = source.slice(start, position);
-      if (key && selected.shortLabel) {
-        const page = selected.shortLabel.match(/^(p\. \d+)(?= · |$)/)?.[1];
-        if (page && before.endsWith(page + " ") && citationBoundary(before, before.length - page.length - 1, page)) {
-          before = before.slice(0, -page.length - 1);
-        }
-      }
-      output.append(before, button);
-      start = position + selected.text.length;
+      destinations.set(button, selected);
+      output.append(button);
+      previous = selected;
     }
     if (start > 0) {
       output.append(source.slice(start));
+      output.normalize();
+      output.querySelectorAll("button").forEach(keepPunctuation);
       node.replaceWith(output);
     }
   }

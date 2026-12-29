@@ -6,7 +6,7 @@ struct NotePage: View {
     @Binding var note: Note
     @State private var editing = false
     @State private var active: UUID?
-    @State private var showEvidence = true
+    @State private var showEvidence = false
     @StateObject private var cursor = EditorCursor()
     @AppStorage("note.font") var size = TextSize.note
     private var focusKey: String { desk.viewKey("section." + item.id.uuidString, goalID: desk.goal) }
@@ -28,7 +28,7 @@ struct NotePage: View {
                         if let origin = note.originGoal, desk.goal != origin { Badge("From \(desk.state.name(origin))", .lake) }
                         Spacer()
                     }
-                    TextField("Title", text: desk.binding(item, \.title), axis: .vertical).textFieldStyle(.plain).serif(28)
+                    TextField("Title", text: desk.binding(item, \.title), axis: .vertical).textFieldStyle(.plain).serif(23)
                     if !reviews.isEmpty {
                         ForEach(reviews) { review in
                             VStack(alignment: .leading) {
@@ -40,15 +40,18 @@ struct NotePage: View {
                     if note.blocks.count == 1 && note.blocks.first?.text == "" {
                         Empty("A blank page", "Write in the section editor below. Use $…$ for inline equations or create an equation block.")
                     } else {
-                        MathPaper(sections: note.blocks.map { PaperSection(key: $0.id, source: $0.text.isEmpty ? "_Empty section_" : $0.markdown, links: $0.inlineLinks) },
+                        MathPaper(sections: note.blocks.map(PaperSection.init),
                                   size: size, current: active, onPick: pick, onQuote: quote)
                     }
-                    if showEvidence, let block { evidence(block) }
-                    let otherSources = note.sources.filter { ref in !note.blocks.contains { $0.citations.contains(ref) } }
-                    if !otherSources.isEmpty {
-                        Divider()
-                        SectionTitle("Source material")
-                        ForEach(otherSources, id: \.self) { ref in ReferenceButton(ref: ref) }
+                    if let block {
+                        DisclosureGroup("Sources and premises", isExpanded: $showEvidence) {
+                            evidence(block)
+                            let sources = note.sources.filter { ref in !note.blocks.contains { $0.citations.contains(ref) } }
+                            if !sources.isEmpty {
+                                SectionTitle("Source material")
+                                ForEach(sources, id: \.self) { ref in ReferenceButton(ref: ref) }
+                            }
+                        }
                     }
                 }.frame(minHeight: 148)
                 if editing, let block {
@@ -84,7 +87,7 @@ struct NotePage: View {
             Glyph("Ask here", "bubble.left") { withReference { desk.askAbout($0) } }
             Glyph("Annotate section", "highlighter") { withReference { desk.panel = .annotation($0) } }
             Glyph("Link section", "link") { withReference { desk.panel = .connect($0) } }
-            Glyph("Premises", "arrow.triangle.branch", active: showEvidence) { showEvidence.toggle() }
+            Glyph("Sources and premises", "arrow.triangle.branch", active: showEvidence) { showEvidence.toggle() }
             Spacer()
             Menu {
                 Toggle("Retained draft", isOn: $note.draft)

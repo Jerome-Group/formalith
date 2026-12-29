@@ -1,60 +1,6 @@
 "use strict";
 
 const target = document.getElementById("document");
-const markdown = window.markdownit({ html: false, linkify: true, typographer: false });
-markdown.disable("image");
-
-function renderEquation(source, display) {
-    const html = katex.renderToString(source, {
-        displayMode: display,
-        output: "htmlAndMathml",
-        throwOnError: false,
-        trust: false,
-        maxExpand: 512,
-        maxSize: 30,
-        strict: "ignore"
-    });
-    return display ? html : '<span class="math-inline">' + html + '</span>';
-}
-
-const delimiters = [
-    ["\\[", "\\]", true],
-    ["\\(", "\\)", false],
-    ["$$", "$$", true],
-    ["$", "$", false]
-];
-
-function escaped(source, position) {
-    let count = 0;
-    while (position > 0 && source[--position] === "\\") count++;
-    return count % 2 === 1;
-}
-
-markdown.inline.ruler.before("escape", "formalith_math", function (state, silent) {
-    const start = state.pos;
-    const delimit = delimiters.find(([open]) => state.src.startsWith(open, start));
-    if (!delimit) return false;
-    const [open, close, display] = delimit;
-    const contentStart = start + open.length;
-    let end = state.src.indexOf(close, contentStart);
-    while (end >= 0 && escaped(state.src, end)) end = state.src.indexOf(close, end + close.length);
-    if (end < 0 || end + close.length > state.posMax) return false;
-    const source = state.src.slice(contentStart, end);
-    if (!source.trim() || (open === "$" && (/^\s|\s$|\n/.test(source) || /\d/.test(state.src[end + 1] || "")))) return false;
-    if (!silent) {
-        const token = state.push("formalith_math", "", 0);
-        token.content = source;
-        token.meta = { display };
-    }
-    state.pos = end + close.length;
-    return true;
-});
-
-markdown.renderer.rules.formalith_math = function (tokens, index) {
-    const token = tokens[index];
-    return renderEquation(token.content, token.meta.display);
-};
-
 function questionHeader(part) {
     const details = document.createElement("details");
     details.className = "question";
@@ -69,7 +15,7 @@ function questionHeader(part) {
     title.append(stamp);
     const prompt = document.createElement("span");
     prompt.className = "prompt";
-    prompt.textContent = part.question;
+    setInline(prompt, part.question);
     summary.append(title, prompt);
     details.append(summary);
     return details;
@@ -77,7 +23,7 @@ function questionHeader(part) {
 
 function headingText(node) {
     const copy = node.cloneNode(true);
-    copy.querySelectorAll(".katex-mathml, .pan-note, .stamp").forEach(item => item.remove());
+    copy.querySelectorAll(".katex-mathml, .pan-note, .stamp, .marker").forEach(item => item.remove());
     return copy.textContent.replace(/\s+/g, " ").trim().slice(0, 140);
 }
 
@@ -101,9 +47,9 @@ function indexArticle(sections, parts) {
         const part = parts[i];
         const headings = [...section.querySelectorAll("h1,h2,h3,h4")];
         if (part.question != null) {
-            add(section, part.question.slice(0, 140), part.label);
+            add(section, headingText(section.querySelector(".prompt")), part.label);
         } else if (!i || part.label || part.role === "Heading") {
-            const name = part.label || (part.role === "Heading" ? part.text : "Beginning");
+            const name = part.label || (part.role === "Heading" ? headingText(section.querySelector("h2")) : "Beginning");
             add(section, name.slice(0, 140));
         }
         if (part.role === "Heading") return;
@@ -165,29 +111,7 @@ window.formalithRender = function (parts, size, anchor, layout = {}) {
         const section = document.createElement("section");
         section.className = "entry";
         if (part.id) section.id = part.id;
-        if (part.question == null && part.label) {
-            const label = document.createElement("span");
-            label.className = "entry-label";
-            label.textContent = part.label;
-            section.append(label);
-        }
-        if (part.role === "Code") {
-            const pre = document.createElement("pre");
-            const code = document.createElement("code");
-            code.textContent = part.text;
-            pre.append(code);
-            section.append(pre);
-        } else if (part.role === "Heading") {
-            const heading = document.createElement("h2");
-            heading.textContent = part.text;
-            section.append(heading);
-        } else {
-            const prose = document.createElement("div");
-            prose.innerHTML = part.role === "Equation"
-                ? renderEquation(part.text.trim(), true)
-                : markdown.render(part.text);
-            section.append(prose);
-        }
+        section.append(mathBlock(part.text, part.role));
         linkCitations(section, part.links, text => {
             window.webkit?.messageHandlers.citation?.postMessage({index, text});
         });
@@ -202,6 +126,10 @@ window.formalithRender = function (parts, size, anchor, layout = {}) {
             const nav = document.createElement("nav");
             nav.className = "outcomes";
             nav.setAttribute("aria-label", "Work from this reply");
+            const group = document.createElement("details");
+            const summary = document.createElement("summary");
+            summary.textContent = "Saved work (" + part.grouped + ")";
+            group.append(summary);
             part.outcomes.forEach(({label, status}, outcome) => {
                 const link = document.createElement("button");
                 link.className = status ? "citation review" : "citation";
@@ -209,14 +137,17 @@ window.formalithRender = function (parts, size, anchor, layout = {}) {
                 link.addEventListener("click", () => {
                     window.webkit?.messageHandlers.citation?.postMessage({index, outcome});
                 });
-                nav.append(link);
+                if (outcome >= part.outcomes.length - part.grouped) group.append(link);
+                else nav.append(link);
             });
+            if (part.grouped) nav.append(group);
             section.append(nav);
         }
-        if (part.usage) {
+        for (const value of [part.usage, part.total]) {
+            if (!value) continue;
             const info = document.createElement("footer");
             info.className = "usage";
-            info.textContent = part.usage;
+            info.textContent = value;
             section.append(info);
         }
         return section;
@@ -224,7 +155,7 @@ window.formalithRender = function (parts, size, anchor, layout = {}) {
     target.replaceChildren(...sections);
     if (layout.heading) {
         const title = document.createElement("h1");
-        title.textContent = layout.heading;
+        setInline(title, layout.heading);
         target.prepend(title);
     }
     if (layout.subtitle) {
@@ -311,7 +242,7 @@ document.addEventListener("selectionchange", function () {
         bridge.postMessage({ block: "", quote: "" });
         return;
     }
-    bridge.postMessage({ block: start.id, quote: selection.toString().trim().slice(0, 16000) });
+    bridge.postMessage({ block: start.id, quote: passageText(selection.getRangeAt(0).cloneContents()).slice(0, 16000) });
 });
 
 function visibleExcerpt() {
@@ -320,13 +251,7 @@ function visibleExcerpt() {
     for (const block of blocks) {
         const bounds = block.getBoundingClientRect();
         if (bounds.bottom < 0 || bounds.top >= window.innerHeight) continue;
-        const copy = block.cloneNode(true);
-        copy.querySelectorAll(".pan-note").forEach(item => item.remove());
-        copy.querySelectorAll(".katex").forEach(item => {
-            const tex = item.querySelector("annotation")?.textContent;
-            if (tex) item.replaceWith("$" + tex + "$");
-        });
-        text.push(copy.textContent.trim());
+        text.push(passageText(block.cloneNode(true)));
     }
     return text.join("\n\n");
 }

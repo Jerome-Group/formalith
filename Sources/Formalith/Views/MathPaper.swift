@@ -5,6 +5,14 @@ struct PaperSection: Equatable {
     var key: UUID?
     var source: String
     var links: [InlineLink]? = nil
+    var role: Block.Role? = nil
+}
+
+extension PaperSection {
+    init(_ block: Block) {
+        self.init(key: block.id, source: block.text.isEmpty ? "_Empty section_" : block.text, links: block.inlineLinks,
+                  role: block.text.isEmpty ? nil : block.role)
+    }
 }
 
 struct MathPaper: View {
@@ -42,9 +50,8 @@ struct MathPaper: View {
                 Text(sections.map(\.source).joined(separator: "\n\n")).textSelection(.enabled)
             }
         } else {
-            let states = sections.map { row in (row.links ?? []).map { $0.status(in: desk.state) } }
-            let labels = sections.map { row in (row.links ?? []).map { $0.displayLabel(in: desk.state) } }
-            PaperFrame(paper: self, states: states, labels: labels, open: { desk.openCitation($0) }, height: $height, failed: $unavailable)
+            let citations = sections.map { $0.links?.readingCitations(in: desk.state) ?? [] }
+            PaperFrame(paper: self, citations: citations, open: { desk.openCitation($0) }, height: $height, failed: $unavailable)
                 .frame(maxWidth: .infinity).frame(height: max(18, height))
                 .accessibilityLabel("Typeset mathematics")
         }
@@ -69,8 +76,7 @@ private final class FlowingPaper: WKWebView {
 
 private struct PaperFrame: NSViewRepresentable {
     let paper: MathPaper
-    let states: [[InlineLink.Status]]
-    let labels: [[String]]
+    let citations: [[ReadingCitation]]
     let open: (InlineLink) -> Void
     @Binding var height: CGFloat
     @Binding var failed: Bool
@@ -104,7 +110,7 @@ private struct PaperFrame: NSViewRepresentable {
     func updateNSView(_ view: WKWebView, context: Context) {
         let delegate = context.coordinator
         let old = delegate.frame.paper
-        let changed = delegate.frame.states != states || delegate.frame.labels != labels
+        let changed = delegate.frame.citations != citations
         delegate.frame = self
         if old.sections != paper.sections { (view as? FlowingPaper)?.study = nil }
         if changed || old.sections != paper.sections || old.size != paper.size || old.reading != paper.reading || old.current != paper.current {
@@ -135,13 +141,11 @@ private struct PaperFrame: NSViewRepresentable {
             guard ready else { return }
             let paper = frame.paper
             let values: [[String: Any]] = paper.sections.enumerated().map { index, row in
-                let edition = row.links?.namedEdition(in: row.source)
-                let links = (row.links ?? []).enumerated().map { n, link in
-                    let status = frame.states[index][n]
-                    return ["text": link.text, "label": frame.labels[index][n], "shortLabel": link.passageLabel(for: edition) ?? "",
-                            "status": status == .current ? "" : status.rawValue]
+                let links = frame.citations[index].map { citation -> [String: Any] in
+                    ["text": citation.text, "label": citation.label, "status": citation.status,
+                     "page": citation.page ?? "", "coveredBy": citation.coveredBy]
                 }
-                return ["key": row.key?.uuidString ?? "", "source": row.links?.displayText(row.source) ?? row.source, "links": links]
+                return ["key": row.key?.uuidString ?? "", "source": row.source, "links": links, "role": row.role?.rawValue ?? ""]
             }
             view.callAsyncJavaScript("window.canSelectPassage = interactive; render(sections, size, reading, current)", arguments: [
                 "sections": values, "interactive": paper.onQuote != nil, "size": Double(paper.size), "reading": paper.reading, "current": paper.current?.uuidString ?? ""

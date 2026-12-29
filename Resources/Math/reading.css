@@ -1,0 +1,42 @@
+main, main.reading {
+  font-family: KaTeX_Main, "Iowan Old Style", Georgia, serif;
+  font-kerning: normal; line-height: 1.48; text-rendering: optimizeLegibility;
+}
+main .prose { display: flow-root; }
+.prose > :first-child { margin-top: 0; }
+.prose > :last-child { margin-bottom: 0; }
+.prose :is(p, ul, ol, blockquote, pre) { margin-block: .58em; }
+.prose :is(ul, ol) { padding-inline-start: 1.45em; }
+.prose li + li { margin-top: .34em; }
+.prose li::marker { font-weight: bold; }
+main :is(h1,h2,h3,h4), .reading :is(h1,h2,h3,h4) {
+  font-weight: bold; line-height: 1.23; text-wrap: balance; letter-spacing: normal;
+  margin: 1em 0 .35em;
+}
+main h1, .reading > h1 { font-size: 1.43em; line-height: 1.21; font-weight: bold; margin-block: 0 .74em; }
+main h2, .reading h2 { font-size: 1.22em; }
+main h3 { font-size: 1.09em; }
+main h4 { font-size: 1em; }
+main .katex { font-size: 1.03em; }
+main .katex-error { color: light-dark(#8c1d18, #ffb6ad) !important; white-space: pre-wrap; overflow-wrap: anywhere; }
+.prose .statement { margin-block: .45em; }
+.statement:is(.Theorem,.Proposition,.Lemma,.Corollary) { font-style: italic; }
+.statement-name { font-weight: bold; font-style: normal; margin-inline-end: .1em; }
+.Proof .statement-name { font-style: italic; font-weight: normal; }
+.Warning {
+  border-inline-start: 2pt solid light-dark(#8c1d18, #f29991);
+  padding: .22em .6em; background: #bf555510;
+}
+.Warning .statement-name { color: light-dark(#8c1d18, #ffb6ad); }
+main button.citation.marker:not(.review) {
+  position: relative; text-decoration: none; border: none; padding: 0 .07em;
+  font: 600 max(.7em, 11px)/1.1 system-ui; font-variant-numeric: tabular-nums;
+  vertical-align: .38em; white-space: nowrap;
+}
+main .citation-status { font: 500 .83em/1.32 system-ui; }
+@media (pointer: coarse) {
+  main button.citation.marker:not(.review) { min-width: 22px; font-size: max(.7em,12px); }
+  main button.citation.marker:not(.review)::after { content: ""; position: absolute; inset: -4px 0 -6px; }
+}
+.citation-group { display: inline-block; max-width: 100%; }
+.citation-group button.citation { max-width: 100%; }

@@ -1,57 +1,6 @@
 "use strict";
 const paper = document.getElementById("paper");
 const bridge = (name, value) => window.webkit.messageHandlers.paper.postMessage({ name, value });
-const md = window.markdownit({ html: false, linkify: false, typographer: false }).disable("image");
-const pairs = [["$$", "$$"], ["\\[", "\\]"], ["\\(", "\\)"], ["$", "$"]];
-const escaped = (text, i) => {
-  let slashes = 0;
-  while (i > 0 && text[--i] === "\\") slashes++;
-  return slashes % 2 === 1;
-};
-function typeset(source, displayMode) {
-  const markup = katex.renderToString(source, {
-    displayMode, throwOnError: false, strict: "ignore", trust: false,
-    maxExpand: 800, maxSize: 32, errorColor: "#be6648",
-    macros: { "\\R": "\\mathbb{R}", "\\C": "\\mathbb{C}", "\\Z": "\\mathbb{Z}",
-      "\\Q": "\\mathbb{Q}", "\\N": "\\mathbb{N}", "\\F": "\\mathbb{F}" }
-  });
-  return displayMode ? '<div class="formula">' + markup + '</div>' : markup;
-}
-md.inline.ruler.before("escape", "math", (state, silent) => {
-  const text = state.src;
-  const pair = pairs.find(([open]) => text.startsWith(open, state.pos));
-  if (!pair) return false;
-  const [open, close] = pair;
-  const start = state.pos + open.length;
-  if (open === "$" && /\s/.test(text[start])) return false;
-  let end = text.indexOf(close, start);
-  while (end !== -1 && escaped(text, end)) end = text.indexOf(close, end + 1);
-  if (end <= start || end + close.length > state.posMax) return false;
-  if (open === "$" && (/\s/.test(text[end - 1]) || /\d/.test(text[end + 1]))) return false;
-  if (!silent) {
-    const token = state.push("math", "math", 0);
-    token.content = text.slice(start, end);
-    token.block = open === "$$" || open === "\\[";
-  }
-  state.pos = end + close.length;
-  return true;
-});
-md.block.ruler.before("fence", "displayMath", (state, line, end, silent) => {
-  const first = state.bMarks[line] + state.tShift[line];
-  const open = state.src.slice(first, first + 2);
-  if (open !== "$$" && open !== "\\[") return false;
-  const close = open === "$$" ? "$$" : "\\]";
-  let last = line;
-  while (last < end && !state.src.slice(last === line ? first + 2 : state.bMarks[last], state.eMarks[last]).trimEnd().endsWith(close)) last++;
-  if (last === end) return false;
-  if (silent) return true;
-  const token = state.push("math", "math", 0);
-  token.content = state.src.slice(first + 2, state.eMarks[last]).trimEnd().slice(0, -2);
-  token.block = true;
-  state.line = last + 1;
-  return true;
-}, { alt: ["paragraph"] });
-md.renderer.rules.math = (tokens, i) => typeset(tokens[i].content, tokens[i].block);
 function measure() {
   bridge("height", Math.ceil(paper.getBoundingClientRect().height));
 }
@@ -61,15 +10,15 @@ function render(sections, size, reading, current) {
   const existing = new Map(Array.from(paper.children, item => [item.dataset.id || "", item]));
   const previous = paper.querySelector(".current")?.dataset.id;
   let target;
-  sections.forEach(({key, source, links}, index) => {
+  sections.forEach(({key, source, links, role}, index) => {
     const item = existing.get(key) || document.createElement("section");
     if (key) item.dataset.id = key;
     existing.delete(key);
-    const signature = JSON.stringify(links);
+    const signature = JSON.stringify([links, role]);
     if (item.source !== source || item.signature !== signature) {
       item.signature = signature;
       item.source = source;
-      try { item.innerHTML = md.render(source); } catch (_) { item.textContent = source; }
+      item.replaceChildren(mathBlock(source, role));
       linkCitations(item, links, text => bridge("citation", { id: key, text }));
       for (const math of item.querySelectorAll(".katex")) math.title = "Option-click to copy LaTeX";
     }
@@ -108,14 +57,7 @@ function selectedPassage() {
   const start = selection.anchorNode?.parentElement?.closest("section");
   const end = selection.focusNode?.parentElement?.closest("section");
   const range = selection.getRangeAt(0);
-  const text = range.cloneContents();
-  for (const node of text.querySelectorAll(".katex")) {
-    const formula = node.querySelector("annotation")?.textContent;
-    if (formula) node.replaceWith("$" + formula + "$");
-    else node.querySelector(".katex-mathml")?.remove();
-  }
-  for (const p of text.querySelectorAll("p,li,br,div,h1,h2,h3,tr")) p.after("\n");
-  const quote = (text.textContent || selection.toString()).trim();
+  const quote = passageText(range.cloneContents());
   return {id: start === end ? start?.dataset.id || "" : "", quote};
 }
 paper.addEventListener("mouseup", event => {

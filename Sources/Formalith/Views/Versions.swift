@@ -115,7 +115,7 @@ struct EarlierPanel: View {
                             MathPaper(turn.answer, reading: true, links: turn.inlineLinks)
                         }
                     } else if !json, let blocks = version.record.content.note?.blocks {
-                        MathPaper(sections: blocks.map { PaperSection(key: $0.id, source: $0.markdown, links: $0.inlineLinks) },
+                        MathPaper(sections: blocks.map(PaperSection.init),
                                   size: 14, current: ref.block)
                     } else if !json && [.exercise, .annotation].contains(version.kind) {
                         MathPaper(value, reading: true)

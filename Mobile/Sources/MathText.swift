@@ -7,42 +7,26 @@ struct MathPart: Encodable, Equatable {
     var role = Block.Role.paragraph.rawValue
     var label: String?
     var id: String?
-    var links: [Citation] = []
-    var outcomes: [Citation] = []
+    var links: [ReadingCitation] = []
+    var outcomes: [ReadingCitation] = []
+    var grouped = 0
     var question: String?
     var stamp: String?
     var usage: String?
+    var total: String?
     var status: String?
-
-    struct Citation: Encodable, Equatable {
-        let text: String
-        let label: String
-        let shortLabel: String?
-        let status: String
-        let target: InlineLink
-
-        enum CodingKeys: String, CodingKey { case text, label, shortLabel, status }
-    }
 
     func linking(_ references: [InlineLink]?, changes: [Turn.Change]? = nil, in state: LibraryState) -> MathPart {
         var part = self
-        part.outcomes = (changes ?? []).map { change in
+        let groups = (changes ?? []).readingGroups(in: state)
+        part.grouped = groups.more.count
+        part.outcomes = (groups.visible + groups.more).map { change in
             let destination = change.destination(in: state)
             let label = destination.action + " · " + change.title
             let link = InlineLink(text: label, label: label, targets: [destination.ref])
-            let status = link.status(in: state)
-            return Citation(text: label, label: label, shortLabel: nil,
-                            status: status == .current ? "" : status.rawValue, target: link)
+            return ReadingCitation(link, in: state)
         }
-        guard let references, !references.isEmpty else { return part }
-        part.text = references.displayText(text)
-        let edition = references.namedEdition(in: part.text)
-        part.links = references.map { link in
-            let status = link.status(in: state)
-            let label = link.displayLabel(in: state)
-            return Citation(text: link.text, label: label, shortLabel: link.passageLabel(for: edition),
-                            status: status == .current ? "" : status.rawValue, target: link)
-        }
+        part.links = references?.readingCitations(in: state) ?? []
         return part
     }
 
@@ -128,10 +112,12 @@ private struct MathWeb: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
+    @MainActor private static let storage = WKWebsiteDataStore.nonPersistent()
+
     func makeUIView(context: Context) -> WKWebView {
         let coordinator = context.coordinator
         let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = .nonPersistent()
+        configuration.websiteDataStore = Self.storage
         configuration.userContentController.add(coordinator, name: article == nil ? "size" : "outline")
         configuration.userContentController.add(coordinator, name: "citation")
         if select != nil { configuration.userContentController.add(coordinator, name: "passage") }
@@ -218,41 +204,83 @@ private struct MathWeb: UIViewRepresentable {
             throw Problem.message("The reading preview lost text or did not preserve TeX.")
         }
         let cost = try await web.callAsyncJavaScript("""
-        formalithRender([{question: "Why?", text: "One line", usage: "100 tokens · 75 in · 25 out"}], 18, null);
-        return [document.querySelector('.entry .usage')?.textContent ?? '', visibleExcerpt()];
+        formalithRender([{question: "Why?", text: "One line", usage: "100 tokens · 75 in · 25 out",
+            total: "Chat · 150 tokens · 100 in · 50 out"}], 18, null);
+        return [...document.querySelectorAll('.entry .usage')].map(item => item.textContent).concat(visibleExcerpt());
         """, contentWorld: .page)
-        guard let values = cost as? [String], values.first == "100 tokens · 75 in · 25 out",
+        guard let values = cost as? [String], values.prefix(2) == ["100 tokens · 75 in · 25 out", "Chat · 150 tokens · 100 in · 50 out"],
               values.last?.contains("One line") == true, values.last?.contains("tokens") == false else {
             throw Problem.message("Usage must be visible after the reply and omitted from the reading excerpt.")
         }
         let accepted = try await web.callAsyncJavaScript("""
-        formalithRender([{question: "Task", text: "Awaiting review", outcomes: [
-            {label: "Accepted · <Lines>"}, {label: "Saved · Proof", status: "Earlier version"}
+        formalithRender([{question: "Task", text: "Awaiting review", grouped: 2, outcomes: [
+            {label: "Review · <Lines>"}, {label: "Saved · Proof", status: "Earlier version"},
+            {label: "Saved · Claim"}, {label: "Saved · Example"}
         ]}], 18, null);
-        const links = [...document.querySelectorAll('nav.outcomes button')];
-        return [...links.map(link => link.textContent), visibleExcerpt()];
+        const links = [...document.querySelectorAll('nav.outcomes > button')];
+        const group = document.querySelector('nav.outcomes > details:not([open])');
+        return [...links.map(link => link.textContent), group?.querySelector("summary").textContent, visibleExcerpt()];
         """, contentWorld: .page)
-        guard accepted as? [String] == ["Accepted · <Lines>", "Saved · Proof · Earlier version", "Awaiting review"] else {
+        guard accepted as? [String] == ["Review · <Lines>", "Saved · Proof · Earlier version", "Saved work (2)", "Awaiting review"] else {
             throw Problem.message("A saved result lost its link or changed the original reply.")
         }
         let citations = try await web.callAsyncJavaScript("""
-        formalithRender([{text: "See [[R1]] and [[R2]]", links: [
+        formalithRender([{text: "See [[R1]] then [[R2]], again [[R1]]. `[[R1]]`", links: [
             {text: "[[R1]]", label: "Example · p. 2"},
             {text: "[[R2]]", label: "Theorem", status: "Unavailable"}
         ]}], 18, null);
-        return [...document.querySelectorAll('button.citation')].map(button => button.textContent);
+        return [...document.querySelectorAll('button.citation')].map(button =>
+            [button.textContent, button.getAttribute('aria-label')]);
         """, contentWorld: .page)
-        guard citations as? [String] == ["Example · p. 2", "Theorem · Unavailable"] else {
-            throw Problem.message("Offline references did not render their destinations and missing state.")
+        guard citations as? [[String]] == [["[1]", "Example · p. 2"], ["[2] · Unavailable", "Theorem · Unavailable"],
+                                          ["[1]", "Example · p. 2"]] else {
+            throw Problem.message("Citations need compact repeated links, full accessible destinations and visible warnings.")
+        }
+        let declaration = try await web.callAsyncJavaScript(#"""
+        formalithRender([{text:"Use `exampleOne` next to `[[R1]]`.\n\n```\nexampleOne\n```",
+            links:[{text:"exampleOne", label:"Lemma.lean · line 2"}, {text:"[[R1]]", label:"Source"}]}], 16, null);
+        return [...document.querySelectorAll("code .citation")].map(button => button.textContent);
+        """#, contentWorld: .page)
+        guard declaration as? [String] == ["exampleOne"] else {
+            throw Problem.message("An inline declaration must open its Lean file. Raw keys and code blocks stay literal.")
         }
         let quoted = try await web.callAsyncJavaScript("""
-        formalithRender([{question: "Read Proposition 3.6", text: "Proposition 3.6, p. 5 [[R1:p5]]",
-            links: [{text:"Proposition 3.6", label: "Claim"}, {text:"[[R1:p5]]", label:"Paper · p. 5", shortLabel:"p. 5"}]}], 18, null);
-        return [document.querySelector('.question .citation') === null, document.querySelector('.entry > div').textContent.trim()];
+        const title = {text:"Proposition 3.6", label:"Claim"};
+        const key = {text:"[[R1:p5]]", label:"Paper · p. 5", page:"5", coveredBy:[title.text]};
+        const body = "Proposition 3.6, p. 5 [[R1:p5]]";
+        formalithRender([{question: "Read Proposition 3.6", text: body, links: [title, key]},
+            {text:body, links:[title, {...key, status:"Earlier version"}]},
+            {text:body, links:[title, {...key, coveredBy:[]}]},
+            {text:body.replace("p. 5", "p. 6"), links:[title, key]},
+            {text:"**Proposition 3.6** on printed p. 5. [[R1:p5]]", links:[title, key]},
+            {text:"Proposition 3.6, p. 5, §7 [[R1:p5]]", links:[title, key]}], 18, null);
+        const rows = [...document.querySelectorAll('.entry > div')].map(row => row.textContent.trim());
+        return [document.querySelector('.question .citation') === null, rows];
         """, contentWorld: .page)
         guard let check = quoted as? [Any], check.count == 2, check[0] as? Bool == true,
-              check[1] as? String == "Proposition 3.6, p. 5" else {
-            throw Problem.message("Answer citations leaked into the question or repeated the page label: \(String(describing: quoted))")
+              let rows = check[1] as? [String], rows.count == 6, rows[0] == "Proposition 3.6",
+              rows[1].contains("Earlier version"), rows[2] == "Proposition 3.6 [1]", rows[3].contains("p. 6"),
+              rows[4] == "Proposition 3.6.", rows[5].contains("§7") else {
+            throw Problem.message("Answer citations hid distinct destinations or repeated a linked page: \(String(describing: quoted))")
+        }
+        let typeset = try await web.callAsyncJavaScript(#"""
+        formalithRender([
+            {role:"Heading", text:"Coordinates in $\\R^2$"},
+            {role:"Theorem", label:"Theorem", text:"Two columns span $\\R^2$."},
+            {role:"Proof", label:"Proof", text:"Proof of the claim.\n\n\\[\n\\begin{aligned} a&=b \\\\ c&=d \\end{aligned}\n\\]"},
+            {label:"Question", question:"Why $\\F_3$?", text:"**Definition.** A scalar in $\\F_3$."},
+            {role:"Code", text:"$x$ <script>window.unexpected=true</script>"}
+        ], 16, null, {reader:true, heading:"A basis for $\\R^2$"});
+        await document.fonts.ready;
+        return [document.querySelectorAll("h1 .katex,h2 .katex,.prompt .katex").length,
+                document.querySelectorAll(".katex-error,pre .katex,script:not([src])").length,
+                document.querySelectorAll(".katex-display .mtable").length,
+                document.querySelectorAll(".statement.Theorem,.statement.Proof,.statement.Definition").length,
+                document.querySelector(".statement.Proof")?.textContent];
+        """#, contentWorld: .page)
+        guard let values = typeset as? [Any], values.count == 5,
+              Array(values.prefix(4)) as? [Int] == [3, 0, 1, 3], values[4] as? String == "Proof of the claim." else {
+            throw Problem.message("A mathematical heading, question, statement or aligned proof was lost: \(String(describing: typeset))")
         }
         let readable = try await web.callAsyncJavaScript(#"""
         formalithRender([

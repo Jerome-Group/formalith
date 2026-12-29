@@ -7,6 +7,41 @@ final class CitationTests: XCTestCase {
         Saved(record: Record(title: title, content: content), revision: UUID().uuidString, date: Date(), author: "You")
     }
 
+    func testGroupingLeavesProposalsAndOlderWorkInSight() {
+        let items = ["First", "Second", "Third", "Last"].map { save($0, .note(Note())) }
+        var state = LibraryState()
+        for item in items.dropLast() { state.current[item.id] = item }
+        var changes = items.map { Turn.Change($0, reason: "A note") }
+        changes[1].kind = .proposal
+        let groups = changes.readingGroups(in: state)
+        XCTAssertEqual(groups.visible, [changes[1], changes[3]])
+        XCTAssertEqual(groups.more, [changes[0], changes[2]])
+        XCTAssertEqual(Array(changes.prefix(2)).readingGroups(in: state).visible, Array(changes.prefix(2)))
+    }
+
+    func testOnlyAMoreSpecificNameCanStandForAPageKey() throws {
+        let ref = Reference(record: UUID(), revision: "one", page: 2, unit: UUID(), printedPage: "17")
+        var exact = ref
+        exact.quote = "Lemma 3"
+        let key = InlineLink(text: "[[R1:p2]]", label: "Book · p. 17", targets: [ref])
+        let name = InlineLink(text: "Lemma 3", label: "First lemma", targets: [exact])
+        XCTAssertEqual(key.coveringNames(in: [key, name]), ["Lemma 3"])
+        for path in [\Reference.revision, \Reference.quote] {
+            var other = key
+            other.targets[0][keyPath: path] = "different"
+            XCTAssertTrue(other.coveringNames(in: [name]).isEmpty)
+        }
+        var other = key
+        other.targets[0].unit = UUID()
+        XCTAssertTrue(other.coveringNames(in: [name]).isEmpty)
+        other.targets = [exact, ref]
+        XCTAssertTrue(other.coveringNames(in: [name]).isEmpty)
+        let unavailable = ReadingCitation(key, among: [name], in: LibraryState())
+        XCTAssertEqual(unavailable.page, "17")
+        XCTAssertTrue(unavailable.coveredBy.isEmpty)
+        XCTAssertFalse(String(decoding: try Codec.encode(unavailable), as: UTF8.self).contains(ref.record.uuidString))
+    }
+
     func testPrintedPagesSharedHeadingsAndTwoEditions() throws {
         var book = Source()
         book.pages = 2

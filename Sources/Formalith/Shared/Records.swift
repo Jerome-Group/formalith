@@ -57,12 +57,6 @@ struct InlineLink: Codable, Hashable, Sendable {
 
     var resolved: Reference? { targets.count == 1 ? targets.first : nil }
 
-    func passageLabel(for mentionedEdition: String?) -> String? {
-        guard text.hasPrefix("[["), let ref = resolved, ref.revision == mentionedEdition, ref.page != nil,
-              let start = label.range(of: ref.locator)?.lowerBound else { return nil }
-        return String(label[start...])
-    }
-
     func displayLabel(in state: LibraryState) -> String {
         guard text.hasPrefix("[["), let ref = resolved, ref.block != nil,
               let item = state.current[ref.record], ref.revision == item.revision else { return label }
@@ -70,13 +64,42 @@ struct InlineLink: Codable, Hashable, Sendable {
     }
 }
 
+struct ReadingCitation: Encodable, Equatable {
+    let text: String
+    let label: String
+    let status: String
+    let page: String?
+    let coveredBy: [String]
+    let target: InlineLink
+
+    enum CodingKeys: String, CodingKey { case text, label, status, page, coveredBy }
+
+    init(_ link: InlineLink, among links: [InlineLink] = [], in state: LibraryState) {
+        target = link
+        text = link.text
+        label = link.displayLabel(in: state)
+        let availability = link.status(in: state)
+        status = availability == .current ? "" : availability.rawValue
+        let ref = link.resolved
+        page = ref?.printedPage ?? ref?.page.map(String.init)
+        coveredBy = availability == .current ? link.coveringNames(in: links) : []
+    }
+}
+
+extension InlineLink {
+    func coveringNames(in links: [InlineLink]) -> [String] {
+        guard text.hasPrefix("[["), let ref = resolved else { return [] }
+        return links.compactMap { name in
+            guard !name.text.hasPrefix("[["), var target = name.resolved else { return nil }
+            if ref.page != nil, ref.quote.isEmpty { target.quote = "" }
+            return target == ref ? name.text : nil
+        }
+    }
+}
+
 extension Array where Element == InlineLink {
-    func namedEdition(in body: String) -> String? {
-        let editions = Set(compactMap { link -> String? in
-            guard let ref = link.resolved, link.text == ref.sourceTitle, body.contains(link.text) else { return nil }
-            return ref.revision
-        })
-        return editions.count == 1 ? editions.first : nil
+    func readingCitations(in state: LibraryState) -> [ReadingCitation] {
+        map { ReadingCitation($0, among: self, in: state) }
     }
 
     func displayText(_ body: String) -> String {
@@ -502,6 +525,23 @@ struct Turn: Codable, Identifiable, Hashable, Sendable {
                 return ("Decision", item.ref)
             }
         }
+    }
+}
+
+extension Array where Element == Turn.Change {
+    func readingGroups(in state: LibraryState) -> (visible: [Turn.Change], more: [Turn.Change]) {
+        guard count > 2 else { return (self, []) }
+        var visible = [Turn.Change]()
+        var more = [Turn.Change]()
+        for change in self {
+            let ref = change.destination(in: state).ref
+            if change.kind == .proposal || state.current[ref.record]?.revision != ref.revision {
+                visible.append(change)
+            } else {
+                more.append(change)
+            }
+        }
+        return more.count > 1 ? (visible, more) : (self, [])
     }
 }
 
