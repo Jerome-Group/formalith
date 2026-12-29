@@ -20,7 +20,7 @@ For interaction checks, use a temporary directory and start the packaged executa
 
 On surprises, check doctor, selected tool paths, receipts, missing assets and conflicts first. Separate a missing dependency, stale driver expectation and product defect. Keep trace logs private. For live requests use synthetic inputs, the selected account and its authorized billing route. Record the actual response and trace separately from the preview. Update the map and affected checks when entry points change.
 
-For notes and conversations, run the Typeset notes and replies journey. Compare a saved reference with its destination after following it in each reader. Check the chat offset in `observe` at the question and again after following the reply.
+For notes and conversations, run the Typeset notes and replies journey. Compare a saved reference with its destination after following it in each reader. Check the chat offset in `observe` at the question and again after following the reply. For the Agent journey, check **Chats** in a tab and the title menu in the side pane while resizing a draft.
 
 For **Reading to practice**, check both the goal link and the PDF shortcut. Reveal two hints and a solution, hide it and reopen the exercise. Compare the disclosed help, the accessible text and the saved attempt. In both simulators return to a different page from the original entry point and check zoom. Open a PDF handout and follow the note icon to the exact saved version.
 

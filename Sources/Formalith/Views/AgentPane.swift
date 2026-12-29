@@ -3,6 +3,7 @@ import Providers
 
 struct AgentPane: View {
     @EnvironmentObject var desk: Desk
+    @Environment(\.documentSize) private var available
     var expanded = false
     var starting = false
     @AppStorage("agent.font") private var chatSize = TextSize.conversation
@@ -54,38 +55,52 @@ struct AgentPane: View {
         }.onAppear { DispatchQueue.main.async { typing = true } }
     }
 
-    private var discussion: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 5) {
-                Menu {
-                    Button("New chat") { desk.newChat(expanded: expanded) }
-                    if !turns.isEmpty {
-                        Menu("Jump to question") {
-                            ForEach(Array(turns.enumerated()), id: \.element.id) { index, turn in
-                                Button("\(index + 1). " + turn.question.clipped(70)) { read(from: turn.id) }
-                            }
+    private var wide: Bool { expanded && !starting && available.width >= 740 }
+
+    private var chatMenu: some View {
+        HStack(spacing: 5) {
+            Menu {
+                Button("New chat") { desk.newChat(expanded: expanded) }
+                if !turns.isEmpty {
+                    Menu("Jump to question") {
+                        ForEach(Array(turns.enumerated()), id: \.element.id) { index, turn in
+                            Button("\(index + 1). " + turn.question.clipped(70)) { read(from: turn.id) }
                         }
                     }
-                    Divider()
-                    ForEach(desk.state.records(.conversation, goal: desk.goal)) { chat in
-                        Button(chat.title) { desk.chooseChat(chat, expanded: expanded) }
-                    }
-                } label: {
-                    Label(desk.chat?.title ?? "New chat", systemImage: "bubble.left").lineLimit(1)
-                }.menuStyle(.borderlessButton)
-                Spacer()
-                if !turns.isEmpty {
-                    Glyph(follow ? "Pause follow" : "Follow latest", follow ? "pause.circle" : "arrow.down.circle") {
-                        follow.toggle()
-                        if follow {
-                            if let id = desk.activeChat { desk.chatPositions[id] = ChatPosition() }
-                        } else { desk.transcript?.pause() }
+                }
+                Divider()
+                ForEach(desk.state.records(.conversation, goal: desk.goal)) { chat in
+                    Button(chat.title) { desk.chooseChat(chat, expanded: expanded) }
+                }
+            } label: {
+                Label(expanded ? "Chats" : desk.chat?.title ?? "New chat", systemImage: "bubble.left").lineLimit(1)
+            }.menuStyle(.borderlessButton)
+            Spacer()
+            if !turns.isEmpty {
+                Glyph(follow ? "Pause follow" : "Follow latest", follow ? "pause.circle" : "arrow.down.circle") {
+                    follow.toggle()
+                    if follow {
+                        if let id = desk.activeChat { desk.chatPositions[id] = ChatPosition() }
+                    } else { desk.transcript?.pause() }
+                }
+            }
+            studyMenu
+            if !expanded, let id = desk.activeChat { Glyph("Expand chat", "arrow.up.left.and.arrow.down.right") { desk.visit(.item(id)) } }
+            Glyph("New chat", "square.and.pencil") { desk.newChat(expanded: expanded) }
+        }.padding(.horizontal, 12).padding(.vertical, 5)
+    }
+
+    private var discussion: some View {
+        let header = wide ? AnyLayout(HStackLayout(spacing: 4)) : AnyLayout(VStackLayout(spacing: 0))
+        return VStack(spacing: 0) {
+            header {
+                chatMenu.fixedSize(horizontal: wide, vertical: true)
+                ChatModels().overlay {
+                    if let ref = desk.highlight, ref.record == desk.activeChat {
+                        SelectionTools(ref: ref).frame(maxHeight: .infinity).background(Color.chalk)
                     }
                 }
-                studyMenu
-                if !expanded, let id = desk.activeChat { Glyph("Expand chat", "arrow.up.left.and.arrow.down.right") { desk.visit(.item(id)) } }
-                Glyph("New chat", "square.and.pencil") { desk.newChat(expanded: expanded) }
-            }.padding(.horizontal, 13).padding(.vertical, 7)
+            }.padding(.top, wide ? 5 : 0)
             if let origin = desk.chat?.record.content.conversation?.origin, origin != desk.attachment {
                 HStack {
                     Image(systemName: "arrow.triangle.branch")
@@ -95,11 +110,6 @@ struct AgentPane: View {
                         Glyph("Use passage", "paperclip") { desk.askAbout(origin) }
                     }
                 }.font(.callout).padding(.horizontal, 14).padding(.bottom, 5)
-            }
-            ChatModels().overlay {
-                if let ref = desk.highlight, ref.record == desk.activeChat {
-                    SelectionTools(ref: ref).frame(maxHeight: .infinity).background(Color.chalk)
-                }
             }
             Divider()
             messages
@@ -283,8 +293,26 @@ struct AgentPane: View {
         typing = true
     }
 
+    private var permissions: some View {
+        HStack {
+            Menu {
+                Picker("Permission for next task", selection: $desk.access) {
+                    ForEach(AgentOptions.Access.allCases, id: \.self) { Text($0.rawValue) }
+                }
+                Divider()
+                Toggle("Search public literature", isOn: $desk.literature)
+            } label: {
+                Label(desk.access.rawValue, systemImage: desk.access == .full ? "lock.open" : "lock")
+                    .foregroundStyle(desk.access == .full ? Color.rust : Color.secondary)
+            }.fixedSize().menuStyle(.borderlessButton)
+            if !wide { Spacer() }
+            Button(AgentOptions.load().route == .codexChatGPT ? "Codex" : "API · paid") { desk.visit(.settings) }.buttonStyle(.link)
+            Button("Context") { desk.panel = .context }.buttonStyle(.link)
+        }.font(.caption)
+    }
+
     private var composer: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: starting ? 8 : 4) {
             ZStack(alignment: .topLeading) {
                 if desk.composer.isEmpty {
                     Text("Ask about the mathematics…").font(.system(size: chatSize))
@@ -306,6 +334,10 @@ struct AgentPane: View {
                 if let selected = desk.selected, selected.kind != .conversation, desk.attachment == nil {
                     Glyph("Attach document", "doc.badge.plus") { desk.attachment = selected.ref }
                 }
+                if wide {
+                    Divider().frame(height: 14).padding(.horizontal, 4)
+                    permissions
+                }
                 Spacer(minLength: 1)
                 if running {
                     if let clock = desk.activeChat.flatMap({ desk.answering[$0] }) {
@@ -322,26 +354,14 @@ struct AgentPane: View {
                         .accessibilityLabel("Send message").help("Send message")
                 }
             }
-            Divider()
-            HStack {
-                Menu {
-                    Picker("Permission for next task", selection: $desk.access) {
-                        ForEach(AgentOptions.Access.allCases, id: \.self) { Text($0.rawValue) }
-                    }
-                    Divider()
-                    Toggle("Search public literature", isOn: $desk.literature)
-                } label: {
-                    Label(desk.access.rawValue, systemImage: desk.access == .full ? "lock.open" : "lock")
-                        .foregroundStyle(desk.access == .full ? Color.rust : Color.secondary)
-                }.fixedSize().menuStyle(.borderlessButton)
-                Spacer()
-                Button(AgentOptions.load().route == .codexChatGPT ? "Codex" : "API · paid") { desk.visit(.settings) }.buttonStyle(.link)
-                Button("Context") { desk.panel = .context }.buttonStyle(.link)
-            }.font(.caption)
+            if !wide {
+                Divider()
+                permissions
+            }
             if desk.literature {
                 Text("This request can send search terms to Crossref or arXiv.").font(.caption).foregroundStyle(Color.secondary)
             }
-        }.tableSurface(11).padding(9)
+        }.tableSurface(starting ? 11 : 7).padding(starting ? 9 : 6)
     }
 }
 

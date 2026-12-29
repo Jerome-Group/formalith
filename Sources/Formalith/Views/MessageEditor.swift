@@ -95,10 +95,14 @@ struct MessageEditor: NSViewRepresentable {
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
         guard let width = proposal.width, width.isFinite, width > 25 else { return nil }
+        return CGSize(width: width, height: Self.height(for: text, width: width, fontSize: fontSize))
+    }
+
+    static func height(for text: String, width: CGFloat, fontSize: CGFloat) -> CGFloat {
         let font = NSFont.systemFont(ofSize: fontSize)
         let bounds = (text + " ").boundingRect(with: CGSize(width: width - 13, height: 195),
             options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font])
-        return CGSize(width: width, height: min(186, max(ceil(fontSize * 2.6), ceil(bounds.height)) + 9))
+        return min(186, max(ceil(fontSize * 1.35), ceil(bounds.height)) + 9)
     }
 
     static func dismantleNSView(_ view: NSScrollView, coordinator: Delegate) {
