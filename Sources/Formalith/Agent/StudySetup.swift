@@ -44,9 +44,10 @@ extension WorkspaceTools {
             plan = try steps.enumerated().map { offset, line in
                 let parts = line.components(separatedBy: " | ")
                 let prefix = parts.count > 1 ? parts[0].trimmed : ""
-                let page = Int(prefix)
+                let numbered = Int(prefix)
+                let page = material == nil && numbered == offset + 1 ? nil : numbered
                 let section = line.firstMatch(of: #/§\s*(\d+(?:\.\d+)*)\b/#).map { String($0.1) }
-                let usesPrefix = page != nil || prefix.hasPrefix("§")
+                let usesPrefix = numbered != nil || prefix.hasPrefix("§")
                 guard let name = (usesPrefix ? parts.dropFirst().joined(separator: " | ") : line).nonempty else {
                     throw Problem.message("Give each step a title.")
                 }

@@ -45,11 +45,24 @@ extension Question {
         text.lowercased().replacingOccurrences(of: "’", with: "'")
     }
 
+    private var exclusions: Set<String> {
+        var result = Set<String>()
+        for match in normalized.matches(of: #/\bno\s+([^.!?;\n]{1,140})/#) {
+            for item in match.1.split(separator: #/\s*(?:,\s*(?:or |and )?|\s+or\s+|\s+and\s+)/#) {
+                let term = String(item).trimmed
+                guard term.contains(#/^(?:(?:new|more|extra|additional|other|further|code|study) )?(?:notes?|drafts?|edits?|changes?|updates?|files?|actions?|execution|runs?|computations?|calculations?)$/#) else { break }
+                result.insert(term)
+            }
+        }
+        return result
+    }
+
     var readOnly: Bool {
         normalized.contains(#/\b(?:do not|don't|never) (?:save|edit|modify|change) (?:anything(?! else)|any files|the workspace)\b|\b(?:read[ -]only|no (?:edits|changes)(?: to the workspace)?|without (?:saving|editing) anything|(?:do not|don't|never) (?:save|edit)(?=[.!?,]|$))\b/#)
     }
 
     var limitsExtras: Bool {
+        exclusions.contains(where: { $0.contains(#/^(other|additional|extra|further) /#) }) ||
         normalized.contains(#/\b(?:no (?:other|additional|extra|further) (?:changes?|edits?|updates?|actions?|files?)|nothing else|and that['’]s all|do not (?:save|change|edit|create|add) anything else)\b/#)
     }
 
@@ -62,6 +75,7 @@ extension Question {
     }
 
     private var forbidsNotes: Bool {
+        exclusions.contains(where: { $0.contains(#/\b(notes?|drafts?)$/#) }) ||
         normalized.contains(#/\bno (?:new |more |extra |study )?(?:notes?|drafts?)\b|\b(?:do not|don't|never|without|avoid)\b(?:[^.!?;\n]{0,90},\s*(?:or )?|\s+)(?:creat(?:e|ing)|add(?:ing)?|writ(?:e|ing)|sav(?:e|ing)|mak(?:e|ing)|fil(?:e|ing)|record(?:ing)?) (?:(?:a|an|any|new|another|more|extra|separate|study|guided) )*(?:notes?|drafts?)\b/#)
     }
 
@@ -75,12 +89,14 @@ extension Question {
         if ["search_workspace", "read_passage"].contains(name) { return true }
         if readOnly { return false }
         if name == "save_note" {
-            return !forbidsNotes && (!limitsExtras || normalized.contains(#/\b(?:notes?|drafts?|proofs?|theorems?|claims?|lemmas?|examples?|definitions?|notation|assumptions?|observations?|counterexamples?|journal|remarks?)\b/#))
+            guard !forbidsNotes else { return false }
+            return !limitsExtras || normalized.contains(#/\b(?:notes?|drafts?|proofs?|theorems?|claims?|lemmas?|examples?|definitions?|notation|assumptions?|observations?|counterexamples?|journal|remarks?)\b/#)
         }
         if name == "bind_premise" { return requestsPremise }
         if name == "edit_text", normalized.contains(#/\b(?:do not|don't|never) (?:change|modify|edit|replace|rewrite) (?:the |any )?(?:text|wording|content)\b/#) { return false }
         if ["find_literature", "keep_source"].contains(name) { return options.literature }
         if ["lean_goals", "calculate", "run_project"].contains(name) {
+            guard !exclusions.contains(where: { $0.contains(#/\b(execution|runs?|computations?|calculations?)$/#) }) else { return false }
             return !normalized.contains(#/\b(?:(?:do not|don't|never) (?:run|execute|compute|calculate)|no (?:code execution|runs?|computations?|calculations?)|without (?:running|executing))\b/#)
         }
         return true
