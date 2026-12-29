@@ -52,7 +52,7 @@ fetch() {
 }
 
 mamba() {
-    export MAMBA_ROOT_PREFIX="$root/Mamba"
+    export MAMBA_ROOT_PREFIX="$root/Mamba" CONDA_PKGS_DIRS="$root/Mamba/pkgs"
     local executable="$root/Installer/bin/micromamba"
     if [[ ! -x "$executable" ]]; then
         mkdir -p "$root/Installer"
@@ -147,7 +147,6 @@ install_sage() {
     local prefix="$root/Sage"
     if [[ ! -x "$prefix/bin/sage" ]]; then
         mamba create -p "$prefix" -c conda-forge sage=10.10 python=3.13
-        mamba clean --tarballs --index-cache
     fi
     PATH="$prefix/bin:$PATH" "$prefix/bin/sage" -c 'from sage.env import SAGE_VERSION; print("SageMath", SAGE_VERSION); assert SymmetricGroup(3).order() == 6'
 }
