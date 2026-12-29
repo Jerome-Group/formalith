@@ -22,6 +22,7 @@ struct ShelfPage: View {
         .navigationTitle(shelf.rawValue)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if shelf != .map { JumpButton(title: shelf.rawValue) }
             if !shelf.create.isEmpty || shelf == .overview {
                 ToolbarItem(placement: .primaryAction) { createMenu }
             }
@@ -49,7 +50,7 @@ struct ShelfPage: View {
                 Label("On this device", systemImage: "externaldrive.fill")
                     .font(.footnote.weight(.semibold)).foregroundStyle(Theme.seafoam)
                 Text(workspace.folder?.name ?? "Formalith")
-                    .font(.system(.largeTitle, design: .serif, weight: .regular))
+                    .font(.system(.title, design: .serif, weight: .regular))
                     .foregroundStyle(Theme.cream).accessibilityAddTraits(.isHeader)
                 NavigationLink(value: Destination.map(nil, nil)) {
                     Label("Map", systemImage: "point.3.connected.trianglepath.dotted")
@@ -59,7 +60,7 @@ struct ShelfPage: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(24)
+            .padding(18)
             .background(alignment: .trailing) {
                 GeometryReader { proxy in
                     let width = proxy.size.width
@@ -83,7 +84,7 @@ struct ShelfPage: View {
             .clipShape(RoundedRectangle(cornerRadius: 18))
 
             VStack(alignment: .leading, spacing: 12) {
-                SectionTitle("Continue working")
+                SectionTitle("Continue reading")
                 let recent = workspace.continuing
                 if recent.isEmpty {
                     Panel {
@@ -260,8 +261,8 @@ struct EntryRow: View {
         HStack(spacing: 12) {
             Glyph(name: saved.kind.glyph)
             VStack(alignment: .leading, spacing: 4) {
-                Text(saved.title).font(.headline).foregroundStyle(Theme.ink)
-                Text(descriptor).font(.subheadline).foregroundStyle(Theme.secondary).lineLimit(2)
+                Text(saved.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+                Text(descriptor).font(.footnote).foregroundStyle(Theme.secondary).lineLimit(2)
             }
             Spacer()
             Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.secondary)

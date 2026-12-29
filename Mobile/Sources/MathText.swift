@@ -64,7 +64,7 @@ struct MathText: View {
     @AppStorage("readingTextStep") private var step = 0
     @State private var height: CGFloat = 26
     @State private var failed = false
-    @ScaledMetric(relativeTo: .body) private var bodySize = 18.0
+    @ScaledMetric(relativeTo: .body) private var bodySize = 16.0
     private var size: Double { max(14, bodySize + 1.75 * Double(step)) }
 
     init(_ text: String) { self.parts = [MathPart(text)] }
@@ -276,7 +276,7 @@ private struct MathWeb: UIViewRepresentable {
         var open: ((InlineLink) -> Void)?
         var select: ((MathSelection?) -> Void)?
         var parts: [MathPart] = []
-        var size: Double = 18
+        var size: Double = 16
         var anchor: UUID?
         var ready = false
         private let logger = Logger(subsystem: "org.formalith.Mobile", category: "Math")

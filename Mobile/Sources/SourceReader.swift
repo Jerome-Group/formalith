@@ -58,6 +58,7 @@ final class ReaderControl {
 }
 
 struct SourceReader: View {
+    @Environment(ReadingPath.self) private var path
     @Environment(MobileWorkspace.self) private var workspace
     @Environment(\.horizontalSizeClass) private var sizeClass
     let saved: Saved
@@ -135,14 +136,6 @@ struct SourceReader: View {
                 sidebar
                     .navigationTitle("Source")
                     .navigationBarTitleDisplayMode(.inline)
-                    .navigationDestination(for: Destination.self) { destination in
-                        switch destination {
-                        case .record(let id, let ref): RecordRoute(id: id, reference: ref, edit: { _ in })
-                        case .snapshot(let saved, let ref): EntryDetail(saved: saved, anchor: ref, isHistory: true, edit: { _ in })
-                        case .map(let ref, let goal): MobileMap(root: ref, goal: goal)
-                        case .shelf: EmptyView()
-                        }
-                    }
                     .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { info = false } } }
             }
         }
@@ -315,7 +308,10 @@ struct SourceReader: View {
                 if marks.isEmpty { Subtitle("Select text in the PDF, or use the highlighter to select a region.") }
                 ForEach(marks) { item in
                     if case .annotation(let mark) = item.record.content {
-                        NavigationLink(value: Destination.record(item.id)) {
+                        Button {
+                            info = false
+                            path.pages.append(.record(item.id))
+                        } label: {
                             VStack(alignment: .leading, spacing: 5) {
                                 Text(item.title)
                                 if let page = mark.passage.page { Subtitle(source.pageLabel(page)) }

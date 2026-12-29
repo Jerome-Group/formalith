@@ -83,12 +83,11 @@ struct EntryDetail: View {
     let anchor: Reference?
     let isHistory: Bool
     let edit: (RecordDraft) -> Void
-    @State private var versions: [Saved]?
-    @State private var historyVisible = false
+    @Environment(ReadingPath.self) private var path
     @State private var annotation: PassageDraft?
     @State private var selection: MathSelection?
-    @State private var citation: InlineLink?
     @State private var expanded = false
+    @Environment(\.horizontalSizeClass) private var width
 
     private var focus: UUID? { expanded ? nil : anchor?.block }
 
@@ -97,7 +96,7 @@ struct EntryDetail: View {
             if case .source(let source) = saved.record.content, source.isPDF, let digest = source.original {
                 SourceReader(saved: saved, source: source, digest: digest, anchor: anchor)
             } else if saved.kind == .note || saved.kind == .conversation {
-                StudyReader(saved: saved, anchor: anchor, isHistory: isHistory, open: { citation = $0 }) { selection = $0 }
+                StudyReader(saved: saved, anchor: anchor, isHistory: isHistory, open: path.follow) { selection = $0 }
                     .id(saved.revision)
             } else {
                 Page {
@@ -123,8 +122,12 @@ struct EntryDetail: View {
         .navigationTitle(saved.kind == .note || saved.kind == .conversation ? saved.kind.label : saved.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            JumpButton(title: width == .compact ? "Go to" : workspace.folder?.name ?? saved.kind.label)
             ToolbarItem(placement: .primaryAction) {
                 Menu {
+                    if width == .compact && (saved.kind == .note || saved.kind == .conversation) {
+                        Section("Reading size") { ReadingSizeControls() }
+                    }
                     if !isHistory && workspace.state.conflicts[saved.id] == nil {
                         Button("Edit", systemImage: "pencil") { edit(RecordDraft(record: saved.record, base: saved.revision)) }
                     }
@@ -133,12 +136,8 @@ struct EntryDetail: View {
                             Label("Show map", systemImage: "point.3.connected.trianglepath.dotted")
                         }
                     }
-                    Button("Revision history", systemImage: "clock.arrow.circlepath") {
-                        historyVisible = true
-                        Task {
-                            do { versions = try await workspace.disk.history(saved.id) }
-                            catch { workspace.alert = error.localizedDescription }
-                        }
+                    NavigationLink(value: Destination.history(saved.id)) {
+                        Label("Revision history", systemImage: "clock.arrow.circlepath")
                     }
                     if let selection {
                         Button("Annotate selected text", systemImage: "highlighter") {
@@ -157,52 +156,13 @@ struct EntryDetail: View {
                 } label: { Label("Record actions", systemImage: "ellipsis.circle") }
             }
         }
-        .navigationDestination(item: $citation) { link in
-            if let target = link.resolved {
-                RecordRoute(id: target.record, reference: target, edit: edit)
-            } else if link.targets.isEmpty {
-                ContentUnavailableView("Citation unavailable", systemImage: "link",
-                                       description: Text(link.label))
-            } else {
-                Page {
-                    SectionTitle("Choose edition or passage")
-                    ForEach(link.targets, id: \.self) { ref in
-                        NavigationLink(value: Destination.record(ref.record, ref)) {
-                            let title = workspace.state.current[ref.record]?.caption(for: ref)
-                            Label(title ?? ref.sourceTitle ?? link.label, systemImage: "link")
-                        }
-                    }
-                }
-            }
-        }
         .sheet(item: $annotation) { AnnotationEditor(draft: $0).environment(workspace) }
-        .sheet(isPresented: $historyVisible) {
-            NavigationStack {
-                List {
-                    if let versions {
-                        ForEach(versions, id: \.revision) { version in
-                            NavigationLink(value: version) {
-                                VStack(alignment: .leading) {
-                                    Text(version.date.formatted(date: .abbreviated, time: .shortened))
-                                    Subtitle(version.author)
-                                }
-                            }
-                        }
-                    } else { ProgressView("Reading history") }
-                }
-                .navigationDestination(for: Saved.self) { version in
-                    EntryDetail(saved: version, anchor: nil, isHistory: true, edit: { _ in })
-                }
-                .navigationTitle("Revision history")
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { historyVisible = false } } }
-            }
-        }
     }
 
     private var entryHeader: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label(saved.kind.label, systemImage: saved.kind.glyph).font(.subheadline.weight(.medium)).foregroundStyle(Theme.accent)
-            Text(saved.title).font(.system(.largeTitle, design: .serif)).accessibilityAddTraits(.isHeader)
+            Text(saved.title).font(.system(.title2, design: .serif)).accessibilityAddTraits(.isHeader)
             if isHistory { Subtitle("Saved version · " + saved.date.formatted(date: .abbreviated, time: .shortened)) }
         }
     }

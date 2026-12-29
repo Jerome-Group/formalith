@@ -17,7 +17,6 @@ struct MobileMap: View {
     @State private var camera = MapCamera()
     @State private var diagram: Bool?
     @State private var pins: [String: CGPoint] = [:]
-    @State private var details = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var store: MapPins {
@@ -52,6 +51,7 @@ struct MobileMap: View {
                 }
             }
             .toolbar {
+                JumpButton(title: Shelf.map.rawValue)
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button(visual ? "List" : "Diagram", systemImage: visual ? "list.bullet" : Shelf.map.icon) {
                         diagram = !visual
@@ -84,7 +84,6 @@ struct MobileMap: View {
         .onAppear { pins = store.read() }
         .onChange(of: pins) { _, next in store.save(next) }
         .onChange(of: items.map(\.id)) { _, _ in camera.page = 0 }
-        .navigationDestination(isPresented: $details) { MapConnections(graph: graph) }
     }
 
     private func header(_ center: MapGraph.Node, graph: MapGraph) -> some View {
@@ -110,8 +109,11 @@ struct MobileMap: View {
                 }
                 .buttonStyle(.plain)
                 if !graph.missing.isEmpty || graph.nodes.contains(where: { !$0.connections.isEmpty }) {
-                    Button("Explain connections", systemImage: "info.circle") { details = true }
-                        .labelStyle(.iconOnly).frame(width: 44, height: 44)
+                    NavigationLink(value: Destination.edges(root: root, goal: goal, query: camera.query,
+                                                              tentative: camera.tentative, all: camera.all)) {
+                        Label("Explain connections", systemImage: "info.circle")
+                            .labelStyle(.iconOnly).frame(width: 44, height: 44)
+                    }
                 }
             }
         }.padding(.horizontal, 20).padding(.vertical, 10)
@@ -127,7 +129,7 @@ struct MobileMap: View {
                                 Glyph(name: node.item.kind.glyph)
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(node.edgeLabel).foregroundStyle(Theme.accent).font(.subheadline.weight(.medium))
-                                    Text(node.title).font(.headline).lineLimit(3)
+                                    Text(node.title).font(.subheadline.weight(.semibold)).lineLimit(3)
                                     if let reason = node.connections.first?.detail.nonempty {
                                         Subtitle(reason).lineLimit(2)
                                     }
@@ -152,7 +154,7 @@ struct MobileMap: View {
     }
 }
 
-private struct MapConnections: View {
+struct MapConnections: View {
     let graph: MapGraph
 
     var body: some View {
@@ -176,6 +178,7 @@ private struct MapConnections: View {
             }
         }
         .navigationTitle("Connections")
+        .toolbar { JumpButton(title: "Connections") }
     }
 }
 private struct MapDiagram: View {

@@ -81,7 +81,7 @@ struct ReadingView: UIViewRepresentable {
     let open: (Int, CGRect?) -> Void
     @Environment(\.displayScale) private var scale
     @AppStorage("readingTextStep") private var step = 0
-    @ScaledMetric(relativeTo: .body) private var height: CGFloat = 18
+    @ScaledMetric(relativeTo: .body) private var height: CGFloat = 16
     var textHeight: CGFloat { min(32, max(12, height + CGFloat(step) * 1.75)) }
 
     func makeUIView(context: Context) -> ReadingScroll {

@@ -48,7 +48,7 @@ struct StudyReader: View {
     @State private var outline = ReadingOutline()
     @State private var showSheet = false
     @State private var showSide = true
-    @State private var showLinks = false
+    @Environment(\.horizontalSizeClass) private var width
     let saved: Saved
     let anchor: Reference?
     let isHistory: Bool
@@ -102,10 +102,14 @@ struct StudyReader: View {
                             if wide { showSide.toggle() } else { showSheet = true }
                         }
                     }
-                    Menu { ReadingSizeControls() } label: {
-                        Label("Reading options", systemImage: "textformat.size")
+                    if width != .compact {
+                        Menu { ReadingSizeControls() } label: {
+                            Label("Reading options", systemImage: "textformat.size")
+                        }
                     }
-                    Button("Sources and connections", systemImage: "link") { showLinks = true }
+                    NavigationLink(value: Destination.related(saved)) {
+                        Label("Sources and connections", systemImage: "link")
+                    }
                 }
             }
         }
@@ -118,9 +122,6 @@ struct StudyReader: View {
                     .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showSheet = false } } }
             }
             .presentationDetents([.medium, .large])
-        }
-        .navigationDestination(isPresented: $showLinks) {
-            StudyLinks(saved: saved)
         }
     }
 
@@ -143,7 +144,7 @@ struct StudyReader: View {
                                     Text(caption).font(.caption.weight(.semibold)).foregroundStyle(Theme.accent)
                                 }
                                 Text(item.title)
-                                    .font(item.nested ? .subheadline : .body.weight(.medium))
+                                    .font(item.nested ? .footnote : .subheadline.weight(.medium))
                                     .lineLimit(item.nested ? 3 : 2)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
@@ -168,12 +169,16 @@ struct StudyReader: View {
     }
 }
 
-private struct StudyLinks: View {
+struct StudyLinks: View {
     @Environment(MobileWorkspace.self) private var workspace
     let saved: Saved
 
     var body: some View {
         Page(maxWidth: 760) {
+            NavigationLink(value: Destination.map(saved.ref, saved.record.goals.first)) {
+                Label("Show map", systemImage: Shelf.map.icon)
+                    .frame(minHeight: 44)
+            }
             if let tags = saved.record.tags.joined(separator: " · ").nonempty { Subtitle(tags) }
             switch saved.record.content {
             case .note(let note):
@@ -218,6 +223,7 @@ private struct StudyLinks: View {
             }
         }
         .navigationTitle("Sources and connections")
+        .toolbar { JumpButton(title: "Links") }
     }
 
     private func references(_ values: [Reference]) -> some View {
