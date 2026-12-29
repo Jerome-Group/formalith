@@ -86,7 +86,7 @@ struct RunSummary: View {
                 MathPaper("$$\n" + String(decoding: data, as: UTF8.self) + "\n$$", size: 19)
             }
             if !result.output.isEmpty {
-                OutputText(text: result.output)
+                OutputText(text: result.readerOutput)
             }
             if let check = result.comparison {
                 HStack {
@@ -125,7 +125,7 @@ struct RunSummary: View {
             blocks.append(Block(role: .observation, text: "\(result.action) · \(result.state.rawValue)", citations: [item.ref], author: "Tool"))
             if let hash = result.files["value.tex"], let bytes = try? desk.library?.vault.data(hash) {
                 blocks.append(Block(role: .equation, text: String(decoding: bytes, as: UTF8.self), author: "Tool"))
-            } else { blocks.append(Block(role: .code, text: result.output + "\n" + result.diagnostics, author: "Tool")) }
+            } else { blocks.append(Block(role: .code, text: result.readerOutput + "\n" + result.diagnostics, author: "Tool")) }
             let note = Note(type: .journal, originGoal: desk.goal, blocks: blocks, sources: [item.ref], draft: true)
             try desk.add(Record(title: "\(item.title) · \(result.action)", content: .note(note), goals: item.record.goals))
         }

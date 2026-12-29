@@ -29,7 +29,7 @@ struct TargetPanel: View {
                         Text(verbatim: project.proofTarget?.nonempty ?? "No independent type set").font(.body.monospaced())
                         if let (_, result) = checked {
                             Text("Observed check · \(result.state.rawValue)").subhead()
-                            Text(verbatim: (result.output + "\n" + result.diagnostics).trimmed)
+                            Text(verbatim: (result.readerOutput + "\n" + result.diagnostics).trimmed)
                                 .font(.callout.monospaced()).textSelection(.enabled)
                         } else {
                             Text("There is no check for this project revision.").foregroundStyle(.secondary)
@@ -73,7 +73,7 @@ struct TargetPanel: View {
                 Block(role: .code, text: project.declaration + " : " + (project.proofTarget ?? "Unspecified"), citations: [file])
             ]
             if let (entry, result) = checked {
-                blocks.append(Block(role: .observation, text: "\(result.state.rawValue) · \(result.output)", citations: [entry.ref], author: "Lean"))
+                blocks.append(Block(role: .observation, text: "\(result.state.rawValue) · \(result.readerOutput)", citations: [entry.ref], author: "Lean"))
             }
             blocks.append(Block(role: .observation, text: "\(assessment) · \(reason.trimmed)", premises: [
                 Premise(reference: claim, reason: "Revisit the interpretation when the source changes."),

@@ -651,6 +651,17 @@ struct ResultRecord: Codable, Hashable, Sendable {
     var comparison: Comparison?
     var runRequest: String?
 
+    var readerOutput: String {
+        guard action == "Lean check" else { return output }
+        return output.components(separatedBy: "\n").map { line in
+            guard line.hasPrefix("Informal source: ") else { return line }
+            let fields = line.dropFirst("Informal source: ".count).split(separator: " ", maxSplits: 3)
+            guard fields.count == 4, UUID(uuidString: String(fields[0])) != nil, fields[1] == "@",
+                  fields[2].count == 64, fields[2].allSatisfy(\.isHexDigit) else { return line }
+            return "Informal source" + (fields[3].hasPrefix(".") ? "" : " · ") + fields[3]
+        }.joined(separator: "\n")
+    }
+
     struct Comparison: Codable, Hashable, Sendable {
         var condition: String
         var observed: String
