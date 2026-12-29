@@ -52,6 +52,9 @@ table .katex { white-space: nowrap; }
 .katex-display > .katex, .math-inline.wide > .katex {
   display: block; width: max-content; margin-inline: auto; text-align: left; white-space: nowrap;
 }
+.compact > .katex > .katex-html > .katex-base > .mpunct + .mspace[style*="margin-right:2em"] {
+  margin-right: .55em !important;
+}
 .pan-note {
   display: block; font: 500 .73em system-ui; margin: -.3em 0 .6em;
   color: #17666a; text-align: center; -webkit-user-select: none; user-select: none;
@@ -61,6 +64,39 @@ table .katex { white-space: nowrap; }
   a, .citation, .pan-note, ol > li::marker { color: #90d4cf; }
   .citation.review { color: #ffbd83; }
   pre { background: #22363b; }
+}
+.reading {
+  box-sizing: border-box; margin: auto; max-width: min(45em, 900px);
+  padding: 14px clamp(19px, 5vw, 44px) max(64px, 22vh);
+}
+@media (min-width: 740px) {
+  .reading { font-size: calc(var(--reading-size) + 2px); padding-top: 26px; }
+}
+.reading h1, .reading h2, .reading h3 { text-wrap: balance; letter-spacing: -.018em; }
+.reading > h1 { font-size: 1.6em; font-weight: normal; margin-bottom: .8em; }
+.reading h2 { margin-top: 1.24em; margin-bottom: .56em; font-size: 1.23em; }
+.reading .entry-label { font: 600 max(.72em, 14px) system-ui; color: #17666a; margin-bottom: .48em; }
+.entry .stamp { display: none; color: #536a6c; font-weight: 400; margin-left: .7em; }
+.question[open] .stamp { display: inline; }
+.question { padding: .6em 0 .85em; margin: 0 0 1em; border-bottom: 1px solid #3e888b42; }
+.question summary { list-style: none; cursor: pointer; }
+.question summary::-webkit-details-marker { display: none; }
+.question .entry-label::after {
+  display: inline-block; content: ""; width: .48em; height: .48em; margin: .25em .5em; float: right;
+  border: solid; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
+}
+.question[open] .entry-label::after { transform: rotate(225deg); }
+.prompt { display: block; font: 500 .95em/1.4 system-ui; white-space: pre-wrap; }
+.question:not([open]) .prompt {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  white-space: normal; overflow: hidden;
+}
+.entry + .entry:has(.question) { padding-top: 1.2em; margin-top: 1.8em; border-top: 1px solid #3e888b66; }
+.reading .status { font: 500 .86em system-ui; color: #91540d; }
+@media (prefers-color-scheme: dark) {
+  .reading .entry-label { color: #90d4cf; }
+  .entry .stamp { color: #afbfbc; }
+  .reading .status { color: #ffbd83; }
 }
 </style>
 </head>

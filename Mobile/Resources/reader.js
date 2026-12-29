@@ -55,12 +55,115 @@ markdown.renderer.rules.formalith_math = function (tokens, index) {
     return renderEquation(token.content, token.meta.display);
 };
 
-window.formalithRender = function (parts, size, anchor) {
+function questionHeader(part) {
+    const details = document.createElement("details");
+    details.className = "question";
+    details.open = !part.text;
+    const summary = document.createElement("summary");
+    const title = document.createElement("span");
+    title.className = "entry-label";
+    title.textContent = part.label;
+    const stamp = document.createElement("span");
+    stamp.className = "stamp";
+    stamp.textContent = part.stamp;
+    title.append(stamp);
+    const prompt = document.createElement("span");
+    prompt.className = "prompt";
+    prompt.textContent = part.question;
+    summary.append(title, prompt);
+    details.append(summary);
+    return details;
+}
+
+function headingText(node) {
+    const copy = node.cloneNode(true);
+    copy.querySelectorAll(".katex-mathml, .pan-note, .stamp").forEach(item => item.remove());
+    return copy.textContent.replace(/\s+/g, " ").trim().slice(0, 140);
+}
+
+let stops = [];
+let lastPlace;
+let timer;
+
+function indexArticle(sections, parts) {
+    stops = [];
+    const items = [];
+    function add(node, title, caption, nested) {
+        if (!node.id) node.id = "part-" + stops.length;
+        stops.push(node);
+        const item = {id: node.id, title};
+        if (caption) item.caption = caption;
+        if (nested) item.nested = "yes";
+        items.push(item);
+    }
+    sections.forEach((section, i) => {
+        const part = parts[i];
+        const headings = [...section.querySelectorAll("h1,h2,h3,h4")];
+        if (part.question != null) {
+            add(section, part.question.slice(0, 140), part.label);
+        } else if (!i || part.label || part.role === "Heading") {
+            const name = part.label || (part.role === "Heading" ? part.text : "Beginning");
+            add(section, name.slice(0, 140));
+        }
+        if (part.role === "Heading") return;
+        for (const heading of headings) add(heading, headingText(heading), null, true);
+        if (!headings.length && part.role === "Proof") {
+            const steps = section.querySelectorAll(":scope > div > ol > li");
+            steps.forEach((step, index) => {
+                const title = headingText(step).split(/\s+\(|[.:]\s/)[0].slice(0, 80);
+                add(step, (index + 1) + ". " + title, null, true);
+            });
+        }
+    });
+    window.webkit?.messageHandlers.outline?.postMessage(items);
+}
+
+function topOf(node) {
+    return node ? node.offsetTop : document.documentElement.scrollHeight;
+}
+
+function currentPlace() {
+    if (!stops.length) return;
+    let index = 0;
+    const y = scrollY + 20;
+    while (index + 1 < stops.length && topOf(stops[index + 1]) <= y) index++;
+    const from = index === 0 ? 0 : topOf(stops[index]);
+    const height = Math.max(1, topOf(stops[index + 1]) - from);
+    return {id: stops[index].id, fraction: Math.max(0, Math.min(1, (y - from) / height))};
+}
+
+function reportPlace() {
+    if (!stops.length) return;
+    lastPlace = currentPlace();
+    window.webkit?.messageHandlers.outline?.postMessage(lastPlace);
+}
+
+function goToSection(id, fraction) {
+    const node = document.getElementById(id);
+    if (!node) return;
+    const index = stops.indexOf(node);
+    const origin = index === 0 ? 0 : topOf(node);
+    const distance = index < 0 ? 0 : topOf(stops[index + 1]) - origin;
+    scrollTo(0, Math.max(0, origin + fraction * distance - 20));
+    reportPlace();
+}
+
+window.addEventListener("scroll", () => {
+    if (!stops.length) return;
+    clearTimeout(timer);
+    timer = setTimeout(reportPlace, 130);
+}, {passive: true});
+
+window.formalithRender = function (parts, size, anchor, layout = {}) {
+    const resume = currentPlace() || (anchor ? {id: anchor, fraction: 0} : layout.place);
+    target.classList.toggle("reading", !!layout.reader);
     const sections = parts.map((part, index) => {
         const section = document.createElement("section");
         section.className = "entry";
         if (part.id) section.id = part.id;
-        if (part.label) {
+        if (part.question != null) {
+            section.append(questionHeader(part));
+        } else if (part.label) {
             const label = document.createElement("span");
             label.className = "entry-label";
             label.textContent = part.label;
@@ -86,13 +189,35 @@ window.formalithRender = function (parts, size, anchor) {
         linkCitations(section, part.links, text => {
             window.webkit?.messageHandlers.citation?.postMessage({index, text});
         });
+        if (part.status) {
+            const status = document.createElement("p");
+            status.className = "status";
+            status.textContent = part.status;
+            section.append(status);
+        }
         return section;
     });
     target.replaceChildren(...sections);
+    if (layout.heading) {
+        const title = document.createElement("h1");
+        title.textContent = layout.heading;
+        target.prepend(title);
+    }
+    if (layout.subtitle) {
+        const subtitle = document.createElement("span");
+        subtitle.className = "entry-label";
+        subtitle.textContent = layout.subtitle;
+        target.prepend(subtitle);
+    }
     target.style.setProperty("--reading-size", size + "px");
     if (anchor) document.getElementById(anchor)?.setAttribute("aria-current", "location");
     fitMath();
-    document.fonts.ready.then(fitMath);
+    if (layout.reader) indexArticle(sections, parts);
+    document.fonts.ready.then(() => {
+        fitMath();
+        if (resume) goToSection(resume.id, resume.fraction);
+        else if (layout.reader) reportPlace();
+    });
     requestAnimationFrame(report);
 };
 
@@ -100,11 +225,12 @@ function fitMath() {
     const expressions = [...target.querySelectorAll(".katex-display, .math-inline")];
     target.querySelectorAll(".pan-note").forEach(note => note.remove());
     for (const node of expressions) {
-        node.classList.remove("wide");
+        node.classList.remove("wide", "compact");
         node.style.fontSize = "";
         node.removeAttribute("aria-label");
         node.removeAttribute("role");
     }
+    for (const table of target.querySelectorAll('table')) table.removeAttribute('aria-label');
     const measured = expressions.map(node => {
         const column = node.closest("p,li,div,h1,h2,h3,h4,section") || target;
         const available = node.classList.contains("math-inline") ? column.clientWidth : node.clientWidth;
@@ -113,7 +239,12 @@ function fitMath() {
     });
     for (const {node, available, width} of measured) {
         if (!available || width <= available || node.closest("table")) continue;
-        const scale = (available - 2) / width;
+        if (node.classList.contains("katex-display")) node.classList.add("compact");
+    }
+    for (const {node, available, width} of measured) {
+        if (!available || width <= available || node.closest("table")) continue;
+        const natural = node.querySelector(".katex").getBoundingClientRect().width;
+        const scale = Math.min(1, (available - 2) / natural);
         if (scale >= .79) node.style.fontSize = scale + "em";
         else node.classList.add("wide");
     }
@@ -131,7 +262,13 @@ function fitMath() {
     report();
 }
 
-window.addEventListener("resize", fitMath);
+let lastWidth;
+window.addEventListener("resize", () => {
+    if (lastWidth === innerWidth) return;
+    lastWidth = innerWidth;
+    fitMath();
+    if (lastPlace) goToSection(lastPlace.id, lastPlace.fraction);
+});
 
 function report() {
     window.webkit?.messageHandlers.size?.postMessage(Math.ceil(target.getBoundingClientRect().height));

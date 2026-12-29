@@ -8,6 +8,9 @@ struct MathPart: Encodable, Equatable {
     var label: String?
     var id: String?
     var links: [Citation] = []
+    var question: String?
+    var stamp: String?
+    var status: String?
 
     struct Citation: Encodable, Equatable {
         let text: String
@@ -64,14 +67,21 @@ struct MathText: View {
     var anchor: UUID?
     var open: ((InlineLink) -> Void)?
     var select: ((MathSelection?) -> Void)?
+    var article: StudyArticle?
+    var outline: ReadingOutline?
+    @AppStorage("readingTextStep") private var step = 0
     @State private var height: CGFloat = 26
     @State private var failed = false
-    @ScaledMetric(relativeTo: .body) private var size = 18.0
+    @ScaledMetric(relativeTo: .body) private var bodySize = 18.0
+    private var size: Double { max(14, bodySize + 1.75 * Double(step)) }
 
     init(_ text: String) { self.parts = [MathPart(text)] }
-    init(parts: [MathPart], anchor: UUID? = nil, open: ((InlineLink) -> Void)? = nil,
+    init(parts: [MathPart], anchor: UUID? = nil, article: StudyArticle? = nil, outline: ReadingOutline? = nil,
+         open: ((InlineLink) -> Void)? = nil,
          select: ((MathSelection?) -> Void)? = nil) {
         self.parts = parts
+        self.article = article
+        self.outline = outline
         self.anchor = anchor
         self.open = open
         self.select = select
@@ -79,9 +89,24 @@ struct MathText: View {
 
     var body: some View {
         if !failed, Bundle.main.url(forResource: "reader", withExtension: "html", subdirectory: "Math") != nil {
-            MathWeb(parts: parts, size: size, anchor: anchor, open: open, select: select, height: $height, failed: $failed)
-                .frame(maxWidth: .infinity)
-                .frame(height: max(height, 20))
+            MathWeb(parts: parts, size: size, anchor: anchor, open: open, select: select,
+                    height: $height, failed: $failed, article: article, outline: outline)
+                .frame(height: article == nil ? max(height, 20) : nil)
+                .frame(maxWidth: .infinity, maxHeight: article == nil ? nil : .infinity)
+                .overlay {
+                    if article != nil && outline?.items.isEmpty == true {
+                        ProgressView("Opening text").padding().allowsHitTesting(false)
+                    }
+                }
+        } else if article != nil {
+            ScrollView {
+                ForEach(parts.indices, id: \.self) { index in
+                    let part = parts[index]
+                    if let question = part.question { Text(question).font(.headline) }
+                    Text(part.text).textSelection(.enabled)
+                }
+                .padding()
+            }
         } else {
             Text(parts.map(\.text).joined(separator: "\n\n")).textSelection(.enabled)
         }
@@ -96,6 +121,8 @@ private struct MathWeb: UIViewRepresentable {
     let select: ((MathSelection?) -> Void)?
     @Binding var height: CGFloat
     @Binding var failed: Bool
+    let article: StudyArticle?
+    let outline: ReadingOutline?
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -103,7 +130,7 @@ private struct MathWeb: UIViewRepresentable {
         let coordinator = context.coordinator
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
-        configuration.userContentController.add(coordinator, name: "size")
+        configuration.userContentController.add(coordinator, name: article == nil ? "size" : "outline")
         configuration.userContentController.add(coordinator, name: "citation")
         if select != nil { configuration.userContentController.add(coordinator, name: "passage") }
         let web = WKWebView(frame: .zero, configuration: configuration)
@@ -111,7 +138,9 @@ private struct MathWeb: UIViewRepresentable {
         web.backgroundColor = .clear
         web.scrollView.backgroundColor = .clear
         web.isOpaque = false
-        web.scrollView.isScrollEnabled = false
+        web.scrollView.isScrollEnabled = article != nil
+        web.scrollView.contentInsetAdjustmentBehavior = .never
+        outline?.web = web
         if let url = Bundle.main.url(forResource: "reader", withExtension: "html", subdirectory: "Math") {
             web.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
         }
@@ -124,7 +153,9 @@ private struct MathWeb: UIViewRepresentable {
         coordinator.failed = $failed
         coordinator.select = select
         coordinator.open = open
-        if coordinator.parts != parts || coordinator.size != size || coordinator.anchor != anchor {
+        coordinator.outline = outline
+        if coordinator.parts != parts || coordinator.size != size || coordinator.anchor != anchor || coordinator.article != article {
+            coordinator.article = article
             coordinator.parts = parts
             coordinator.size = size
             coordinator.anchor = anchor
@@ -198,15 +229,31 @@ private struct MathWeb: UIViewRepresentable {
         const [short, long] = document.querySelectorAll('.katex-display');
         const px = parseFloat(getComputedStyle(document.querySelector('p')).fontSize);
         long.scrollLeft = long.scrollWidth;
-        return {px, length: long.scrollWidth, visible: long.clientWidth,
+        const metrics = {px, length: long.scrollWidth, visible: long.clientWidth,
                 reachable: long.scrollLeft > 0 && !!long.getAttribute('aria-label'),
                 contained: document.documentElement.scrollWidth <= window.innerWidth + 1,
                 legible: short.scrollWidth <= short.clientWidth + 1 || !!short.getAttribute('aria-label')};
+        document.querySelector("main").style.setProperty("--reading-size", "18px");
+        fitMath();
+        metrics.four = short.scrollWidth <= short.clientWidth + 1;
+        return metrics;
         """#, contentWorld: .page)
         guard let layout = readable as? [String: Any], layout["px"] as? Int == 24,
               layout["reachable"] as? Bool == true, layout["contained"] as? Bool == true,
-              layout["legible"] as? Bool == true else {
+              layout["legible"] as? Bool == true, layout["four"] as? Bool == true else {
             throw Problem.message("Text size or wide formula navigation failed: \(String(describing: readable)).")
+        }
+        let outline = try await web.callAsyncJavaScript(#"""
+        formalithRender([
+            {id: "lines", label: "Question 1", question: "Start here", text: "## Lines\nCount them."},
+            {id: "flags", label: "Question 2", question: "Next?", text: "## Flags\nCount panels."}
+        ], 18, "flags", {reader: true});
+        await document.fonts.ready;
+        return [stops.map(node => node.id).join(","), document.querySelector("[aria-current]")?.id,
+                document.querySelectorAll("details.question:not([open])").length.toString()];
+        """#, contentWorld: .page)
+        guard outline as? [String] == ["lines,part-1,flags,part-3", "flags", "2"] else {
+            throw Problem.message("The conversation outline missed a turn, heading or linked passage.")
         }
         return "Adjustable math, scrollable equations, bundled fonts and citations"
     }
@@ -214,11 +261,14 @@ private struct MathWeb: UIViewRepresentable {
 
     static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
         uiView.configuration.userContentController.removeScriptMessageHandler(forName: "size")
+        uiView.configuration.userContentController.removeScriptMessageHandler(forName: "outline")
         uiView.configuration.userContentController.removeScriptMessageHandler(forName: "passage")
         uiView.configuration.userContentController.removeScriptMessageHandler(forName: "citation")
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
+        weak var outline: ReadingOutline?
+        var article: StudyArticle?
         var height: Binding<CGFloat>?
         var failed: Binding<Bool>?
         var open: ((InlineLink) -> Void)?
@@ -232,20 +282,35 @@ private struct MathWeb: UIViewRepresentable {
         func render(_ web: WKWebView) {
             guard ready, let data = try? JSONEncoder().encode(parts),
                   let source = String(data: data, encoding: .utf8) else { return }
+            var layout: [String: Any] = [:]
+            if let article {
+                layout["heading"] = article.heading
+                layout["subtitle"] = article.subtitle
+                layout["reader"] = true
+                if anchor == nil, let place = UserDefaults.standard.dictionary(forKey: article.placeKey),
+                   place["revision"] as? String == article.revision {
+                    layout["place"] = place
+                }
+            }
             web.callAsyncJavaScript("""
-            formalithRender(JSON.parse(parts), size, anchor);
+            formalithRender(JSON.parse(parts), size, anchor, layout);
             return Math.ceil(document.getElementById('document').getBoundingClientRect().height);
             """, arguments: [
-                "parts": source, "size": size, "anchor": anchor.map { $0.uuidString as Any } ?? NSNull()
+                "parts": source, "size": size, "layout": layout, "anchor": anchor.map { $0.uuidString as Any } ?? NSNull()
             ], in: nil, in: .page) { [weak self] result in
                 switch result {
                 case .success(let value):
-                    if let measured = value as? NSNumber { self?.measure(measured) }
+                    if self?.article == nil, let measured = value as? NSNumber { self?.measure(measured) }
                 case .failure(let error):
                     self?.logger.error("Offline renderer failed: \(error.localizedDescription, privacy: .public)")
                     self?.failed?.wrappedValue = true
                 }
             }
+        }
+
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            ready = false
+            webView.reload()
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -268,6 +333,10 @@ private struct MathWeb: UIViewRepresentable {
         func userContentController(_ userContentController: WKUserContentController,
                                    didReceive message: WKScriptMessage) {
             guard message.frameInfo.isMainFrame else { return }
+            if message.name == "outline", let article {
+                outline?.receive(message.body, article: article)
+                return
+            }
             if message.name == "citation" {
                 guard let body = message.body as? [String: Any], let index = body["index"] as? Int,
                       parts.indices.contains(index), let text = body["text"] as? String,

@@ -96,6 +96,9 @@ struct EntryDetail: View {
         Group {
             if case .source(let source) = saved.record.content, source.isPDF, let digest = source.original {
                 SourceReader(saved: saved, source: source, digest: digest, anchor: anchor)
+            } else if saved.kind == .note || saved.kind == .conversation {
+                StudyReader(saved: saved, anchor: anchor, isHistory: isHistory, open: { citation = $0 }) { selection = $0 }
+                    .id(saved.revision)
             } else {
                 Page {
                     entryHeader
@@ -116,7 +119,7 @@ struct EntryDetail: View {
                 }
             }
         }
-        .navigationTitle(saved.title)
+        .navigationTitle(saved.kind == .note || saved.kind == .conversation ? saved.kind.label : saved.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -201,34 +204,7 @@ struct EntryDetail: View {
     @ViewBuilder
     private var entryBody: some View {
         switch saved.record.content {
-        case .note(let note):
-            let blocks = note.blocks.filter { $0.text.nonempty != nil && (focus == nil || focus == $0.id) }
-            if blocks.isEmpty { Subtitle("This note is empty. Use Edit to add a section.") }
-            else {
-                Panel {
-                    let parts = blocks.map { MathPart($0).linking($0.inlineLinks, in: workspace.state) }
-                    MathText(parts: parts, anchor: anchor?.block, open: { citation = $0 }) { selected in
-                        if selection != selected { selection = selected }
-                    }
-                }
-            }
-            let sources = citedPassages(note.sources + blocks.flatMap(\.citations))
-            if !sources.isEmpty {
-                SectionTitle("Cited passages")
-                Panel {
-                    ForEach(Array(sources.enumerated()), id: \.offset) { _, source in ReferenceLink(reference: source) }
-                }
-            }
-            let premises = blocks.flatMap(\.premises)
-            if !premises.isEmpty {
-                SectionTitle("Premises")
-                Panel {
-                    ForEach(premises) { premise in
-                        ReferenceLink(reference: premise.current)
-                        Subtitle(premise.reason)
-                    }
-                }
-            }
+        case .note, .conversation: EmptyView()
         case .goal(let goal):
             GoalReader(saved: saved, goal: goal, focus: focus, edit: edit)
         case .source(let source):
@@ -240,8 +216,6 @@ struct EntryDetail: View {
             ProjectReader(saved: saved, project: project, anchor: anchor)
         case .result(let run):
             ResultReader(result: run)
-        case .conversation(let chat):
-            ConversationReader(chat: chat, focus: focus, open: { citation = $0 })
         case .subject(let subject):
             if let code = subject.code.nonempty { Subtitle("MSC " + code) }
             if subject.overview.nonempty != nil { Panel { MathText(subject.overview) } }
@@ -301,11 +275,6 @@ struct EntryDetail: View {
                 if let target = proposal.target { ReferenceLink(reference: target) }
             }
         }
-    }
-
-    private func citedPassages(_ values: [Reference]) -> [Reference] {
-        var seen = Set<Reference>()
-        return values.filter { seen.insert($0).inserted }
     }
 
     private func entryLink(_ item: Saved) -> some View {
@@ -424,44 +393,6 @@ struct GoalReader: View {
             Button("Add a note to this goal", systemImage: "note.text.badge.plus") {
                 if let note = try? Record.make(kind: .note, title: "", goal: saved.id) { edit(RecordDraft(record: note)) }
             }.buttonStyle(.bordered)
-        }
-    }
-}
-
-struct ConversationReader: View {
-    @Environment(MobileWorkspace.self) private var workspace
-    let chat: Dialogue
-    let focus: UUID?
-    let open: (InlineLink) -> Void
-
-    var body: some View {
-        Subtitle("Saved conversation · " + chat.mode.rawValue)
-        if let origin = chat.origin {
-            Subtitle("Exploring from")
-            ReferenceLink(reference: origin)
-        }
-        if chat.turns.isEmpty {
-            Subtitle("Add a question using Edit, or merge a workspace copy from your desktop.")
-        }
-        ForEach(chat.turns.filter { focus == nil || focus == $0.id }) { turn in
-            Panel {
-                Subtitle(turn.date.formatted(date: .abbreviated, time: .shortened) + " · " + turn.mode.rawValue)
-                MathText(turn.question)
-                if let answer = turn.answer.nonempty {
-                    Divider()
-                    let part = MathPart(answer).linking(turn.inlineLinks, in: workspace.state)
-                    MathText(parts: [part], open: open)
-                } else {
-                    Subtitle(turn.provider.isEmpty ? "Saved question" : turn.status.rawValue.capitalized)
-                }
-                if let passage = turn.passage { ReferenceLink(reference: passage) }
-                ForEach(Array((turn.companions ?? []).enumerated()), id: \.offset) { _, ref in ReferenceLink(reference: ref) }
-                if !turn.context.isEmpty {
-                    DisclosureGroup("Saved context") {
-                        ForEach(Array(turn.context.enumerated()), id: \.offset) { _, ref in ReferenceLink(reference: ref) }
-                    }
-                }
-            }
         }
     }
 }
