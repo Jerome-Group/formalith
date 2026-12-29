@@ -132,21 +132,28 @@ struct AgentPane: View {
             .help("Study record · " + (record?.title ?? (chat?.separateStudy == true ? "Separate draft" : "Goal default")))
     }
 
+    private func response(_ turn: Turn) -> some View {
+        TurnView(turn: turn, current: turn.id == turns.last?.id && running,
+                 delta: turn.id == turns.last?.id ? stream : "", activity: activity)
+            .id(turn.id)
+    }
+
     private var messages: some View {
         ScrollViewReader { reader in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 19) {
+                VStack(alignment: .leading, spacing: 19) {
                     if turns.isEmpty && !running {
                         introduction
                     }
                     if turns.count > preload {
                         Button("Load earlier messages") { preload += 14 }.buttonStyle(.link)
                     }
-                    ForEach(turns.suffix(preload)) { turn in
-                        TurnView(turn: turn, current: turn.id == turns.last?.id && running,
-                                 delta: turn.id == turns.last?.id ? stream : "", activity: activity)
-                            .id(turn.id)
+                    if turns.count > 2 {
+                        LazyVStack(alignment: .leading, spacing: 19) {
+                            ForEach(turns.suffix(preload).dropLast(2)) { response($0) }
+                        }
                     }
+                    ForEach(turns.suffix(2)) { response($0) }
                     if running && turns.last?.status != .started {
                         HStack { ProgressView().controlSize(.small); Text(activity).foregroundStyle(.secondary) }
                     }

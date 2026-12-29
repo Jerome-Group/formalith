@@ -191,7 +191,7 @@ struct ReaderPage: View {
                 }
                 if source.units.isEmpty { Text("Define page ranges for chapters, sections or lectures.").font(.caption).foregroundStyle(.secondary) }
                 ForEach(source.units) { value in
-                    Button { reader.go(value.first) } label: {
+                    Button { desk.follow(item.reference(page: value.first, unit: value.id)) } label: {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(value.title).fontWeight(.medium).multilineTextAlignment(.leading)
                             Text(value.label).font(.caption).foregroundStyle(.secondary)

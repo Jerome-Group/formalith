@@ -177,7 +177,12 @@ extension Desk {
     }
 
     private var here: Visit {
-        Visit(destination: location, chat: activeChat, inspector: inspector)
+        var destination = location
+        if let item = selected, let source = item.record.content.source, source.isPDF,
+           let page = readingPages[item.id], destination.anchor?.page != page {
+            destination.anchor = item.reference(page: page, unit: source.uniqueUnit(on: page)?.id)
+        }
+        return Visit(destination: destination, chat: activeChat, inspector: inspector)
     }
 
     private func restore(_ visit: Visit) {
@@ -239,6 +244,9 @@ extension Desk {
             saveArrangement()
             loadArrangement(next.goal)
         }
+        if let ref = next.anchor, ref.record == next.screen.record, let page = ref.page {
+            readingPages[ref.record] = page
+        }
         location = next
         if let id = next.screen.record, let item = state.current[id] {
             if item.kind == .conversation {
@@ -256,8 +264,15 @@ extension Desk {
 
     func openCitation(_ link: InlineLink) {
         switch link.status(in: state) {
-        case .current, .earlier:
+        case .current:
             if let target = link.resolved { follow(target) }
+        case .earlier:
+            guard let target = link.resolved else { return }
+            if let latest = state.readingLocation(target), latest.unit == target.unit,
+               let cited = try? store().dereference(target), cited.contains(target),
+               let source = cited.record.content.source, source == state.current[target.record]?.record.content.source {
+                follow(latest)
+            } else { follow(target) }
         case .missing, .ambiguous: panel = .citation(link)
         }
     }
@@ -265,8 +280,14 @@ extension Desk {
     func follow(_ ref: Reference, in goal: UUID? = nil) {
         if state.current[ref.record]?.revision == ref.revision {
             panel = nil
-            if ref.page != nil, sideDocument?.id == ref.record || location.screen.record == ref.record,
-               state.current[ref.record]?.record.content.source?.isPDF == true {
+            if ref.page != nil, sideDocument?.id == ref.record {
+                focusSource.send(ref)
+            } else if let page = ref.page, location.screen.record == ref.record, location.anchor == ref {
+                if readingPages[ref.record] != page {
+                    backStack.append(here)
+                    forwardStack.removeAll()
+                    readingPages[ref.record] = page
+                }
                 focusSource.send(ref)
             } else {
                 visit(.item(ref.record), goal: goal, anchor: ref)

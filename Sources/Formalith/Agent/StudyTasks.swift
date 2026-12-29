@@ -53,6 +53,14 @@ extension WorkspaceTools {
         let id = try arguments.recordID()
         let version = arguments["revision"].string
         let page = arguments["page"].string.flatMap(Int.init) ?? 1
+        if let pinned = home?.reading, pinned.record == id, available(id), let digest = pinned.sourceDigest,
+           version == nil || version == pinned.revision, changes[id] != nil {
+            let original = try library.dereference(pinned)
+            guard original.record.content.source?.original == digest, original.contains(pinned) else {
+                throw Problem.message("The original study edition is unavailable.")
+            }
+            return original
+        }
         if changes[id] == nil {
             let choices = ([context.selection].compactMap { $0 } + (context.companions ?? []).filter { $0.page == page })
                 .filter { $0.record == id && (version == nil || version == $0.revision) }

@@ -37,7 +37,7 @@ extension WorkspaceTools {
             plan = try reading.units.map { unit in
                 let ref = source.reference(page: unit.first, unit: unit.id)
                 guard source.contains(ref) else { throw Problem.message("The outline has an unavailable section.") }
-                return Milestone(title: unit.title, reason: reason, source: ref, author: "Agent")
+                return Milestone(title: unit.title, source: ref, author: "Agent")
             }
         } else {
             plan = try steps.enumerated().map { offset, line in
@@ -54,7 +54,7 @@ extension WorkspaceTools {
                     ref = try material?.target(page: page, section: section)
                     if ref == nil { throw Problem.message("Supply the source record for a page or section.") }
                 } else if offset == 0 { ref = material?.reference }
-                return Milestone(title: name, reason: reason, source: ref, author: "Agent")
+                return Milestone(title: name, source: ref, author: "Agent")
             }
         }
 
