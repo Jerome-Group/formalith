@@ -133,10 +133,14 @@ private struct DeskCommands: Commands {
                 .keyboardShortcut("s").disabled(desk.library == nil)
         }
         CommandGroup(after: .sidebar) {
-            Button("Search Workspace…") { desk.panel = .search }.keyboardShortcut("k")
+            Button("Search Workspace…") { desk.panel = .search }.keyboardShortcut("k").disabled(desk.library == nil)
+            Button("Go to Page, Section or Line…") { desk.panel = .switcher(.document) }
+                .keyboardShortcut("l").disabled(desk.library == nil)
+            Button("Show Commands…") { desk.panel = .switcher(.commands) }
+                .keyboardShortcut("p", modifiers: [.shift, .command]).disabled(desk.library == nil)
             Button("Toggle Navigator") { desk.sidebar.toggle() }.keyboardShortcut("0")
             Button("Toggle Inspector") { desk.inspect.toggle() }.keyboardShortcut("0", modifiers: [.command, .option])
-            Button("Show Agent") { desk.inspect = true; desk.inspector = .chat }.keyboardShortcut("j")
+            Button("Show Agent") { desk.focusAgent() }.keyboardShortcut("j").disabled(desk.library == nil)
             Button(desk.focusMode ? "Exit Focus" : "Focus Document") { desk.focusMode.toggle() }
                 .keyboardShortcut("\\", modifiers: [.command, .shift])
             Button("Fit Workspace to Display") { desk.attempt { try desk.fitWindow() } }.disabled(desk.fullScreen)

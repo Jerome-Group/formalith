@@ -59,7 +59,8 @@ extension LibraryState {
         var updated = ref
         updated.revision = item.revision
         if ref.page != nil || ref.unit != nil {
-            guard let source = item.record.content.source, source.original == ref.sourceDigest else { return nil }
+            guard let source = item.record.content.source else { return nil }
+            if source.original != ref.sourceDigest { return readingLocation(ref) }
             if let unit = ref.unit {
                 guard let part = source.units.first(where: { $0.id == unit }) else { return nil }
                 updated.page = part.first

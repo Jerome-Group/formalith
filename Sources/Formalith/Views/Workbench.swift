@@ -213,6 +213,7 @@ private struct WorkspaceBar: View {
             if let item = desk.selected, !item.record.archived {
                 ShortcutMenu(item: item)
             }
+            Glyph("Commands · ⇧⌘P", "command") { desk.panel = .switcher(.commands) }
             Glyph("Search · ⌘K", "magnifyingglass") { desk.panel = .search }
             Glyph("Import files · ⌘O", "square.and.arrow.down") { desk.chooseImport() }
             NewMenu()

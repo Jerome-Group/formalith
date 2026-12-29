@@ -265,8 +265,7 @@ extension Desk {
         replyingTo = nil
         readAlong = []
         attachment = ref
-        inspector = .chat
-        inspect = true
+        focusAgent()
         if let prompt { composer = prompt }
         if let preset { mode = preset }
     }

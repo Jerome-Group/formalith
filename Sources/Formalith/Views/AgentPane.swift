@@ -43,6 +43,12 @@ struct AgentPane: View {
             }
             composer
         }.background(expanded ? Color.parchment : Color(nsColor: .textBackgroundColor).opacity(0.65))
+            .onChange(of: desk.focusMessage, initial: true) { _, wantsFocus in
+                if wantsFocus {
+                    desk.focusMessage = false
+                    DispatchQueue.main.async { typing = true }
+                }
+            }
             .onChange(of: desk.attachment) { _, updated in
                 if updated != nil { typing = true; annotate = true }
             }

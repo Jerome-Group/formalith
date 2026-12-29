@@ -29,6 +29,7 @@ extension Desk {
         inspect = true
         inspector = .chat
         if expanded { visit(.item(item.id)) }
+        focusAgent()
     }
 
     func chooseStudy(_ note: UUID?, separate: Bool = false) {

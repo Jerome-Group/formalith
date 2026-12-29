@@ -25,6 +25,12 @@ final class Desk: ObservableObject {
     var inspector: Inspector { get { layout.inspector } set { layout.inspector = newValue } }
     var unsent: [ComposerKey: UnsentMessage] = [:]
     @Published var panel: Panel?
+    @Published var focusMessage = false
+
+    func focusAgent() {
+        if selected?.kind != .conversation { inspect = true; inspector = .chat }
+        focusMessage = true
+    }
     @Published var notice: Notice?
     @Published var activeChat: UUID?
     @Published var replyingTo: Reference?

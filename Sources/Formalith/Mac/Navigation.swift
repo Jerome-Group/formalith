@@ -116,6 +116,7 @@ enum Inspector: String, CaseIterable, Codable {
 }
 
 enum Panel: Identifiable {
+    case switcher(SwitcherScope)
     case edition(Saved, Source.EditionLink)
     case exchange(Saved?), request(Turn, AgentTrace)
     case readingPath(Saved), readingHistory(Reference), gather(UUID?), navigator, search, create(Kind), annotation(Reference), connect(Reference), inspect(String, String)
