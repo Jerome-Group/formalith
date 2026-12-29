@@ -78,7 +78,7 @@ struct AgentPane: View {
                     Glyph(follow ? "Pause follow" : "Follow latest", follow ? "pause.circle" : "arrow.down.circle") {
                         follow.toggle()
                         if follow {
-                            if let id = desk.activeChat { desk.chatPositions[id] = nil }
+                            if let id = desk.activeChat { desk.chatPositions[id] = ChatPosition() }
                         } else { desk.transcript?.pause() }
                     }
                 }
@@ -194,12 +194,10 @@ struct AgentPane: View {
             .onChange(of: desk.activeChat, initial: true) { _, _ in
                 preload = 12
                 guard let id = desk.activeChat else { follow = true; return }
-                if let position = desk.chatPositions[id] {
-                    if let turn = position.turn { read(from: turn) }
-                    else { follow = position.following }
-                } else if !running, let last = turns.last, last.status == .finished {
-                    read(from: last.id)
-                } else { follow = true }
+                let last = !running && turns.last?.status == .finished ? turns.last?.id : nil
+                let position = ChatPosition.opening(desk.chatPositions[id], latest: last)
+                if let turn = position.turn { read(from: turn) }
+                else { follow = position.following }
             }
             .onChange(of: desk.location.anchor, initial: true) { _, anchor in
                 guard let anchor, anchor.record == desk.activeChat, let turn = anchor.block else { return }
@@ -280,7 +278,7 @@ struct AgentPane: View {
     private func send() {
         guard !running, desk.composer.nonempty != nil else { return }
         desk.send(annotate: original && annotate)
-        if let id = desk.activeChat { desk.chatPositions[id] = nil }
+        if let id = desk.activeChat { desk.chatPositions[id] = ChatPosition() }
         follow = true
         typing = true
     }

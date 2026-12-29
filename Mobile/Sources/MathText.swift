@@ -236,6 +236,14 @@ private struct MathWeb: UIViewRepresentable {
                                           ["[1]", "Example · p. 2"]] else {
             throw Problem.message("Citations need compact repeated links, full accessible destinations and visible warnings.")
         }
+        let declaration = try await web.callAsyncJavaScript(#"""
+        formalithRender([{text:"Use `exampleOne` next to `[[R1]]`.\n\n```\nexampleOne\n```",
+            links:[{text:"exampleOne", label:"Lemma.lean · line 2"}, {text:"[[R1]]", label:"Source"}]}], 16, null);
+        return [...document.querySelectorAll("code .citation")].map(button => button.textContent);
+        """#, contentWorld: .page)
+        guard declaration as? [String] == ["exampleOne"] else {
+            throw Problem.message("An inline declaration must open its Lean file. Raw keys and code blocks stay literal.")
+        }
         let quoted = try await web.callAsyncJavaScript("""
         const title = {text:"Proposition 3.6", label:"Claim"};
         const key = {text:"[[R1:p5]]", label:"Paper · p. 5", page:"5", coveredBy:[title.text]};

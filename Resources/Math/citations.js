@@ -39,7 +39,7 @@ function keepPunctuation(button) {
 function linkCitations(root, links, follow) {
   if (!links?.length) return;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-    acceptNode: node => node.parentElement.closest("a, button, pre, code, .katex, .question, .prompt") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
+    acceptNode: node => node.parentElement.closest("a, button, pre, .katex, .question, .prompt") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
   });
   const numbers = new Map();
   const destinations = new WeakMap();
@@ -47,6 +47,7 @@ function linkCitations(root, links, follow) {
   while (walker.nextNode()) nodes.push(walker.currentNode);
   for (const node of nodes) {
     const source = node.nodeValue;
+    const code = node.parentElement.closest("code");
     let start = 0;
     const sibling = node.previousSibling;
     const prior = sibling?.matches?.("strong, em, .statement-name") ? sibling.lastChild : sibling;
@@ -56,7 +57,7 @@ function linkCitations(root, links, follow) {
       let position = -1;
       let selected;
       for (const link of links) {
-        if (!link.text) continue;
+        if (!link.text || (code && link.text.startsWith("[["))) continue;
         let n = source.indexOf(link.text, start);
         while (n >= 0 && !citationBoundary(source, n, link.text)) {
           n = source.indexOf(link.text, n + 1);

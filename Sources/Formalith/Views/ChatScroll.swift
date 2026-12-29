@@ -15,6 +15,10 @@ struct ChatPosition {
     var turn: UUID?
     var following: Bool { offset == nil && !paused && turn == nil }
 
+    static func opening(_ saved: Self?, latest: UUID?) -> Self {
+        saved ?? ChatPosition(turn: latest)
+    }
+
     mutating func moved(to y: CGFloat, range: CGFloat) {
         guard range > 0 else { return }
         turn = nil
