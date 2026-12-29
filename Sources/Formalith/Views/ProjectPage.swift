@@ -5,12 +5,15 @@ struct ProjectPage: View {
     @EnvironmentObject var desk: Desk
     let item: Saved
     @Binding var project: Project
+    @Environment(\.documentSize) private var space
     @ObservedObject var session: ProjectSession
     @AppStorage("editor.font") var fontSize = 14.0
     @AppStorage("editor.wrap") var wrap = true
     @AppStorage("tex.auto") var auto = true
     @AppStorage("editor.preview") var suggestions = false
     @State private var panel: EditorPanel?
+    @State private var sourceShare = 0.5
+    @GestureState private var dividerDrag = CGSize.zero
     @State private var pending: Execution?
     @State private var reviewCopy: Project?
     @State private var returning: ProjectReturn?
@@ -50,7 +53,7 @@ struct ProjectPage: View {
             VSplitView {
                 main.frame(minHeight: 180)
                 if session.footer {
-                    Console(item: item, session: session, repair: repair).frame(minHeight: 115, idealHeight: 215)
+                    Console(item: item, session: session, repair: repair).frame(minHeight: 105, idealHeight: min(250, space.height * 0.26))
                 }
             }
             Divider()
@@ -81,6 +84,9 @@ struct ProjectPage: View {
         .onAppear {
             session.invalidateIfNeeded(project)
             session.setup(item, anchor: desk.location.anchor)
+            if manuscript && latest == nil && session.job == nil && desk.sideDocument != nil {
+                session.showing = .source
+            }
             if session.job == nil, let latest {
                 session.footer = manuscript || notebook ? latest.1.state != .completed : true
             }
@@ -114,9 +120,10 @@ struct ProjectPage: View {
             } label: { Text(path).lineLimit(1).truncationMode(.middle).font(.callout.monospaced()) }
                 .menuStyle(.borderlessButton).frame(minWidth: 65, idealWidth: 140, maxWidth: 245)
             if manuscript || notebook {
-                Picker("Layout", selection: $session.showing) {
-                    ForEach(runModes, id: \.self) { mode in Text(mode.rawValue) }
-                }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                Group {
+                    if space.width < 575 { modePicker.pickerStyle(.menu).frame(width: 92) }
+                    else { modePicker.pickerStyle(.segmented).fixedSize() }
+                }
                     .onChange(of: session.showing) { _, mode in if mode == .notebook { session.path = project.root } }
             }
             Spacer(minLength: 0)
@@ -169,14 +176,45 @@ struct ProjectPage: View {
         }.padding(.horizontal, 8).frame(height: 39).background(Color.margin.opacity(0.55))
     }
 
+    private var modePicker: some View {
+        Picker("Layout", selection: $session.showing) {
+            ForEach(runModes, id: \.self) { mode in Text(mode.rawValue) }
+        }.labelsHidden()
+    }
+
     @ViewBuilder private var main: some View {
         if notebook && session.showing == .notebook {
             NotebookPage(value: text, run: latest?.1.input?.revision == item.revision && !desk.dirty.contains(item.id) ? latest?.1 : nil,
                          working: session.job != nil, execute: { cell, kernel in execute(.run(cell, kernel)) })
         } else if manuscript && session.showing == .split {
-            HSplitView {
-                source.frame(minWidth: 200, idealWidth: 390)
-                preview.frame(minWidth: 210, idealWidth: 380)
+            GeometryReader { area in
+                let stacked = area.size.width < 746 && area.size.height > 475
+                let layout = stacked ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+                let extent = max(1, (stacked ? area.size.height : area.size.width) - 6)
+                let minimum = min(extent / 2, stacked ? 170 : 232)
+                let change = stacked ? dividerDrag.height : dividerDrag.width
+                let length = min(extent - minimum, max(minimum, extent * sourceShare + change))
+                layout {
+                    source.frame(width: stacked ? nil : length, height: stacked ? length : nil).clipped()
+                    Color.margin
+                        .frame(width: stacked ? nil : 6, height: stacked ? 6 : nil)
+                        .overlay {
+                            Capsule().fill(Color.secondary.opacity(0.4)).frame(width: stacked ? 28 : 2, height: stacked ? 2 : 28)
+                        }
+                        .contentShape(Rectangle())
+                        .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                            .updating($dividerDrag) { value, state, _ in state = value.translation }
+                            .onEnded { value in
+                                let delta = stacked ? value.translation.height : value.translation.width
+                                sourceShare = max(minimum / extent, min(1 - minimum / extent, sourceShare + delta / extent))
+                            })
+                        .onTapGesture(count: 2) { sourceShare = 0.5 }
+                        .accessibilityLabel("Source and PDF divider")
+                        .accessibilityAdjustableAction { direction in
+                            sourceShare = min(0.8, max(0.2, sourceShare + (direction == .increment ? 0.05 : -0.05)))
+                        }
+                    preview.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
+                }
             }
         } else if manuscript && session.showing == .preview { preview }
         else { source }
@@ -210,7 +248,7 @@ struct ProjectPage: View {
                 }.padding(.horizontal, 8).padding(.bottom, 8)
             }
             if file?.text != nil {
-                EditorSurface(value: text, cursor: session.cursor, language: (path as NSString).pathExtension.lowercased(),
+                EditorSurface(value: text, cursor: session.cursor, positionKey: path, language: (path as NSString).pathExtension.lowercased(),
                               wrap: wrap, fontSize: fontSize, completions: project.symbols, errors: errors,
                               onRun: { execute(.run(nil, nil)) }).id(path)
                     .background(Color(nsColor: .textBackgroundColor))

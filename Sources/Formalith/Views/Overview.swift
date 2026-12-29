@@ -7,7 +7,8 @@ struct Dashboard: View {
     }
 
     var body: some View {
-        PaperScroll {
+        let spacious = desk.display.center >= 1030
+        PaperScroll(maxWidth: spacious ? 1420 : 850) {
             HStack(spacing: 14) {
                 VStack(alignment: .leading, spacing: 5) {
                     Text("WORKSPACE").font(.system(size: 10, weight: .semibold)).tracking(1.4).foregroundStyle(Color.jade)
@@ -28,30 +29,49 @@ struct Dashboard: View {
                         Button("Open review") { desk.visit(.inbox) }
                     }.tableSurface()
                 }
-                let goals = desk.state.records(.goal)
-                if !goals.isEmpty {
-                    HStack {
-                        SectionTitle("Work goals", goals.count)
-                        Spacer()
-                        Button("New goal…") { desk.panel = .create(.goal) }.buttonStyle(.link)
+                if spacious && !recent.isEmpty {
+                    HStack(alignment: .top, spacing: 34) {
+                        VStack(alignment: .leading, spacing: 20) {
+                            goals
+                            QuickActions()
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                        VStack(alignment: .leading, spacing: 14) { history }
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    VStack(spacing: 0) {
-                        ForEach(goals.prefix(6)) { goal in
-                            let next = goal.record.content.goal?.path.first { [.reading, .revisit, .next].contains($0.stage) }
-                            EntryRow(item: goal, detail: next.map { "\($0.stage.rawValue) · \($0.title)" } ?? goal.record.text, showDate: true)
-                        }
-                    }.tableSurface(6)
+                } else {
+                    goals
+                    history
+                    QuickActions()
                 }
-                if !recent.isEmpty {
-                    SectionTitle("Recent work")
-                    VStack(spacing: 0) {
-                        ForEach(recent.prefix(12)) { item in
-                            EntryRow(item: item, detail: [item.kind.label, item.record.goals.first.map(desk.state.name)].compactMap { $0 }.joined(separator: " · "), showDate: true)
-                            Divider()
-                        }
-                    }
+            }
+        }
+    }
+
+    @ViewBuilder private var goals: some View {
+        let goals = desk.state.records(.goal)
+        if !goals.isEmpty {
+            HStack {
+                SectionTitle("Work goals", goals.count)
+                Spacer()
+                Button("New goal…") { desk.panel = .create(.goal) }.buttonStyle(.link)
+            }
+            VStack(spacing: 0) {
+                ForEach(goals.prefix(6)) { goal in
+                    let next = goal.record.content.goal?.path.first { [.reading, .revisit, .next].contains($0.stage) }
+                    EntryRow(item: goal, detail: next.map { "\($0.stage.rawValue) · \($0.title)" } ?? goal.record.text, showDate: true)
                 }
-                QuickActions()
+            }.tableSurface(6)
+        }
+    }
+
+    @ViewBuilder private var history: some View {
+        if !recent.isEmpty {
+            SectionTitle("Recent work")
+            VStack(spacing: 0) {
+                ForEach(recent.prefix(12)) { item in
+                    EntryRow(item: item, detail: [item.kind.label, item.record.goals.first.map(desk.state.name)].compactMap { $0 }.joined(separator: " · "), showDate: true)
+                    Divider()
+                }
             }
         }
     }

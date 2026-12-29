@@ -10,9 +10,9 @@ final class Desk: ObservableObject {
     @Published var tabs: [Screen] = []
     @Published var layout = PaneLayout()
     @Published var lastDocument: UUID?
-    var sidebar: Bool { get { layout.sidebar } set { layout.sidebar = newValue } }
+    @Published var viewport = CGSize(width: 1600, height: 970)
+    @Published var focusMode = false
     var inspector: Inspector { get { layout.inspector } set { layout.inspector = newValue } }
-    var inspect: Bool { get { layout.inspect } set { layout.inspect = newValue } }
     var unsent: [ComposerKey: UnsentMessage] = [:]
     @Published var panel: Panel?
     @Published var notice: Notice?
@@ -343,6 +343,17 @@ final class Desk: ObservableObject {
             }
             let args = CommandArguments(values: request.arguments, cwd: request.cwd)
             switch request.command {
+            case "window":
+                let width = try args.argument(1)
+                if width == "fit" { try fitWindow() }
+                else {
+                    guard let x = Int(width), let y = Int(try args.argument(2)) else {
+                        throw Problem.message("Use window fit or window WIDTH HEIGHT in points.")
+                    }
+                    try fitWindow(CGSize(width: x, height: y))
+                }
+                await Task.yield()
+                return try .success(display)
             case "select":
                 let id = try args.id(args.argument(1))
                 guard state.current[id] != nil else { throw Problem.message("Unknown record in the active workspace.") }
@@ -360,7 +371,7 @@ final class Desk: ObservableObject {
             default: break
             }
             let service = CommandService(library: library, instance: writer.instance, owner: "desktop",
-                                         selection: location.screen.record, jobs: jobs.map { $0.id.uuidString }, prepare: { [weak self] in
+                                         selection: location.screen.record, layout: display, jobs: jobs.map { $0.id.uuidString }, prepare: { [weak self] in
                 guard let self, !self.quitting, self.library === library else { throw CancellationError() }
                 try self.flush()
             })

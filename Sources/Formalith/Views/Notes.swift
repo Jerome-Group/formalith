@@ -186,7 +186,7 @@ struct NotePage: View {
             }.padding(.horizontal, 10).frame(height: 37).background(Color.margin)
             EditorSurface(value: Binding(get: { note.blocks.first { $0.id == block.id }?.text ?? "" },
                                         set: { text in update(block.id) { $0.text = text; $0.author = "You" } }),
-                          cursor: cursor, language: block.role == .equation ? "tex" : "md", onRun: { insert(.paragraph) })
+                          cursor: cursor, positionKey: block.id.uuidString, language: block.role == .equation ? "tex" : "md", onRun: { insert(.paragraph) })
                 .id(block.id).background(Color(nsColor: .textBackgroundColor))
                 .onAppear { DispatchQueue.main.async { cursor.text?.window?.makeFirstResponder(cursor.text) } }
         }

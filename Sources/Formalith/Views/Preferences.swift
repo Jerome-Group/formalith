@@ -25,11 +25,12 @@ struct Preferences: View {
                 Button("Done") { if desk.backStack.isEmpty { desk.visit(.home) } else { desk.back() } }
             }
             Picker("Category", selection: $category) {
-                ForEach(["Agent", "Editor", "Tools", "Workspace", "About"], id: \.self) { Text($0) }
+                ForEach(["Agent", "Editor", "Layout", "Tools", "Workspace", "About"], id: \.self) { Text($0) }
             }.pickerStyle(.segmented).labelsHidden()
             switch category {
             case "Agent": agent
             case "Editor": editor
+            case "Layout": LayoutPreferences()
             case "Tools": tools
             case "Workspace":
                 if desk.library != nil { WorkspaceDetails().frame(minHeight: 520) }

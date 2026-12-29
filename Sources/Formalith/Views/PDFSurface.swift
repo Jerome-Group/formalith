@@ -96,6 +96,8 @@ final class ReaderController: NSObject, ObservableObject, @preconcurrency PDFVie
     private var found: PDFSelection?
     private var lastQuery = ""
     private var jump: Int?
+    private var fittedWidth: CGFloat = 0
+    private var manualScale: CGFloat?
 
     func load(_ data: Data, page number: Int = 1, anchor: Reference? = nil) {
         guard let pdf = PDFDocument(data: data), !pdf.isLocked, pdf.pageCount > 0 else {
@@ -113,6 +115,8 @@ final class ReaderController: NSObject, ObservableObject, @preconcurrency PDFVie
     }
 
     func connect(_ pdf: CapturePDF) {
+        if document != nil && jump == nil { jump = page }
+        fittedWidth = 0
         view = pdf
         pdf.reader = self
         pdf.delegate = self
@@ -123,11 +127,15 @@ final class ReaderController: NSObject, ObservableObject, @preconcurrency PDFVie
     }
 
     func layoutReady() {
-        if let jump, let view, view.bounds.width > 10, view.document === document {
+        guard let view, view.bounds.width > 28, view.document != nil, view.document === document else { return }
+        if let jump {
             self.jump = nil
-            fitWidth()
+            if let manualScale { view.scaleFactor = manualScale }
+            else { fitWidth() }
             go(jump)
             if let pending { show(pending); self.pending = nil }
+        } else if manualScale == nil, abs(fittedWidth - view.bounds.width) > 0.5 {
+            fitWidth()
         }
     }
 
@@ -141,7 +149,7 @@ final class ReaderController: NSObject, ObservableObject, @preconcurrency PDFVie
     }
 
     @objc private func pageChanged() {
-        guard let view, let document = view.document, let current = view.currentPage else { return }
+        guard jump == nil, let view, let document = view.document, let current = view.currentPage else { return }
         let number = document.index(for: current) + 1
         if number > 0 && number <= document.pageCount && page != number { page = number }
     }
@@ -159,7 +167,8 @@ final class ReaderController: NSObject, ObservableObject, @preconcurrency PDFVie
 
     @objc private func zoomChanged() {
         guard let value = view?.scaleFactor, value.isFinite, value >= 0, value < 500 else { return }
-        zoom = Int((100 * value).rounded())
+        let percent = Int((100 * value).rounded())
+        if zoom != percent { zoom = percent }
     }
 
     func capture(_ points: [CGPoint], in pdf: PDFPage) {
@@ -198,8 +207,21 @@ final class ReaderController: NSObject, ObservableObject, @preconcurrency PDFVie
         let size = current.bounds(for: .cropBox).size
         let width = current.rotation % 180 == 0 ? size.width : size.height
         guard width > 0, view.bounds.width > 25 else { return }
+        manualScale = nil
+        fittedWidth = view.bounds.width
         view.autoScales = false
-        view.scaleFactor = min(6, max(0.15, (view.bounds.width - 22) / width))
+        let scale = min(6, max(0.15, (fittedWidth - 22) / width))
+        if abs(view.scaleFactor - scale) > 0.0001 { view.scaleFactor = scale }
+    }
+
+    func changeZoom(increase: Bool) {
+        guard let view else { return }
+        if increase { view.zoomIn(nil) } else { view.zoomOut(nil) }
+        keepZoom()
+    }
+
+    func keepZoom() {
+        manualScale = view?.scaleFactor
     }
 
     func find(_ query: String, backwards: Bool = false) {
@@ -278,6 +300,11 @@ final class CapturePDF: PDFView {
     override func layout() {
         super.layout()
         if bounds.width > 10 { DispatchQueue.main.async { [weak self] in self?.reader?.layoutReady() } }
+    }
+
+    override func magnify(with event: NSEvent) {
+        super.magnify(with: event)
+        reader?.keepZoom()
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {

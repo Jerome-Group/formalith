@@ -11,14 +11,10 @@ struct Workbench: View {
             } else {
                 WorkspaceBar()
                 Divider()
-                HSplitView {
-                    if desk.sidebar { Navigator().frame(minWidth: 178, idealWidth: 216, maxWidth: 360) }
+                WorkspaceColumns {
                     VStack(spacing: 0) {
                         if !desk.tabs.isEmpty { DocumentTabs(); Divider() }
                         ReadingPanes { Destination().id(desk.location.screen) }
-                    }.frame(minWidth: 455, idealWidth: 790).layoutPriority(2)
-                    if desk.inspect && desk.selected?.kind != .conversation {
-                        InspectorPane().frame(minWidth: 292, idealWidth: 365, maxWidth: 760)
                     }
                 }
                 Divider()
@@ -26,6 +22,13 @@ struct Workbench: View {
             }
         }
         .background(Color.parchment)
+        .background {
+            GeometryReader { geometry in
+                Color.clear.onChange(of: geometry.size, initial: true) { _, size in
+                    if size.width > 0 && size.height > 0 && size != desk.viewport { desk.viewport = size }
+                }
+            }
+        }
         .onChange(of: desk.arrangement) { _, _ in desk.saveArrangement() }
         .overlay {
             if let request = desk.additions.first {
@@ -199,8 +202,9 @@ private struct WorkspaceBar: View {
                 Menu { ItemMenu(item: item) } label: { Image(systemName: "ellipsis.circle").frame(width: 25) }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Document actions")
             }
+            if desk.focusMode { Button("Exit focus") { desk.focusMode = false }.buttonStyle(.link) }
             ArrangementMenu()
-            Glyph("Toggle inspector", "sidebar.right", active: desk.inspect) { desk.inspect.toggle() }
+            if desk.selected?.kind != .conversation { Glyph("Toggle inspector", "sidebar.right", active: desk.inspect) { desk.inspect.toggle() } }
         }.padding(.horizontal, 12).frame(height: 41).background(Color.margin)
     }
 }

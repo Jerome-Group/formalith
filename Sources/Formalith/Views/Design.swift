@@ -80,6 +80,7 @@ struct Badge: View {
 }
 
 struct PaperScroll<Content: View>: View {
+    @Environment(\.documentSize) private var space
     var maxWidth: CGFloat
     @ViewBuilder var content: Content
 
@@ -91,8 +92,8 @@ struct PaperScroll<Content: View>: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) { content }
-                .frame(maxWidth: maxWidth, alignment: .leading).padding(.horizontal, 30)
-                .padding(.top, 28).padding(.bottom, 80).frame(maxWidth: .infinity)
+                .frame(maxWidth: maxWidth, alignment: .leading).padding(.horizontal, space.width < 555 ? 14 : space.width < 720 ? 20 : 30)
+                .padding(.top, space.height < 650 ? 15 : 28).padding(.bottom, 80).frame(maxWidth: .infinity)
         }.background(Color.parchment)
     }
 }

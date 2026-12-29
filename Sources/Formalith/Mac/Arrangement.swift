@@ -6,8 +6,7 @@ struct PaneLayout: Codable, Equatable {
     var axis = Axis.automatic
     var leading = true
     var fraction = 0.43
-    var sidebar = true
-    var inspect = true
+    var panels: [String: PanelChoices]?
     var inspector = Inspector.chat
 }
 
@@ -39,7 +38,7 @@ extension Saved {
 
 extension Desk {
     var sideDocument: Saved? {
-        guard let id = layout.pinned, id != location.screen.record,
+        guard !focusMode, let id = layout.pinned, id != location.screen.record,
               let saved = state.current[id], saved.canPin, selected != nil else { return nil }
         return saved
     }
@@ -94,6 +93,7 @@ extension Desk {
 
     func pin(_ id: UUID) {
         guard state.current[id]?.canPin == true else { return }
+        focusMode = false
         layout.pinned = id
         if !tabs.contains(.item(id)) { tabs.append(.item(id)) }
         if selected?.id == id {

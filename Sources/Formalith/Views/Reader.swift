@@ -5,6 +5,7 @@ struct ReaderPage: View {
     @EnvironmentObject var desk: Desk
     let item: Saved
     @Binding var source: Source
+    @Environment(\.documentSize) private var space
     @StateObject private var reader = ReaderController()
     @State private var loadedText: String?
     @State private var find = false
@@ -73,11 +74,16 @@ struct ReaderPage: View {
             Glyph("Chapters and units", "list.bullet", active: outline) { outline.toggle() }
             PDFControls(reader: reader)
             Divider().frame(height: 16).padding(.horizontal, 3)
-            ForEach(ReaderTool.allCases, id: \.self) { mode in
-                Glyph(mode.rawValue, mode.symbol, active: reader.tool == mode) {
-                    reader.view?.clearSelection()
-                    reader.selection = nil
-                    reader.tool = mode
+            if space.width < 485 {
+                Menu {
+                    ForEach(ReaderTool.allCases, id: \.self) { mode in
+                        Button(mode.rawValue, systemImage: mode.symbol) { change(mode) }
+                    }
+                } label: { Image(systemName: reader.tool.symbol) }
+                    .fixedSize().menuStyle(.borderlessButton).help("Selection tool")
+            } else {
+                ForEach(ReaderTool.allCases, id: \.self) { mode in
+                    Glyph(mode.rawValue, mode.symbol, active: reader.tool == mode) { change(mode) }
                 }
             }
             Spacer(minLength: 0)
@@ -98,6 +104,12 @@ struct ReaderPage: View {
                 .fixedSize().menuStyle(.borderlessButton).menuIndicator(.hidden)
                 .popover(isPresented: $addingUnit) { unitEditor }
         }.padding(.horizontal, 8).frame(height: 38).background(Color.margin.opacity(0.65))
+    }
+
+    private func change(_ mode: ReaderTool) {
+        reader.view?.clearSelection()
+        reader.selection = nil
+        reader.tool = mode
     }
 
     private var selectionBar: some View {
@@ -265,9 +277,9 @@ struct PDFControls: View {
                 .frame(width: 40).multilineTextAlignment(.center).onSubmit { reader.go(reader.page) }
             Text("/ \(reader.document?.pageCount ?? 0)").monospacedDigit().font(.caption).foregroundStyle(.secondary)
             Glyph("Next page", "chevron.down") { reader.go(reader.page + 1) }.disabled(reader.page >= (reader.document?.pageCount ?? 0))
-            Glyph("Zoom out", "minus") { reader.view?.zoomOut(nil) }
+            Glyph("Zoom out", "minus") { reader.changeZoom(increase: false) }
             Button("\(reader.zoom)%") { reader.fitWidth() }.buttonStyle(.plain).font(.caption.monospacedDigit()).frame(width: 39).help("Fit width")
-            Glyph("Zoom in", "plus") { reader.view?.zoomIn(nil) }
+            Glyph("Zoom in", "plus") { reader.changeZoom(increase: true) }
         }
     }
 }

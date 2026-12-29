@@ -75,7 +75,7 @@ private struct FormalithApp: App {
                     do { try desk.flush() } catch { desk.saveError = error.localizedDescription }
                 }
         }
-        .defaultSize(width: 1390, height: 875)
+        .defaultSize(WorkspaceLayout.initial(in: NSScreen.main?.visibleFrame.size ?? CGSize(width: 1728, height: 1079)))
         .windowStyle(.hiddenTitleBar)
         .commands { DeskCommands(desk: desk) }
     }
@@ -115,6 +115,11 @@ private struct DeskCommands: Commands {
             Button("Toggle Navigator") { desk.sidebar.toggle() }.keyboardShortcut("0")
             Button("Toggle Inspector") { desk.inspect.toggle() }.keyboardShortcut("0", modifiers: [.command, .option])
             Button("Show Agent") { desk.inspect = true; desk.inspector = .chat }.keyboardShortcut("j")
+            Button(desk.focusMode ? "Exit Focus" : "Focus Document") { desk.focusMode.toggle() }
+                .keyboardShortcut("\\", modifiers: [.command, .shift])
+            Button("Fit Workspace to Display") { desk.attempt { try desk.fitWindow() } }
+            Button("Use Automatic Layout") { desk.panelChoices = PanelChoices(); desk.focusMode = false }
+            Divider()
             Button("Go Back") { desk.back() }.keyboardShortcut("[")
             Button("Go Forward") { desk.forward() }.keyboardShortcut("]")
             Button("Close Document") { desk.close(desk.location.screen) }

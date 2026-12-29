@@ -22,6 +22,9 @@ struct ArrangementMenu: View {
                 }
             }
             Divider()
+            Button(desk.focusMode ? "Exit focus" : "Focus active document") { desk.focusMode.toggle() }
+            Button("Fit workspace to display") { desk.attempt { try desk.fitWindow() } }
+            Button("Automatic panels · " + desk.windowBand.rawValue) { desk.panelChoices = PanelChoices(); desk.focusMode = false }
             Button("Reset panes for " + desk.state.name(desk.goal).clipped(36)) { desk.layout = PaneLayout() }
         } label: {
             Image(systemName: desk.layout.axis == .rows ? "rectangle.split.1x2" : "rectangle.split.2x1")
@@ -76,6 +79,17 @@ private struct CompanionPicker: View {
     }
 }
 
+private struct DocumentSizeKey: EnvironmentKey {
+    static let defaultValue = CGSize(width: 850, height: 850)
+}
+
+extension EnvironmentValues {
+    var documentSize: CGSize {
+        get { self[DocumentSizeKey.self] }
+        set { self[DocumentSizeKey.self] = newValue }
+    }
+}
+
 struct ReadingPanes<Content: View>: View {
     @EnvironmentObject private var desk: Desk
     @GestureState private var translation: CGSize = .zero
@@ -86,18 +100,21 @@ struct ReadingPanes<Content: View>: View {
             let size = bounds.size
             let companion = desk.sideDocument
             let needsRoom = [desk.selected?.kind, companion?.kind].contains(.manuscript)
-            let vertical = desk.layout.axis == .rows || size.width < 725 ||
-                (desk.layout.axis == .automatic && size.width < (needsRoom ? 1030 : 825))
+            let vertical = desk.layout.axis == .rows || size.width < 828 ||
+                (desk.layout.axis == .automatic && size.width < (needsRoom ? 1020 : 922) && size.height >= 710)
             let total = max(0, (vertical ? size.height : size.width) - 6)
-            let minimum = min(total * 0.48, vertical ? 200 : 350)
+            let minimum = min(total * 0.49, vertical ? 284 : 435)
             let drag = vertical ? translation.height : translation.width
             let sign: Double = desk.layout.leading ? 1 : -1
             let share = min(total - minimum, max(minimum, total * desk.layout.fraction + sign * drag))
             let extent = companion == nil ? 0 : share + 6
+            let primarySize = CGSize(width: max(0, size.width - (vertical ? 0 : extent)), height: max(0, size.height - (vertical ? extent : 0)))
+            let companionSize = CGSize(width: vertical ? size.width : share, height: max(0, (vertical ? share : size.height) - 32))
             let inset = desk.layout.leading ? extent : 0
             ZStack(alignment: .topLeading) {
                 primary()
-                    .frame(width: max(0, size.width - (vertical ? 0 : extent)), height: max(0, size.height - (vertical ? extent : 0)))
+                    .environment(\.documentSize, primarySize)
+                    .frame(width: primarySize.width, height: primarySize.height)
                     .clipped()
                     .offset(x: vertical ? 0 : inset, y: vertical ? inset : 0)
                 if let companion {
@@ -106,7 +123,8 @@ struct ReadingPanes<Content: View>: View {
                     VStack(spacing: 0) {
                         pinBar(companion)
                         Divider()
-                        DocumentPage(item: companion).id(companion.id).frame(maxWidth: .infinity, maxHeight: .infinity)
+                        DocumentPage(item: companion).id(companion.id).environment(\.documentSize, companionSize)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }.frame(width: vertical ? size.width : share, height: vertical ? share : size.height).clipped()
                         .offset(x: vertical ? 0 : origin, y: vertical ? origin : 0)
                     grip(vertical)

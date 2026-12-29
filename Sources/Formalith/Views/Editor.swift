@@ -8,11 +8,24 @@ final class EditorCursor: ObservableObject {
     @Published var location = 0
     weak var text: CodeTextView?
     var pendingLine: Int?
+    private var selections: [String: NSRange] = [:]
+
+    func attach(_ view: CodeTextView, key: String) {
+        text = view
+        view.key = key
+        let value = view.string as NSString
+        let range = selections[key] ?? NSRange(location: 0, length: 0)
+        let valid = NSMaxRange(range) <= value.length ? range : NSRange(location: value.length, length: 0)
+        let selection = valid.length > 0 ? value.rangeOfComposedCharacterSequences(for: valid) : valid
+        view.setSelectedRange(selection)
+    }
 
     func update(_ view: NSTextView) {
+        guard view === text else { return }
         let range = view.selectedRange()
         let value = view.string as NSString
         guard range.location != NSNotFound, NSMaxRange(range) <= value.length else { return }
+        if let key = text?.key { selections[key] = range }
         let before = value.substring(to: range.location) as NSString
         let row = before.components(separatedBy: "\n").count
         let offset = before.range(of: "\n", options: .backwards)
@@ -64,7 +77,39 @@ final class EditorCursor: ObservableObject {
     }
 }
 
+private final class EditorScroll: NSScrollView {
+    private var lastSize: CGSize = .zero
+
+    override func layout() {
+        guard frame.size != lastSize else { super.layout(); return }
+        let restoring = lastSize == .zero
+        let prior = documentView as? CodeTextView
+        let visible = prior.flatMap { view in
+            view.layoutManager.flatMap { layout in
+                view.textContainer.map { container in
+                    layout.characterRange(forGlyphRange: layout.glyphRange(forBoundingRect: view.visibleRect, in: container), actualGlyphRange: nil)
+                }
+            }
+        }
+        super.layout()
+        guard let text = documentView as? CodeTextView, !text.isHorizontallyResizable,
+              contentSize.width > 40 else { return }
+        lastSize = frame.size
+        let width = contentSize.width
+        if abs(text.frame.width - width) > 0.5 { text.setFrameSize(NSSize(width: width, height: text.frame.height)) }
+        let measure = width - text.textContainerInset.width * 2
+        if let container = text.textContainer, abs(container.containerSize.width - measure) > 0.5 {
+            container.containerSize = NSSize(width: measure, height: .greatestFiniteMagnitude)
+        }
+        let selected = text.selectedRange()
+        if restoring || (visible.map { NSLocationInRange(selected.location, $0) } ?? false) {
+            text.scrollRangeToVisible(NSRange(location: selected.location, length: 0))
+        }
+    }
+}
+
 final class CodeTextView: NSTextView {
+    var key = ""
     var words: [String] = []
     var onRun: (() -> Void)?
 
@@ -96,6 +141,7 @@ final class CodeTextView: NSTextView {
 struct EditorSurface: NSViewRepresentable {
     @Binding var value: String
     let cursor: EditorCursor
+    var positionKey = ""
     var language = "md"
     var wrap = true
     var fontSize: CGFloat = 14
@@ -106,7 +152,7 @@ struct EditorSurface: NSViewRepresentable {
     func makeCoordinator() -> Delegate { Delegate(self) }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scroll = NSScrollView()
+        let scroll = EditorScroll()
         scroll.hasVerticalScroller = true
         scroll.drawsBackground = false
         scroll.autohidesScrollers = true
@@ -146,12 +192,13 @@ struct EditorSurface: NSViewRepresentable {
         context.coordinator.storage = storage
         view.delegate = context.coordinator
         scroll.documentView = view
-        cursor.text = view
+        cursor.attach(view, key: positionKey)
         configure(view, in: scroll)
         context.coordinator.paint(view)
         DispatchQueue.main.async {
+            guard cursor.text === view else { return }
             if let target = cursor.pendingLine { cursor.pendingLine = nil; cursor.jump(line: target) }
-            else { cursor.update(view) }
+            else { cursor.update(view); view.scrollRangeToVisible(view.selectedRange()) }
         }
         return scroll
     }

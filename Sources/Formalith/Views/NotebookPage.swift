@@ -87,7 +87,7 @@ struct NotebookPage: View {
             }
             if editor == index {
                 EditorSurface(value: Binding(get: { source }, set: { next in mutate { $0.update(index, source: next, type: type) } }),
-                              cursor: cursor, language: type == .code ? "py" : "md", onRun: { execute(index, kernel) })
+                              cursor: cursor, positionKey: String(index), language: type == .code ? "py" : "md", onRun: { execute(index, kernel) })
                     .frame(height: CGFloat(max(115, min(420, (source.components(separatedBy: "\n").count + 3) * 20))))
                     .background(Color.margin).id(index)
             } else if type == .markdown {
