@@ -1,5 +1,4 @@
 import Foundation
-import PDFKit
 import SwiftUI
 import Vault
 
@@ -139,11 +138,11 @@ actor MobileDisk {
         case .source:
             let current = try requireLibrary()
             return try coordinated(url) { file in
-                let data = try Data(contentsOf: file)
-                guard let pdf = PDFDocument(data: data), pdf.pageCount > 0, !pdf.isLocked else {
-                    throw Problem.message("Choose an unlocked PDF with at least one page.")
+                guard file.pathExtension.lowercased() == "pdf",
+                      let record = try Catalog.importFile(file, into: current.vault).first else {
+                    throw Problem.message("Choose a PDF file.")
                 }
-                try savePDF(data, name: file.lastPathComponent, pages: pdf.pageCount, in: current)
+                try current.save(record)
                 return try activate(current)
             }
         }
@@ -208,13 +207,6 @@ actor MobileDisk {
             }
             return target
         }
-    }
-
-    func savePDF(_ data: Data, name: String, pages: Int, in library: Library) throws {
-        let title = URL(fileURLWithPath: name).deletingPathExtension().lastPathComponent
-        let digest = try library.vault.put(data)
-        let source = Source(filename: name, original: digest, provenance: "Imported from Files", pages: pages)
-        try library.save(Record(title: title.nonempty ?? "Untitled PDF", content: .source(source)))
     }
 
     private func folder(for library: Library) -> WorkspaceFolder {
