@@ -5,7 +5,7 @@ const markdown = window.markdownit({ html: false, linkify: true, typographer: fa
 markdown.disable("image");
 
 function renderEquation(source, display) {
-    return katex.renderToString(source, {
+    const html = katex.renderToString(source, {
         displayMode: display,
         output: "htmlAndMathml",
         throwOnError: false,
@@ -14,6 +14,7 @@ function renderEquation(source, display) {
         maxSize: 30,
         strict: "ignore"
     });
+    return display ? html : '<span class="math-inline">' + html + '</span>';
 }
 
 const delimiters = [
@@ -90,8 +91,47 @@ window.formalithRender = function (parts, size, anchor) {
     target.replaceChildren(...sections);
     target.style.setProperty("--reading-size", size + "px");
     if (anchor) document.getElementById(anchor)?.setAttribute("aria-current", "location");
+    fitMath();
+    document.fonts.ready.then(fitMath);
     requestAnimationFrame(report);
 };
+
+function fitMath() {
+    const expressions = [...target.querySelectorAll(".katex-display, .math-inline")];
+    target.querySelectorAll(".pan-note").forEach(note => note.remove());
+    for (const node of expressions) {
+        node.classList.remove("wide");
+        node.style.fontSize = "";
+        node.removeAttribute("aria-label");
+        node.removeAttribute("role");
+    }
+    const measured = expressions.map(node => {
+        const column = node.closest("p,li,div,h1,h2,h3,h4,section") || target;
+        const available = node.classList.contains("math-inline") ? column.clientWidth : node.clientWidth;
+        const width = node.querySelector(".katex")?.getBoundingClientRect().width || 0;
+        return {node, available, width};
+    });
+    for (const {node, available, width} of measured) {
+        if (!available || width <= available || node.closest("table")) continue;
+        const scale = (available - 2) / width;
+        if (scale >= .79) node.style.fontSize = scale + "em";
+        else node.classList.add("wide");
+    }
+    for (const node of target.querySelectorAll(".wide, table")) {
+        if (node.scrollWidth <= node.clientWidth + 1) continue;
+        const description = node.matches("table") ? "table" : "formula";
+        if (description === "formula") node.setAttribute("role", "region");
+        node.setAttribute("aria-label", "Scrollable " + description);
+        const note = document.createElement("span");
+        note.className = "pan-note";
+        note.setAttribute("aria-hidden", "true");
+        note.textContent = "↔ Swipe across the " + description;
+        node.after(note);
+    }
+    report();
+}
+
+window.addEventListener("resize", fitMath);
 
 function report() {
     window.webkit?.messageHandlers.size?.postMessage(Math.ceil(target.getBoundingClientRect().height));

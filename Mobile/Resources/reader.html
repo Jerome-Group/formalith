@@ -11,15 +11,20 @@
 <script src="citations.js" defer></script>
 <script src="reader.js" defer></script>
 <style>
-:root { color-scheme: light dark; }
+:root { color-scheme: light dark; -webkit-text-size-adjust: 100%; }
 html, body { margin: 0; padding: 0; background: transparent; }
-body { color: #142d35; font-family: Georgia, serif; font-size: var(--reading-size, 18px); line-height: 1.62; }
-main { display: flow-root; overflow-wrap: anywhere; }
+body { color: #142d35; font-family: Georgia, serif; line-height: 1.56; }
+main { display: flow-root; overflow-wrap: anywhere; font-size: var(--reading-size, 18px); }
 main > :first-child { margin-top: 0; }
 main > :last-child { margin-bottom: 0; }
 h1,h2,h3,h4 { line-height: 1.25; }
 h1 { font-size: 1.5em; } h2 { font-size: 1.25em; }
-p, ul, ol, blockquote, pre { margin: .65em 0; }
+p, ul, ol, blockquote, pre { margin: .72em 0; }
+ol, ul { padding-inline-start: 1.42em; }
+li + li { margin-top: .44em; }
+ol > li::marker { font-variant-numeric: lining-nums; color: #387a7c; }
+.entry > div > :first-child { margin-top: 0; }
+.entry > div > :last-child { margin-bottom: 0; }
 a { color: #09676a; }
 blockquote { margin-inline: 0; padding-inline-start: .8em; border-inline-start: 2px solid #3e888b; }
 code { font-family: ui-monospace, monospace; font-size: .83em; }
@@ -33,14 +38,27 @@ pre { padding: .7em; border-radius: .4em; background: #edeae0; white-space: pre-
 }
 .citation.review { color: #935004; }
 .citation:active { background: #3e888b26; }
-table { border-collapse: collapse; display: block; overflow-x: auto; }
-th, td { padding: .25em .5em; border: 1px solid #3e888b55; }
-.entry[aria-current] { padding-inline-start: .7em; border-inline-start: 3px solid #3e888b; padding-inline-start: .7em; }
+table { border-collapse: collapse; display: block; overflow-x: auto; overflow-wrap: normal; margin: .85em auto; }
+th, td { padding: .36em .72em; border-bottom: 1px solid #3e888b44; text-align: left; }
+th { background: #3e888b10; font: 600 .85em system-ui; }
+table .katex { white-space: nowrap; }
+@media (max-width: 530px) { th, td { padding: .36em .48em; } }
+.entry[aria-current] { padding-inline-start: .7em; border-inline-start: 3px solid #3e888b; }
 .entry-label { display: block; margin-bottom: .25em; font: 600 .66em system-ui; letter-spacing: .02em; }
-.katex-display { overflow-x: auto; overflow-y: hidden; padding: .2em 0; margin: .45em 0; }
+.math-inline > .katex { display: inline-block; white-space: nowrap; }
+.katex-display, .math-inline.wide {
+  display: block; overflow: auto hidden; margin: .45em 0; padding: .28em 0;
+}
+.katex-display > .katex, .math-inline.wide > .katex {
+  display: block; width: max-content; margin-inline: auto; text-align: left; white-space: nowrap;
+}
+.pan-note {
+  display: block; font: 500 .73em system-ui; margin: -.3em 0 .6em;
+  color: #17666a; text-align: center; -webkit-user-select: none; user-select: none;
+}
 @media (prefers-color-scheme: dark) {
   body { color: #e9f0ef; }
-  a, .citation { color: #90d4cf; }
+  a, .citation, .pan-note, ol > li::marker { color: #90d4cf; }
   .citation.review { color: #ffbd83; }
   pre { background: #22363b; }
 }
