@@ -83,6 +83,7 @@ function headingText(node) {
 
 let stops = [];
 let lastPlace;
+let selectedPlace;
 let timer;
 
 function indexArticle(sections, parts) {
@@ -124,6 +125,8 @@ function topOf(node) {
 
 function currentPlace() {
     if (!stops.length) return;
+    if (selectedPlace && Math.abs(selectedPlace.offset - scrollY) <= 1) return selectedPlace.place;
+    selectedPlace = null;
     let index = 0;
     const y = scrollY + 20;
     while (index + 1 < stops.length && topOf(stops[index + 1]) <= y) index++;
@@ -145,6 +148,7 @@ function goToSection(id, fraction) {
     const origin = index === 0 ? 0 : topOf(node);
     const distance = index < 0 ? 0 : topOf(stops[index + 1]) - origin;
     scrollTo(0, Math.max(0, origin + fraction * distance - 20));
+    selectedPlace = index < 0 ? null : {offset: scrollY, place: {id, fraction}};
     reportPlace();
 }
 

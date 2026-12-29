@@ -114,7 +114,16 @@ struct SourceReader: View {
                 }
                 printer = PaperPrinter(data: data)
                 let preferred = UserDefaults.standard.object(forKey: modeKey) as? Bool ?? (sizeClass == .compact)
-                reading = preferred && anchor?.region == nil && anchor?.quote.nonempty == nil
+                if let quote = anchor?.quote.nonempty, let page = document.page(at: control.page - 1),
+                   let text = page.string {
+                    let range = (text as NSString).range(of: quote, options: .caseInsensitive)
+                    if range.location != NSNotFound {
+                        let box = page.bounds(for: .cropBox)
+                        let start = page.characterBounds(at: range.location)
+                        control.readingPoint = CGPoint(x: start.midX - box.minX, y: box.maxY - start.midY)
+                    }
+                }
+                reading = preferred && anchor?.region == nil
                 pdf = document
                 if let anchor, let unitID = anchor.unit { activeUnit = source.units.first { $0.id == unitID } }
             } catch {
@@ -130,6 +139,7 @@ struct SourceReader: View {
                         switch destination {
                         case .record(let id, let ref): RecordRoute(id: id, reference: ref, edit: { _ in })
                         case .snapshot(let saved, let ref): EntryDetail(saved: saved, anchor: ref, isHistory: true, edit: { _ in })
+                        case .map(let ref, let goal): MobileMap(root: ref, goal: goal)
                         case .shelf: EmptyView()
                         }
                     }

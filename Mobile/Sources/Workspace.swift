@@ -269,7 +269,35 @@ final class MobileWorkspace {
     var notice: String?
     var transfer: Transfer?
     private let preferences: UserDefaults
+    private(set) var recent: [UUID] = []
     private var started = false
+
+    private var recentKey: String { "opened." + (folder?.id.uuidString ?? "") }
+
+    func opened(_ item: Saved) {
+        guard folder != nil, state.current[item.id]?.revision == item.revision, !item.record.archived,
+              recent.first != item.id else { return }
+        recent = [item.id] + recent.filter { $0 != item.id }.prefix(7)
+        preferences.set(recent.map(\.uuidString), forKey: recentKey)
+    }
+
+    var continuing: [Saved] {
+        var candidates = recent.compactMap { state.current[$0] }.filter { !$0.record.archived }
+        let live = state.active.filter { item in
+            if let chat = item.record.content.conversation { return !chat.turns.isEmpty }
+            return [.goal, .source, .note, .exercise, .manuscript, .lean, .python, .sage, .notebook].contains(item.kind)
+        }
+        let distinct = [Kind.conversation, .goal, .source, .exercise, .note]
+        candidates += distinct.compactMap { kind in live.first { $0.kind == kind } }
+        candidates += live
+        var seen = Set<UUID>()
+        var items: [Saved] = []
+        for item in candidates where seen.insert(item.id).inserted {
+            items.append(item)
+            if items.count == 5 { break }
+        }
+        return items
+    }
     private let fixture: Bool
     private let verify: Bool
 
@@ -333,7 +361,9 @@ final class MobileWorkspace {
     }
 
     func accept(_ session: WorkspaceSession) {
+        let changed = folder != session.folder
         folder = session.folder
+        if changed { recent = preferences.stringArray(forKey: recentKey)?.compactMap(UUID.init(uuidString:)) ?? [] }
         state = session.state
         preferences.set(session.folder.id.uuidString, forKey: "activeWorkspace")
     }

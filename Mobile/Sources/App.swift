@@ -2,13 +2,14 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum Shelf: String, CaseIterable, Identifiable {
-    case overview = "Overview", library = "Library", goals = "Goals", notes = "Notes"
+    case overview = "Overview", map = "Map", library = "Library", goals = "Goals", notes = "Notes"
     case projects = "Projects", conversations = "Conversations", results = "Results", workspace = "Workspace"
 
     var id: Self { self }
     var icon: String {
         switch self {
         case .overview: "square.grid.2x2"
+        case .map: "point.3.connected.trianglepath.dotted"
         case .library: "books.vertical"
         case .goals: "scope"
         case .notes: "note.text"
@@ -21,7 +22,7 @@ enum Shelf: String, CaseIterable, Identifiable {
 
     var kinds: [Kind] {
         switch self {
-        case .overview, .workspace: []
+        case .overview, .map, .workspace: []
         case .library: [.source, .subject]
         case .goals: [.goal]
         case .notes: [.note, .annotation, .exercise, .relation]
@@ -140,6 +141,7 @@ enum Destination: Hashable {
     case record(UUID, Reference? = nil)
     case snapshot(Saved, Reference? = nil)
     case shelf(Shelf)
+    case map(Reference?, UUID?)
 }
 
 struct RecordDraft: Identifiable {
@@ -212,6 +214,8 @@ struct Workbench: View {
                         RecordRoute(id: id, reference: reference, edit: { draft = $0 })
                     case .snapshot(let saved, let reference):
                         EntryDetail(saved: saved, anchor: reference, isHistory: true, edit: { _ in })
+                    case .map(let ref, let goal):
+                        MobileMap(root: ref, goal: goal)
                     case .shelf(let shelf):
                         ShelfPage(shelf: shelf, create: beginRecord, newWorkspace: { createWorkspace = true })
                     }
@@ -221,7 +225,7 @@ struct Workbench: View {
         .onChange(of: path) { _, destinations in
             let reading = destinations.contains { route in
                 switch route {
-                case .record, .snapshot: true
+                case .record, .snapshot, .map: true
                 default: false
                 }
             }

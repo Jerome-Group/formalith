@@ -262,6 +262,12 @@ private extension Saved {
             }
         }
         if let relation = record.content.relation {
+            if parts {
+                for (label, endpoint) in [("From", relation.from), ("To", relation.to)] {
+                    append(Edge(start: home, end: endpoint, category: .concept, label: label,
+                                detail: relation.reason, tentative: relation.tentative, link: id))
+                }
+            }
             append(Edge(start: relation.from, end: relation.to, category: .concept, label: relation.kind.rawValue,
                         detail: relation.reason, tentative: relation.tentative, link: id))
             return
@@ -352,5 +358,12 @@ extension Saved {
             }
         }
         return found
+    }
+}
+
+extension MapGraph.Edge {
+    var explanation: String {
+        [tentative ? "Tentative" : nil, label, detail.nonempty, warning ? "Check revision" : nil]
+            .compactMap { $0 }.joined(separator: " · ")
     }
 }

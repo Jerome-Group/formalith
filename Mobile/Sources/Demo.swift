@@ -151,6 +151,14 @@ extension MobileDisk {
         let initial = try await local.save(note, base: nil)
         guard let base = initial.state.current[note.id] else { throw Problem.message("Saved note is unavailable.") }
 
+        let map = MapGraph(state: initial.state, root: base.id)
+        let steps = map.displayed(.inside)
+        let focus = MapGraph(state: initial.state, root: paper.id)
+        guard steps.count == 2, steps.last?.ref.block == secondBlock(note),
+              focus.nodes.contains(where: { $0.item.id == stored.id && $0.connections.contains { $0.end == mark.passage } }) else {
+            throw Problem.message("The map lost the proof step or the annotated passage.")
+        }
+
         var project = try Record.make(kind: .manuscript, title: "Draft")
         if case .project(var value) = project.content {
             value.remarks.append(Project.Remark(file: value.root, line: 1, text: "private review comment"))

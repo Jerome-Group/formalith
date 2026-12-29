@@ -12,6 +12,7 @@ struct ShelfPage: View {
         Group {
             switch shelf {
             case .overview: overview
+            case .map: MobileMap(root: nil, goal: nil)
             case .workspace: settings
             default:
                 index
@@ -50,10 +51,12 @@ struct ShelfPage: View {
                 Text(workspace.folder?.name ?? "Formalith")
                     .font(.system(.largeTitle, design: .serif, weight: .regular))
                     .foregroundStyle(Theme.cream).accessibilityAddTraits(.isHeader)
-                let goals = workspace.state.records(.goal).count
-                let sources = workspace.state.records(.source).count
-                Text("\(goals) \(goals == 1 ? "goal" : "goals")  ·  \(sources) \(sources == 1 ? "source" : "sources")")
-                    .font(.subheadline).foregroundStyle(Theme.seafoam)
+                NavigationLink(value: Destination.map(nil, nil)) {
+                    Label("Map", systemImage: "point.3.connected.trianglepath.dotted")
+                        .font(.headline).foregroundStyle(Theme.cream)
+                        .padding(.horizontal, 16).frame(minHeight: 44)
+                        .background(.white.opacity(0.12), in: Capsule())
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(24)
@@ -81,7 +84,7 @@ struct ShelfPage: View {
 
             VStack(alignment: .leading, spacing: 12) {
                 SectionTitle("Continue working")
-                let recent = workspace.state.active.filter { [.goal, .source, .note, .manuscript, .lean, .python, .sage, .notebook].contains($0.kind) }
+                let recent = workspace.continuing
                 if recent.isEmpty {
                     Panel {
                         Text("Start with a paper or a blank note.").font(.body)
@@ -91,17 +94,18 @@ struct ShelfPage: View {
                             .buttonStyle(.bordered)
                     }
                 } else {
-                    rows(Array(recent.prefix(5)))
+                    rows(recent)
                 }
             }
 
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 12)], alignment: .leading, spacing: 12) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 169), spacing: 12)], alignment: .leading, spacing: 12) {
                 ForEach([Shelf.library, .goals, .notes, .projects, .conversations, .results, .workspace]) { entry in
                     NavigationLink(value: Destination.shelf(entry)) {
-                        Panel {
-                            Glyph(name: entry.icon)
-                            Text(entry.rawValue).font(.subheadline.weight(.semibold))
-                        }
+                        Label(entry.rawValue, systemImage: entry.icon)
+                            .font(.subheadline.weight(.medium)).foregroundStyle(Theme.accent)
+                            .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+                            .padding(.horizontal, 12)
+                            .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
                     }
                     .buttonStyle(.plain)
                 }
@@ -276,7 +280,12 @@ struct EntryRow: View {
         case .goal(let goal): return [goal.kind.rawValue, goal.grouping.nonempty].compactMap { $0 }.joined(separator: " · ")
         case .note(let note): return note.type.rawValue + " note"
         case .result(let result): return result.action + " · " + result.state.rawValue.capitalized
-        case .conversation(let chat): return "\(chat.turns.count) saved \(chat.turns.count == 1 ? "turn" : "turns")"
+        case .conversation(let chat):
+            if let turn = chat.turns.last {
+                if chat.turns.count == 1 { return turn.mode.rawValue + " · " + turn.date.formatted(date: .abbreviated, time: .shortened) }
+                return turn.question.clipped(120)
+            }
+            return chat.origin?.quote.nonempty?.clipped(120) ?? "Saved exploration"
         default: return saved.kind.label
         }
     }

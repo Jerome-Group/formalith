@@ -119,6 +119,7 @@ struct EntryDetail: View {
                 }
             }
         }
+        .onAppear { if !isHistory { workspace.opened(saved) } }
         .navigationTitle(saved.kind == .note || saved.kind == .conversation ? saved.kind.label : saved.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -126,6 +127,11 @@ struct EntryDetail: View {
                 Menu {
                     if !isHistory && workspace.state.conflicts[saved.id] == nil {
                         Button("Edit", systemImage: "pencil") { edit(RecordDraft(record: saved.record, base: saved.revision)) }
+                    }
+                    if !isHistory {
+                        NavigationLink(value: Destination.map(anchor ?? saved.ref, saved.record.goals.first)) {
+                            Label("Show map", systemImage: "point.3.connected.trianglepath.dotted")
+                        }
                     }
                     Button("Revision history", systemImage: "clock.arrow.circlepath") {
                         historyVisible = true
@@ -398,17 +404,56 @@ struct GoalReader: View {
 }
 
 struct ResultReader: View {
+    @Environment(MobileWorkspace.self) private var workspace
     let result: ResultRecord
+    @State private var basis: Reference?
+
+    private var symbol: String {
+        switch result.state {
+        case .completed: "checkmark.circle"
+        case .incomplete, .failed: "exclamationmark.triangle"
+        case .cancelled: "stop.circle"
+        }
+    }
 
     var body: some View {
-        Panel {
-            Text(result.action).font(.headline)
-            Subtitle(result.state.rawValue.capitalized + " · " + result.finished.formatted(date: .abbreviated, time: .shortened))
-            Subtitle(result.source)
-            if let input = result.input { ReferenceLink(reference: input) }
-            if let environment = result.environment.nonempty { LabeledContent("Environment", value: environment) }
+        VStack(alignment: .leading, spacing: 10) {
+            Label(result.action + " · " + result.state.rawValue.capitalized, systemImage: symbol)
+                .font(.headline)
+                .foregroundStyle(result.state == .completed ? Theme.accent : Theme.ink)
+            Subtitle(result.finished.formatted(date: .abbreviated, time: .shortened))
+            if let input = result.input {
+                NavigationLink(value: Destination.record(input.record, input)) {
+                    Label("Open " + (input.file ?? "saved input"), systemImage: "doc.text")
+                }
+                if workspace.state.current[input.record]?.revision != input.revision {
+                    Subtitle("This result used an earlier version of the project.")
+                }
+            }
+            if let basis {
+                SectionTitle("Informal claim")
+                ReferenceLink(reference: basis)
+            }
         }
-        if result.output.nonempty != nil { Panel { SectionTitle("Output"); resultText(result.output) } }
+        .task(id: result.input) {
+            basis = nil
+            guard result.action == "Lean check", let input = result.input else { return }
+            basis = try? await workspace.disk.exact(input).record.content.project?.basis
+        }
+        if let comparison = result.comparison {
+            Panel {
+                Label(comparison.matched ? "Matches prediction" : "Differs from prediction",
+                      systemImage: comparison.matched ? "equal.circle" : "notequal")
+                Text(comparison.condition)
+                Subtitle(comparison.observed)
+            }
+        }
+        if result.output.nonempty != nil {
+            Panel {
+                SectionTitle(result.action == "Lean check" ? "Observed check" : "Output")
+                resultText(result.readerOutput)
+            }
+        }
         if result.diagnostics.nonempty != nil { Panel { SectionTitle("Diagnostics"); resultText(result.diagnostics) } }
         if !result.files.isEmpty {
             Panel {
@@ -418,10 +463,26 @@ struct ResultReader: View {
                 }
             }
         }
+        if result.source.nonempty != nil {
+            DisclosureGroup("Source used") {
+                SourceListing(text: result.source)
+            }
+        }
+        if result.environment.nonempty != nil || result.readerOutput != result.output {
+            DisclosureGroup("Run details") {
+                if result.environment.nonempty != nil { resultText(result.environment) }
+                if result.readerOutput != result.output {
+                    SectionTitle("Original output")
+                    resultText(result.output)
+                }
+            }
+        }
     }
 
     private func resultText(_ text: String) -> some View {
-        Text(text).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
+        Text(verbatim: text).font(.system(.callout, design: .monospaced))
+            .textSelection(.enabled).lineSpacing(4).fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

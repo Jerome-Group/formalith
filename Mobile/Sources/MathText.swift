@@ -250,10 +250,11 @@ private struct MathWeb: UIViewRepresentable {
             {id: "flags", label: "Question 2", question: "Next?", text: "## Flags\nCount panels."}
         ], 18, "flags", {reader: true});
         await document.fonts.ready;
-        return [stops.map(node => node.id).join(","), document.querySelector("[aria-current]")?.id,
+        goToSection("part-3", 0);
+        return [currentPlace().id, stops.map(node => node.id).join(","), document.querySelector("[aria-current]")?.id,
                 document.querySelectorAll("details.question:not([open])").length.toString()];
         """#, contentWorld: .page)
-        guard outline as? [String] == ["lines,part-1,flags,part-3", "flags", "2"] else {
+        guard outline as? [String] == ["part-3", "lines,part-1,flags,part-3", "flags", "2"] else {
             throw Problem.message("The conversation outline missed a turn, heading or linked passage.")
         }
         return "Adjustable math, scrollable equations, bundled fonts and citations"

@@ -9,11 +9,6 @@ extension MapGraph.Edge {
         default: return .jade
         }
     }
-
-    var explanation: String {
-        [tentative ? "Tentative" : nil, label, detail.nonempty, warning ? "Check revision" : nil]
-            .compactMap { $0 }.joined(separator: " · ")
-    }
 }
 
 struct MapCard: View {
