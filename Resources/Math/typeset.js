@@ -3,20 +3,21 @@
 const markdown = window.markdownit({ html: false, linkify: true, typographer: false });
 markdown.disable("image");
 
+const equationOptions = () => ({
+    output: "htmlAndMathml",
+    throwOnError: false,
+    trust: false,
+    maxExpand: 512,
+    maxSize: 30,
+    strict: "ignore",
+    macros: {
+        "\\R": "\\mathbb{R}", "\\C": "\\mathbb{C}", "\\Z": "\\mathbb{Z}",
+        "\\Q": "\\mathbb{Q}", "\\N": "\\mathbb{N}", "\\F": "\\mathbb{F}"
+    }
+});
+
 function renderEquation(source, display) {
-    const html = katex.renderToString(source, {
-        displayMode: display,
-        output: "htmlAndMathml",
-        throwOnError: false,
-        trust: false,
-        maxExpand: 512,
-        maxSize: 30,
-        strict: "ignore",
-        macros: {
-            "\\R": "\\mathbb{R}", "\\C": "\\mathbb{C}", "\\Z": "\\mathbb{Z}",
-            "\\Q": "\\mathbb{Q}", "\\N": "\\mathbb{N}", "\\F": "\\mathbb{F}"
-        }
-    });
+    const html = katex.renderToString(source, { ...equationOptions(), displayMode: display });
     return display ? html : '<span class="math-inline">' + html + '</span>';
 }
 

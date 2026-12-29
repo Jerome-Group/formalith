@@ -47,6 +47,7 @@ enum CLI {
     margins [--source ID] [--query TEXT] [--filter active|questions|ideas|answered|repeated|earlier|settled|all]
     settle ANNOTATION --base HASH [--reopen]
     restore-original SOURCE_ID FILE --revision HASH --sha256 DIGEST
+    develop NOTE_ID --base HASH --type manuscript
     develop CALCULATION_ID --base HASH --type python|notebook
     fix-build PROJECT_ID --base HASH [--review]
     calculate EXPRESSION [--goal ID] | run PROJECT_ID --base HASH [--kernel NAME]

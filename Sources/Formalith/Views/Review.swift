@@ -243,7 +243,14 @@ struct ProposalPage: View {
                 HStack {
                     Button("Decline") { decide(false) }
                     if base?.content.project == nil {
-                        Button("Copy text") { copyString(candidate?.content.goal?.outline(includeReferences: false) ?? proposal.change) }
+                        Button("Copy text") {
+                            if let note = candidate?.content.note {
+                                var copy = ReadingCopy(in: desk.state)
+                                copyString(copy.note(note))
+                            } else {
+                                copyString(candidate?.content.goal?.outline(includeReferences: false) ?? proposal.change)
+                            }
+                        }
                     }
                     Spacer()
                     Button("Accept change") { decide(true, fileChat: includeChat ? chat?.ref : nil) }.buttonStyle(.borderedProminent)

@@ -404,7 +404,11 @@ private struct TurnView: View {
                         .help("Elapsed includes time waiting for approval. Active excludes it.")
                 }
                 HStack(spacing: 1) {
-                    Glyph("Copy Markdown", "doc.on.doc") { copyString(turn.answer) }
+                    Glyph("Copy Markdown", "doc.on.doc") {
+                        var copy = ReadingCopy(in: desk.state)
+                        let text = copy.answer(turn)
+                        copyString(text + copy.endnotes)
+                    }
                     Glyph("Inspect request", "list.bullet.rectangle") { desk.inspectTrace(turn) }
                     Glyph("Save note", "note.text.badge.plus") { saveNote() }.disabled(turn.answer.isEmpty)
                     if turn.status == .finished || turn.status == .stale, !turn.answer.isEmpty {
@@ -475,9 +479,7 @@ private struct TurnView: View {
 
     private func saveNote() {
         desk.attempt {
-            var refs = [turn.passage].compactMap { $0 }
-            if let chat = desk.chat { refs.append(chat.reference(block: turn.id, quote: turn.question)) }
-            let note = Note(originGoal: desk.goal, blocks: [Block(text: turn.answer, citations: refs, author: "Agent")], draft: true)
+            let note = Note(originGoal: desk.goal, blocks: [turn.answerBlock(in: desk.chat)], sources: turn.readings, draft: true)
             try desk.add(Record(title: turn.question.clipped(90), content: .note(note), goals: desk.goal.map { [$0] } ?? []))
         }
     }

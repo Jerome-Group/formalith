@@ -112,7 +112,7 @@ actor WorkspaceTools {
                  ["query": "Public search terms", "catalog": "arxiv or crossref"]),
             tool("keep_source", "Save one result from find_literature in this goal. Metadata only by default. Request a PDF for reading when available and relevant. Open access does not establish a reuse licence.",
                  ["record": "Exact discovery UUID", "pdf": "yes to request an advertised open-access PDF, up to two per turn", "why": why], optional: ["pdf"]),
-            tool("create_project", "Create a new editable project from the selected question. Supply complete entry file contents. For Lean include a named declaration and its closed target type.",
+            tool("create_project", "Create a new editable project from the selected question. Supply a complete entry file. For LaTeX prefer a body with sections and theorem environments. The app supplies the title and academic preamble. Send a full document for a custom template. For Lean include a named declaration and its closed target type.",
                  ["language": "Lean, Python, SageMath, Notebook or LaTeX", "title": "Specific project title", "text": "Entry file, raw JSON for Notebook", "declaration": "Lean name", "target": "Exact Lean type", "why": why], optional: ["declaration", "target"]),
             tool("add_file", "Add a new text file without replacing any existing path.",
                  ["record": id, "revision": "Current revision", "file": "New relative path", "text": "Full contents", "why": why]),

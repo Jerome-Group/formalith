@@ -154,7 +154,13 @@ struct ManuscriptPreview: View {
                     .onChange(of: digest) { _, _ in hook() }
                 HStack {
                     Spacer(minLength: 0)
+                    if reader.canGoBack {
+                        Glyph("Back in PDF", "arrow.uturn.backward", action: reader.back)
+                    }
                     PDFControls(reader: reader).controlSize(.small)
+                    if reader.canGoForward {
+                        Glyph("Forward in PDF", "arrow.uturn.forward", action: reader.forward)
+                    }
                     Spacer(minLength: 0)
                 }.padding(.vertical, 3).background(Color.margin)
             } else {

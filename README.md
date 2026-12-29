@@ -27,6 +27,12 @@ Ask for a first hint, a particular inference or a worked example. You can also a
 
 The example includes an exercise, a Sage computation, a [Lean theorem](Resources/Examples/Representatives.lean) and a [manuscript](Resources/Examples/Cosets.tex). Reading, writing notes and inspecting the correction work offline without an account.
 
+## Make a handout
+
+On Mac, open a note and choose **Note actions → Build PDF handout**. The preview opens after TeX builds the document. Switch to **Source** for the link back to the exact note. Edit the mathematics in `sections/introduction.tex` and the layout in `preamble.tex`. The original note stays intact. New manuscripts use your title and the same A4 layout.
+
+Choose **Export** on the manuscript for a PDF or an Overleaf ZIP. Choose Markdown on the note for a reading copy with short references, or structured JSON for the complete record. On iPhone and iPad, a current build opens as a PDF. Use the code icon to see its source.
+
 ## Set up your desk
 
 Open **Workspaces** in the toolbar or press **⌘2**. Search by name or folder path, then press Return to open a study. Use **Open Folder** to open one existing workspace or select several to add them together. **Remove from List** leaves the files in place. With multiple workspaces the list appears at launch. Turn off **Show workspaces at launch** to resume the last one instead.
