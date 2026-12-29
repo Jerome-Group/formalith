@@ -397,6 +397,52 @@ final class WorkspaceAgentTests: XCTestCase {
         XCTAssertNil(try library.review(proposal, accept: false))
     }
 
+    func testExclusionsFollowTheRevisionSuppliedToTheAgent() async throws {
+        let hidden = try library.save(Record(title: "Private", content: .note(Note())))
+        var block = Block(text: "Restricted quote", citations: [hidden.ref])
+        var record = Record(title: "Reading", content: .note(Note(blocks: [block])))
+        let first = try library.save(record)
+        let blocked = ContextRequest(selection: first.reference(block: block.id, quote: block.text),
+                                     excluded: [hidden.id], fullWorkspace: true)
+        XCTAssertThrowsError(try toolset(blocked))
+        block.citations = []
+        block.text = "Unrelated work"
+        record.content = .note(Note(blocks: [block]))
+        let second = try library.save(record, base: first.revision)
+        XCTAssertThrowsError(try toolset(blocked))
+        let clean = ContextRequest(selection: second.reference(block: block.id, quote: block.text),
+                                   excluded: [hidden.id], fullWorkspace: true)
+        let extra = ContextRequest(additional: [second.id], excluded: [hidden.id])
+        XCTAssertNoThrow(try toolset(extra))
+        _ = try library.save(first.record, base: second.revision)
+        XCTAssertThrowsError(try toolset(extra))
+        let manifest = try clean.assemble(in: library, state: library.read())
+        XCTAssertTrue(manifest.text.contains(block.text))
+        XCTAssertFalse(manifest.text.contains("Restricted quote"))
+        let read = try await call(toolset(clean), "read_passage", ["record": second.id.uuidString, "revision": second.revision])
+        XCTAssertTrue(read.success)
+        XCTAssertTrue(read.text.contains(block.text))
+        XCTAssertFalse(read.text.contains("Restricted quote"))
+    }
+
+    func testExclusionsIncludeAttemptOriginsAnnotationRepliesAndProjectCitations() throws {
+        let hidden = try library.save(Record(title: "Private", content: .note(Note())))
+        let visible = try library.save(Record(title: "Public", content: .note(Note())))
+        let derived: [Content] = [
+            .exercise(Exercise(attempts: [.init(work: "Derived solution", source: hidden.ref)])),
+            .annotation(Annotation(passage: visible.ref, answer: "Derived answer", reply: hidden.ref)),
+            .project(Project(language: .manuscript, root: "main.tex", files: [:],
+                             citations: [.init(source: hidden.ref, key: "paper", metadata: visible.ref)])),
+            .project(Project(language: .manuscript, root: "main.tex", files: [:],
+                             citations: [.init(source: visible.ref, key: "paper", metadata: hidden.ref)]))
+        ]
+        for content in derived {
+            let record = Record(title: "Study", content: content)
+            XCTAssertTrue(record.refers(to: [hidden.id]))
+            XCTAssertFalse(record.refers(to: [UUID()]))
+        }
+    }
+
     func testDiscussionOmitsExcludedEvidenceAndReusesOneExchange() async throws {
         let hidden = try library.save(Record(title: "Omitted", content: .note(Note())))
         let secret = Turn(mode: .discuss, question: "Hidden question", answer: "HiddenReply", passage: hidden.ref, status: .finished)

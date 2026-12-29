@@ -110,6 +110,23 @@ def run():
             latest = invoke("edit", note["id"], "--base", first["revision"], "--text", "Assume only that H is a subgroup.")
             review, = invoke("reviews", *group)
             assert review["step"]["note"] == step["id"] and review["step"]["block"] == block["id"]
+            cited = invoke("new", "note", "Reading", *passage, "--text", "Restricted quote")
+            copy = root.parent / "note.json"
+            record = cited["record"]
+            reading = record["content"]["note"]["_0"]
+            line = reading["blocks"][0]
+            selection = ["context", goal["id"], "--exclude", source["id"], "--source", cited["id"],
+                         "--block", line["id"], "--revision"]
+            assert "excluded" in invoke(*selection, cited["revision"], expect=1)["error"]
+            original = json.dumps(record)
+            reading["sources"] = []
+            line.update(citations=[], text="Unrelated work")
+            copy.write_text(json.dumps(record))
+            clean = invoke("replace", cited["id"], "--base", cited["revision"], "--from", copy)
+            assert "excluded" in invoke(*selection, cited["revision"], expect=1)["error"]
+            copy.write_text(original)
+            invoke("replace", cited["id"], "--base", clean["revision"], "--from", copy)
+            assert invoke(*selection, clean["revision"])["selection"]["quote"] == "Unrelated work"
             assert not invoke("doctor")["jobs"]
         finally:
             if app and app.poll() is None:
