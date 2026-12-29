@@ -25,7 +25,7 @@ struct Handout {
             if context.exception != nil { throw Problem.message("Could not load the installed math renderer.") }
         }
         guard let parser = context.evaluateScript("(text => JSON.stringify(markdown.parse(text, {})))"),
-              let validator = context.evaluateScript("(text => { try { katex.renderToString(text, { ...equationOptions(), throwOnError: true }); return true; } catch { return false; } })")
+              let validator = context.evaluateScript("((text, displayMode) => { try { katex.renderToString(text, { ...equationOptions(), displayMode, throwOnError: true }); return true; } catch { return false; } })")
         else { throw Problem.message("Cannot prepare the equation renderer.") }
         parse = parser
         check = validator
@@ -69,18 +69,20 @@ struct Handout {
             }
             parts.append(try section(block, text: copy.text(block)))
         }
-        let labels = credits(copy.sources)
+        let marked = copy.sources.count
+        copy.include(note.sources + blocks.flatMap(\.citations) + (common.map { [$0] } ?? []))
+        let labels = credits(copy.sources, marked: marked)
         if !labels.isEmpty {
             parts.append("\\medskip\\hrule\\smallskip\n\\begingroup\\footnotesize\n" + labels.joined(separator: "\n") + "\n\\endgroup")
         }
         return parts.joined(separator: "\n\n")
     }
 
-    private func credits(_ sources: [ReadingCopy.Credit]) -> [String] {
+    private func credits(_ sources: [ReadingCopy.Credit], marked: Int) -> [String] {
         var lines = [String]()
         var editions = [Reference: Int]()
         for (index, source) in sources.enumerated() {
-            let number = "\\hypertarget{reading-\(index + 1)}{[\(index + 1)]}~"
+            let number = index < marked ? "\\hypertarget{reading-\(index + 1)}{[\(index + 1)]}~" : ""
             guard let page = source.page else {
                 lines.append(number + TeX.literal(source.label))
                 continue
@@ -129,7 +131,7 @@ struct Handout {
 
     private func math(_ text: String, display: Bool) throws -> String {
         guard !text.contains("^^"), !text.contains(#/\\(?:def|gdef|let|newcommand|renewcommand|providecommand|input|include|write|read|catcode|end\s*\{document\})/#),
-              check.call(withArguments: [text])?.toBool() == true else {
+              check.call(withArguments: [text, display])?.toBool() == true else {
             throw Problem.message("Check this equation before making a handout: " + text.clipped(96))
         }
         return display ? "\\[\n\(text)\n\\]" : "\\(\(text)\\)"

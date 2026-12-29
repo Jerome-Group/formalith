@@ -49,6 +49,8 @@ final class HandoutTests: XCTestCase {
         XCTAssertTrue(body.contains("0+0=0"))
         XCTAssertFalse(body.contains("[["))
         XCTAssertFalse(body.contains("[1]"))
+        XCTAssertEqual(body.components(separatedBy: "Linear maps").count, 2)
+        XCTAssertTrue(body.contains("p.~2"))
         XCTAssertFalse(body.contains(page.revision))
         XCTAssertFalse(body.contains(#"\end{proof}"#))
         let exchange = Transfer(library: library)
@@ -61,6 +63,33 @@ final class HandoutTests: XCTestCase {
         let json = try XCTUnwrap(exchange.contents(study, mode: .json).values.first)
         XCTAssertEqual(try Codec.decode(Record.self, json), study.record)
         XCTAssertThrowsError(try library.develop(source, as: .manuscript))
+    }
+
+    func testUnmarkedSourcesSurviveExportAndTaggedEquationsUseDisplayMode() throws {
+        let source = Saved(record: Record(title: "Relations", content: .source(Source(pages: 3))),
+                           revision: "v1", date: .now, author: "Test")
+        var state = LibraryState()
+        state.current[source.id] = source
+        let page = source.reference(page: 2)
+        let removed = InlineLink(text: "[[R1]]", label: "Relations · p. 2", targets: [page])
+        let note = Note(blocks: [
+            Block(text: "Equality is reflexive.", citations: [page], inlineLinks: [removed]),
+            Block(role: .code, text: "[[R1]]", citations: [page], inlineLinks: [removed]),
+            Block(text: "Equality is symmetric.", citations: [source.reference(page: 3)])
+        ])
+        var copy = ReadingCopy(in: state)
+        let text = copy.note(note)
+        XCTAssertTrue(text.contains("Equality is reflexive. [^1]"))
+        XCTAssertEqual(text.components(separatedBy: "[^1]").count, 4)
+        let renderer = try Handout()
+        let body = try renderer.render(note, in: state)
+        XCTAssertEqual(body.components(separatedBy: "Relations").count, 2)
+        XCTAssertTrue(body.contains("p.~2"))
+        XCTAssertTrue(body.contains("p.~3"))
+        let equation = Block(role: .equation, text: #"x=x\tag{1}"#)
+        let tagged = try renderer.render(Note(blocks: [equation], sources: [page]), in: state)
+        XCTAssertTrue(tagged.contains(#"x=x\tag{1}"#))
+        XCTAssertTrue(tagged.contains("Relations"))
     }
 
     func testOnlyTheCurrentSuccessfulBuildOpensForReading() throws {

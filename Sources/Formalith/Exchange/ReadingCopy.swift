@@ -17,6 +17,7 @@ struct ReadingCopy {
     let format: Format
     private(set) var sources = [Credit]()
     private var numbers = [Reference: Int]()
+    private var printed = Set<Reference>()
 
     init(in state: LibraryState, format: Format = .markdown) {
         self.format = format
@@ -26,15 +27,13 @@ struct ReadingCopy {
     mutating func note(_ value: Note) -> String {
         let body = value.blocks.map { block in
             var rendered = block
+            printed.removeAll(keepingCapacity: true)
             rendered.text = text(block)
             if block.hasPrintedRole { rendered.role = .paragraph }
             var result = rendered.markdown
-            let explicit = Set((block.inlineLinks ?? []).flatMap(\.targets))
-            let others = block.citations.filter { !explicit.contains($0) }
-            let notes = others.map { ref in
-                let label = state.current[ref.record].flatMap { $0.revision == ref.revision ? $0.caption(for: ref) : nil }
-                let fallback = [ref.sourceTitle ?? "Source", ref.locator.nonempty].compactMap { $0 }.joined(separator: " · ")
-                return marker(InlineLink(text: "", label: label ?? fallback, targets: [ref]))
+            let notes = block.citations.compactMap { ref -> String? in
+                guard !printed.contains(ref) else { return nil }
+                return marker(citation(ref))
             }
             if !notes.isEmpty {
                 result += (block.role == .code || block.role == .equation ? "\n\n" : " ") + notes.joined()
@@ -42,6 +41,19 @@ struct ReadingCopy {
             return result
         }.joined(separator: "\n\n")
         return body + endnotes
+    }
+
+    mutating func include(_ references: [Reference]) {
+        for ref in references where numbers[ref] == nil {
+            if state.current[ref.record]?.kind == .conversation { continue }
+            _ = register(citation(ref))
+        }
+    }
+
+    private func citation(_ ref: Reference) -> InlineLink {
+        let label = state.current[ref.record].flatMap { $0.revision == ref.revision ? $0.caption(for: ref) : nil }
+        let fallback = [ref.sourceTitle ?? "Source", ref.locator.nonempty].compactMap { $0 }.joined(separator: " · ")
+        return InlineLink(text: "", label: label ?? fallback, targets: [ref])
     }
 
     mutating func chat(_ turns: [Turn]) -> String {
@@ -106,18 +118,19 @@ struct ReadingCopy {
     }
 
     private mutating func marker(_ link: InlineLink) -> String {
-        let number: Int
-        if let ref = link.resolved, let existing = numbers[ref] {
-            number = existing
-        } else {
-            let status = link.status(in: state)
-            let name = link.displayLabel(in: state).split(whereSeparator: \.isNewline).joined(separator: " ")
-            let label = status == .current ? name : name + " · " + status.rawValue
-            sources.append(Credit(target: link.resolved, label: label))
-            number = sources.count
-            if let ref = link.resolved { numbers[ref] = number }
-        }
+        if let ref = link.resolved { printed.insert(ref) }
+        let number = register(link)
         return format == .markdown ? "[^\(number)]" : "[[\(number)]](#reading-\(number))"
+    }
+
+    private mutating func register(_ link: InlineLink) -> Int {
+        if let ref = link.resolved, let existing = numbers[ref] { return existing }
+        let status = link.status(in: state)
+        let name = link.displayLabel(in: state).split(whereSeparator: \.isNewline).joined(separator: " ")
+        let label = status == .current ? name : name + " · " + status.rawValue
+        sources.append(Credit(target: link.resolved, label: label))
+        if let ref = link.resolved { numbers[ref] = sources.count }
+        return sources.count
     }
 }
 
