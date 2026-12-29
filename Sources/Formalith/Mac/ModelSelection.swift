@@ -64,6 +64,19 @@ extension AgentOptions {
         ModelPick(model: suggestionsModel ?? model, effort: suggestionEffort)
     }
 
+    func forWriting(_ defaults: UserDefaults = .standard) -> Self {
+        guard route == .codexChatGPT else { return self }
+        var settings = self
+        settings.suggestionsModel = defaults.string(forKey: "editor.model")?.nonempty ?? "gpt-6.2-sol"
+        settings.suggestionEffort = (defaults.string(forKey: "editor.effort") ?? "low").nonempty
+        return settings
+    }
+
+    mutating func overrideSuggestions(model: String?, effort: String?) {
+        if let model { suggestionsModel = model }
+        if model != nil || effort != nil { suggestionEffort = effort }
+    }
+
     mutating func applyModels(workspace: UUID, chat: UUID?, project: UUID?, goal: UUID?,
                               model: String? = nil, effort: String? = nil) {
         let settings = ModelSettings(workspace: workspace, route: route)

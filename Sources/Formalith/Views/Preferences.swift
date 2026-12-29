@@ -164,6 +164,8 @@ private struct ProviderSettings: View {
     @AppStorage("agent.apiSuggestions") private var apiSuggestions = ""
     @AppStorage("agent.suggestionEffort") private var suggestionEffort = "low"
     @AppStorage("agent.effort") private var effort = ""
+    @AppStorage("editor.model") private var writing = ""
+    @AppStorage("editor.effort") private var writingEffort = "low"
     @State private var secret = ""
     @State private var status = ""
     @ObservedObject private var account = AccountModels.shared
@@ -204,7 +206,7 @@ private struct ProviderSettings: View {
                 }.accessibilityLabel("Reset main")
             }
             HStack {
-                Text("Suggestions").frame(width: 95, alignment: .leading)
+                Text(api ? "Suggestions" : "Chat drafts").frame(width: 95, alignment: .leading)
                 ModelControls(label: "Suggestion", choice: preview.effective(in: models, route: route), models: models) { pick in
                     if api { apiSuggestions = pick.model ?? "" }
                     else { suggestions = pick.model ?? ""; suggestionEffort = pick.effort ?? "" }
@@ -220,7 +222,16 @@ private struct ProviderSettings: View {
                     LabeledText("Suggestions", $apiSuggestions, "Use main model")
                 }
             } else {
-                Text("Reset uses gpt-6.2-sol at medium when available, otherwise your Codex default. Suggestions use gpt-6-luna at low. Chat choices override project, goal and device choices.")
+                HStack {
+                    Text("Writing").frame(width: 95, alignment: .leading)
+                    let pick = ModelPick(model: writing.nonempty ?? "gpt-6.2-sol", effort: writingEffort.nonempty)
+                    ModelControls(label: "Writing", choice: pick.effective(in: models, route: route), models: models) {
+                        writing = $0.model ?? ""
+                        writingEffort = $0.effort ?? ""
+                    }
+                    Button("Reset") { writing = ""; writingEffort = "low" }.accessibilityLabel("Reset writing")
+                }
+                Text("Main resets to gpt-6.2-sol at medium when available, otherwise your Codex default. Chat choices override project, goal and device choices. Draft refinements use Luna low by default. Editor insertions use Sol low.")
                 Toggle("Refine draft suggestions with Codex after a pause", isOn: $predictions)
                 Text("By default, chat suggestions stay on this Mac. Refinement sends the draft, mode and up to two relevant titles. Hint requests stay local until you send them. Suggestions never run tools.")
             }

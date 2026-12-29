@@ -24,8 +24,7 @@ extension CommandService {
             let guide = ComposerGuide(workspace: library.id, state: state, request: request, mode: mode)
             guard args.values.contains("--refine"), guide.canRefine else { return try .success(guide.local) }
             var settings = AgentOptions.load()
-            if let model = args.option("model") { settings.suggestionsModel = model }
-            if let effort = args.option("effort") { settings.suggestionEffort = effort }
+            settings.overrideSuggestions(model: args.option("model"), effort: args.option("effort"))
             let result = try await SuggestionCache.shared.refine(guide, options: settings)
             try await prepare()
             let fresh = try ComposerGuide(workspace: library.id, state: library.read(), request: request, mode: mode)
@@ -38,9 +37,8 @@ extension CommandService {
             }
             let file = args.option("file") ?? target.record.content.project?.root
             let query = try InsertionRequest(item: target, file: file, block: args.option("block").map(args.id), offset: offset)
-            var settings = AgentOptions.load()
-            if let model = args.option("model") { settings.suggestionsModel = model }
-            if let effort = args.option("effort") { settings.suggestionEffort = effort }
+            var settings = AgentOptions.load().forWriting()
+            settings.overrideSuggestions(model: args.option("model"), effort: args.option("effort"))
             let suggestion = try await query.complete(options: settings, workspace: library.id, goal: goal)
             try await prepare()
             guard try library.get(target.id).revision == target.revision else {

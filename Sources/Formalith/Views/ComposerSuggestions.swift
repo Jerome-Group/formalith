@@ -84,8 +84,10 @@ struct ComposerSuggestions: View {
                             .buttonStyle(.plain).help("Dismiss suggestions").accessibilityLabel("Dismiss suggestions")
                     }.controlSize(.small)
                     if let value = preview.value.usage {
-                        Text(value.summary).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                            .help(value.splitLabel)
+                        ViewThatFits(in: .horizontal) {
+                            Text(value.summary + " · " + value.splitLabel).fixedSize()
+                            Text(value.summary)
+                        }.font(.caption.monospacedDigit()).foregroundStyle(.secondary).help(value.splitLabel)
                     }
                 }.font(.callout)
             }

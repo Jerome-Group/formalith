@@ -6,6 +6,7 @@ final class EditorAssistance: ObservableObject {
     @Published private(set) var suggestion: Insertion?
     @Published private(set) var pending = false
     private var ticket = UUID()
+    private var recent: RecentInsertion?
     private var delay: Task<Void, Never>?
     private var cancel: (() -> Void)?
     private weak var editor: CodeTextView?
@@ -41,7 +42,7 @@ final class EditorAssistance: ObservableObject {
         let offset = view.selectedRange().location
         let source = view.string
         let tag = ticket
-        let options = AgentOptions.load()
+        let options = AgentOptions.load().forWriting()
         editor = view
         delay = Task { [weak self, weak view] in
             if automatic {
@@ -52,7 +53,7 @@ final class EditorAssistance: ObservableObject {
                   source == view.string, !Task.isCancelled else { return }
             if automatic {
                 guard ContinuousClock.now >= self.nextAutomatic,
-                      options.route == AgentOptions.load().route, UserDefaults.standard.bool(forKey: "editor.preview") else { return }
+                      UserDefaults.standard.bool(forKey: "editor.preview") else { return }
                 self.nextAutomatic = .now + .seconds(12)
             }
             self.pending = true
@@ -68,11 +69,24 @@ final class EditorAssistance: ObservableObject {
                         throw Problem.message("The document changed. Choose the position again.")
                     }
                     let request = try InsertionRequest(item: item, file: file, block: block, offset: offset)
-                    let result = try await request.complete(options: options, workspace: library.id, goal: desk.goal)
+                    let current = AgentOptions.load().forWriting()
+                    guard current.route == options.route, current.suggestions == options.suggestions,
+                          !desk.excludedContext.contains(id), !item.record.refers(to: desk.excludedContext) else {
+                        throw Problem.message("Check your model and excluded documents before asking for a suggestion.")
+                    }
+                    let result: Insertion
+                    if let hit = self.recent?.lookup(request, workspace: library.id, options: options) {
+                        result = hit
+                    } else {
+                        result = try await request.complete(options: options, workspace: library.id, goal: desk.goal)
+                    }
                     try Task.checkCancellation()
                     guard self.ticket == tag, cursor.text === view, view.window != nil, view.string == source,
                           view.selectedRange() == NSRange(location: offset, length: 0), desk.selected?.id == id,
                           try library.get(id).revision == item.revision, !desk.dirty.contains(id) else { return }
+                    if result.execution != nil, !result.reused {
+                        self.recent = RecentInsertion(result, workspace: library.id, options: options)
+                    }
                     self.suggestion = result
                     view.ghost = result
                 } catch {
@@ -99,7 +113,7 @@ final class EditorAssistance: ObservableObject {
             inserting = true
             defer { inserting = false }
             cursor.insert(suggestion.text)
-            let author = "You with \(suggestion.execution.model)"
+            let author = "You with \(suggestion.execution?.model ?? "Formalith")"
             if let section = ref.block {
                 desk.mutate(ref.record) { record in
                     guard var note = record.content.note, let index = note.blocks.firstIndex(where: { $0.id == section }) else { return }
@@ -128,7 +142,7 @@ struct InsertionBar: View {
                 ScrollView { Text(verbatim: suggestion.text).font(.system(size: 12, design: .monospaced))
                     .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: 64)
                 HStack {
-                    Text(suggestion.label).font(.caption).lineLimit(1).help(suggestion.label)
+                    Text(suggestion.label).font(.caption.monospacedDigit()).lineLimit(2).help(suggestion.label)
                     Spacer()
                     Button("Dismiss") { assist.dismiss() }
                     Button("Insert") { assist.insert(desk: desk, cursor: cursor) }
