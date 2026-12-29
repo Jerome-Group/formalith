@@ -14,6 +14,7 @@ enum Launch {
             }
             dispatchMain()
         }
+        UserDefaults.standard.register(defaults: ["window.fullScreen": true])
         FormalithApp.main()
     }
 }

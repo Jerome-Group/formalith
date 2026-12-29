@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 @MainActor
@@ -7,6 +8,7 @@ final class Desk: ObservableObject {
     @Published var library: Library?
     @Published var state = LibraryState()
     @Published var location = Location()
+    let focusSource = PassthroughSubject<Reference, Never>()
     @Published var tabs: [Screen] = []
     @Published var layout = PaneLayout()
     @Published var lastDocument: UUID?

@@ -259,7 +259,8 @@ private struct DocumentTabs: View {
                                 Image(systemName: "xmark").font(.system(size: 8, weight: .semibold)).frame(width: 15, height: 18)
                             }.buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Close document")
                         }.font(.system(size: 12, weight: active ? .medium : .regular))
-                            .padding(.horizontal, 10).frame(maxWidth: 205).frame(height: 33)
+                            .padding(.horizontal, 10).frame(maxWidth: desk.viewport.width >= 1536 ? 295 : 225).frame(height: 33)
+                            .help(screen.title(desk.state))
                             .foregroundStyle(active ? Color.ink : .secondary)
                             .background(active ? Color.parchment : .clear)
                             .overlay(alignment: .bottom) { if active { Color.jade.frame(height: 2) } }

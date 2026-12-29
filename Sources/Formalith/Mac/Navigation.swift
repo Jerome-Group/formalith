@@ -214,7 +214,12 @@ extension Desk {
     func follow(_ ref: Reference) {
         if state.current[ref.record]?.revision == ref.revision {
             panel = nil
-            visit(.item(ref.record), anchor: ref)
+            if ref.page != nil, sideDocument?.id == ref.record || location.screen.record == ref.record,
+               state.current[ref.record]?.record.content.source?.isPDF == true {
+                focusSource.send(ref)
+            } else {
+                visit(.item(ref.record), anchor: ref)
+            }
         } else {
             attempt {
                 let old = try store().dereference(ref)

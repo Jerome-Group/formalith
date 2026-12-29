@@ -92,7 +92,7 @@ private struct NavigationRail: View {
 }
 
 struct LayoutPreferences: View {
-    @AppStorage("window.fullScreen") private var fullScreen = false
+    @AppStorage("window.fullScreen") private var fullScreen = true
     @EnvironmentObject var desk: Desk
 
     var body: some View {

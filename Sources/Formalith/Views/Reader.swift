@@ -19,12 +19,15 @@ struct ReaderPage: View {
     @State private var last = 1
     @FocusState private var searching: Bool
     private var positionKey: String { desk.viewKey("page." + item.id.uuidString, goalID: desk.goal) }
+    private var bookmarkKey: String { positionKey + ".passage" }
     private var unit: SourceUnit? { source.units.last { reader.page >= $0.first && reader.page <= $0.last } }
     private var marks: [Reference] {
         guard showMarks else { return [] }
         return desk.state.records(.annotation).compactMap { saved in
             guard let mark = saved.record.content.annotation, mark.passage.record == item.id,
                   mark.passage.revision == item.revision || (source.original != nil && mark.passage.sourceDigest == source.original) else { return nil }
+            if let focus = reader.focusedPassage, mark.passage.page == focus.page,
+               mark.passage.region == focus.region { return nil }
             return mark.passage
         }
     }
@@ -49,6 +52,14 @@ struct ReaderPage: View {
                 if reader.selection != nil {
                     Divider()
                     selectionBar
+                } else if let ref = reader.focusedPassage {
+                    Divider()
+                    HStack {
+                        Label("Cited region · p. \(ref.page ?? reader.page)", systemImage: "viewfinder").foregroundStyle(Color.jade)
+                        Spacer()
+                        Button("Reveal") { reader.show(ref) }
+                        Glyph("Clear cited region", "xmark") { reader.clearHighlight() }
+                    }.font(.callout).padding(.horizontal, 10).frame(height: 34).background(Color.chalk)
                 }
             } else if let loadedText {
                 PaperScroll {
@@ -64,7 +75,14 @@ struct ReaderPage: View {
         }
         .sheet(item: $transcript) { target in TranscriptionPanel(target: target) }
         .task(id: source.original) { await load() }
+        .onReceive(desk.focusSource) { ref in if ref.record == item.id { reader.show(ref) } }
         .onChange(of: desk.location.anchor) { _, ref in if let ref, ref.record == item.id { reader.show(ref) } }
+        .onChange(of: reader.focusedPassage) { _, ref in
+            guard var bookmark = ref else { UserDefaults.standard.removeObject(forKey: bookmarkKey); return }
+            bookmark.quote = ""
+            bookmark.sourceTitle = nil
+            if let data = try? Codec.encode(bookmark) { UserDefaults.standard.set(data, forKey: bookmarkKey) }
+        }
         .onChange(of: reader.page) { _, page in UserDefaults.standard.set(page, forKey: positionKey) }
         .onChange(of: reader.selection) { _, pick in
             if let pick, pick.image == nil { desk.clip = item.reference(page: pick.page, unit: unit?.id, quote: pick.quote, region: pick.region) }
@@ -117,6 +135,7 @@ struct ReaderPage: View {
 
     private func change(_ mode: ReaderTool) {
         reader.view?.clearSelection()
+        reader.clearHighlight()
         reader.selection = nil
         reader.tool = mode
     }
@@ -139,7 +158,7 @@ struct ReaderPage: View {
             }
             Button("Annotate") { useSelection { desk.panel = .annotation($0) } }
             Button("Ask") { useSelection { desk.askAbout($0) } }.buttonStyle(.borderedProminent).keyboardShortcut("j", modifiers: [.command, .shift])
-            Glyph("Clear selection", "xmark") { reader.selection = nil; reader.view?.clearSelection(); reader.tool = .text }
+            Glyph("Clear selection", "xmark") { reader.selection = nil; reader.clearHighlight(); reader.view?.clearSelection(); reader.tool = .text }
         }.padding(.horizontal, 10).padding(.vertical, 9).background(Color.chalk)
     }
 
@@ -287,7 +306,11 @@ struct ReaderPage: View {
             try Task.checkCancellation()
             if source.isPDF {
                 let start = UserDefaults.standard.integer(forKey: positionKey)
-                reader.load(data, page: start, anchor: desk.location.anchor.flatMap { $0.record == item.id ? $0 : nil })
+                let stored = UserDefaults.standard.data(forKey: bookmarkKey)
+                    .flatMap { try? Codec.decode(Reference.self, $0) }
+                    .flatMap { $0.record == item.id && $0.sourceDigest == source.original && $0.page == start ? $0 : nil }
+                let anchor = desk.location.anchor.flatMap { $0.record == item.id ? $0 : nil } ?? stored
+                reader.load(data, page: start, anchor: anchor)
                 reader.updateMarks(marks)
             } else if ["txt","md","tex","csv","org","rst"].contains((source.filename as NSString).pathExtension.lowercased()) {
                 loadedText = String(data: data, encoding: .utf8)

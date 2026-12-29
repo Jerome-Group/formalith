@@ -82,6 +82,7 @@ final class ReaderController: NSObject, ObservableObject, @preconcurrency PDFVie
     @Published var document: PDFDocument?
     @Published var page = 1
     @Published var selection: PageSelection?
+    @Published private(set) var focusedPassage: Reference?
     @Published var tool = ReaderTool.text
     @Published var error: String?
     @Published var searchStatus = ""
@@ -106,6 +107,7 @@ final class ReaderController: NSObject, ObservableObject, @preconcurrency PDFVie
         }
         found = nil
         focus = nil
+        focusedPassage = nil
         marks = []
         selection = nil
         error = nil
@@ -160,6 +162,7 @@ final class ReaderController: NSObject, ObservableObject, @preconcurrency PDFVie
             if tool == .text { selection = nil }
             return
         }
+        clearHighlight()
         let number = doc.index(for: first) + 1
         let text = selected.pages.count > 1 ? first.selection(for: selected.bounds(for: first))?.string ?? value : value
         selection = PageSelection(page: number, region: .capture(page: first, crop: selected.bounds(for: first)), quote: text)
@@ -173,6 +176,7 @@ final class ReaderController: NSObject, ObservableObject, @preconcurrency PDFVie
 
     func capture(_ points: [CGPoint], in pdf: PDFPage) {
         guard let doc = view?.document, points.count >= 2 else { return }
+        clearHighlight()
         let path = CGMutablePath()
         path.addLines(between: points)
         guard let area = SelectionRegion.capture(page: pdf, crop: path.boundingBoxOfPath, outline: tool == .lasso ? points : []) else { return }
@@ -241,8 +245,14 @@ final class ReaderController: NSObject, ObservableObject, @preconcurrency PDFVie
             pending = ref
             return
         }
+        clearHighlight()
+        selection = nil
+        view.clearSelection()
         go(number)
-        if let region = ref.region { highlight(region, on: pdf) }
+        if let region = ref.region {
+            focusedPassage = ref
+            highlight(region, on: pdf)
+        }
         else if let quote = ref.quote.nonempty, let text = pdf.string {
             let range = (text as NSString).range(of: quote, options: .caseInsensitive)
             if range.location != NSNotFound, let match = pdf.selection(for: range) {
@@ -280,6 +290,14 @@ final class ReaderController: NSObject, ObservableObject, @preconcurrency PDFVie
         mark.interiorColor = color.withAlphaComponent(0.12)
         mark.shouldPrint = false
         return mark
+    }
+
+    func clearHighlight() {
+        if let (page, annotation) = focus {
+            page.removeAnnotation(annotation)
+            focus = nil
+        }
+        if focusedPassage != nil { focusedPassage = nil }
     }
 
     private func highlight(_ region: SelectionRegion, on page: PDFPage) {

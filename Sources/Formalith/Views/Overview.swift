@@ -199,7 +199,7 @@ struct CollectionPage: View {
         switch item.record.content {
         case .source(let s): return [s.type.rawValue, s.citation, s.access].compactMap(\.nonempty).joined(separator: " · ")
         case .project(let p): return "\(p.language.rawValue) · \(p.root) · \(p.files.count) files"
-        case .note(let n): return "\(n.type.rawValue) · \(n.blocks.count) sections"
+        case .note(let n): return n.type.rawValue + (n.blocks.count == 1 ? " · 1 section" : " · \(n.blocks.count) sections")
         case .result(let r): return "\(r.action) · \(r.state.rawValue)"
         case .conversation(let c): return c.turns.last?.question ?? "New chat"
         default: return item.record.text.clipped(120)
