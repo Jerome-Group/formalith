@@ -300,9 +300,11 @@ public struct ProviderClient: Sendable {
                     switch request.route {
                     case .codexChatGPT:
                         #if os(macOS)
-                        try await withCodex { wire in
+                        let result = try await withCodex { wire in
                             try await wire.run(request, continuation, handleTool: handleTool)
                         }
+                        try Task.checkCancellation()
+                        continuation.yield(.completed(result))
                         #else
                         throw ProviderError.unsupportedPlatform
                         #endif

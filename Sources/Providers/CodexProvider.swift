@@ -35,6 +35,7 @@ final class CodexWire: @unchecked Sendable {
     }
 
     private let process: Process
+    private let stopped = DispatchSemaphore(value: 0)
     private let directory: URL
     private let workspace: URL
     private let input: FileHandle
@@ -127,6 +128,7 @@ final class CodexWire: @unchecked Sendable {
             process.standardInput = toChild
             process.standardOutput = fromChild
             process.standardError = FileHandle.nullDevice
+            process.terminationHandler = { [stopped] _ in stopped.signal() }
             _ = fcntl(input.fileDescriptor, F_SETNOSIGPIPE, 1)
             try process.run()
         } catch {
@@ -136,13 +138,23 @@ final class CodexWire: @unchecked Sendable {
     }
 
     func interrupt() {
-        if process.isRunning { process.terminate() }
+        guard process.isRunning else { return }
+        let pid = process.processIdentifier
+        process.terminate()
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + .milliseconds(600)) { [process] in
+            guard process.isRunning else { return }
+            var child = proc_bsdinfo()
+            let size = MemoryLayout<proc_bsdinfo>.size
+            guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &child, Int32(size)) == size,
+                  child.pbi_ppid == UInt32(getpid()) else { return }
+            _ = kill(pid, SIGKILL)
+        }
     }
 
     func close() {
         try? input.close()
         interrupt()
-        process.waitUntilExit()
+        _ = stopped.wait(timeout: .now() + 1)
         try? FileManager.default.removeItem(at: directory)
     }
 
@@ -198,7 +210,7 @@ final class CodexWire: @unchecked Sendable {
         return entries
     }
 
-    func run(_ request: ProviderRequest, _ emitter: ProviderEmitter, handleTool: ProviderToolHandler?) async throws {
+    func run(_ request: ProviderRequest, _ emitter: ProviderEmitter, handleTool: ProviderToolHandler?) async throws -> ProviderCompletion {
         let catalog = try await models()
         let choice = catalog.first { entry in
             if let requested = request.model { return entry.id == requested }
@@ -333,8 +345,7 @@ final class CodexWire: @unchecked Sendable {
                 switch params["turn"]["status"].string {
                 case "completed":
                     let text = finalMessages.isEmpty ? streamedText : finalMessages.joined(separator: "\n\n")
-                    emitter.yield(.completed(.init(execution: execution, text: text, finishReason: "completed", reportedTokens: reportedTokens)))
-                    return
+                    return ProviderCompletion(execution: execution, text: text, finishReason: "completed", reportedTokens: reportedTokens)
                 case "interrupted": throw CancellationError()
                 default: throw ProviderError.protocolFailure("Codex could not complete the turn. Check model and account access.")
                 }
