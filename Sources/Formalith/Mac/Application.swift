@@ -24,10 +24,23 @@ private final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
-        if UserDefaults.standard.bool(forKey: "window.fullScreen") {
-            DispatchQueue.main.async {
-                let desk = Desk.shared
-                if !desk.fullScreen { desk.mainWindow?.toggleFullScreen(nil) }
+        presentWorkspace()
+    }
+
+    private func presentWorkspace() {
+        let wantsFullScreen = UserDefaults.standard.bool(forKey: "window.fullScreen")
+        Task { @MainActor in
+            let desk = Desk.shared
+            let deadline = ContinuousClock.now + .seconds(5)
+            while !desk.quitting && ContinuousClock.now < deadline {
+                guard let window = desk.mainWindow, window.identifier?.rawValue == "desk", window.isVisible,
+                      window.isKeyWindow, window.attachedSheet == nil, !window.isMiniaturized else {
+                    try? await Task.sleep(for: .milliseconds(40))
+                    continue
+                }
+                guard window.styleMask.contains(.fullScreen) != wantsFullScreen else { return }
+                window.toggleFullScreen(nil)
+                return
             }
         }
     }
