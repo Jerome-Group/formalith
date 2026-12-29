@@ -226,6 +226,14 @@ extension MobileDisk {
               captured.snapshot.flatMap(UIImage.init(data:)) != nil else {
             throw Problem.message("The PDFKit region did not retain the exact page, quote and image.")
         }
+        page.rotation = 90
+        view.layoutDocumentView()
+        let turned = view.convert(selected.bounds(for: page).insetBy(dx: -3, dy: -3), from: page)
+        guard let rotated = control.region(from: paper, location: turned, unit: nil),
+              rotated.passage.quote.trimmed == quote,
+              let image = rotated.snapshot.flatMap(UIImage.init(data:)), image.size.height > image.size.width else {
+            throw Problem.message("The selected line on a rotated page lost its image or orientation.")
+        }
         return captured
     }
 

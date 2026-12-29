@@ -20,53 +20,6 @@ struct PageSelection: Equatable {
     var image: Data?
 }
 
-extension SelectionRegion {
-    func rect(in page: PDFPage) -> CGRect {
-        let box = page.bounds(for: .cropBox)
-        return CGRect(x: box.minX + x * box.width, y: box.minY + y * box.height,
-                      width: width * box.width, height: height * box.height)
-    }
-
-    static func capture(page: PDFPage, crop: CGRect, outline: [CGPoint] = []) -> Self? {
-        let box = page.bounds(for: .cropBox)
-        let area = crop.standardized.intersection(box)
-        guard box.width > 0, box.height > 0, area.width > 0, area.height > 0, !area.isNull else { return nil }
-        let points = outline.map { point in
-            Point(x: min(1, max(0, (point.x - box.minX) / box.width)), y: min(1, max(0, (point.y - box.minY) / box.height)))
-        }
-        return Self(x: (area.minX - box.minX) / box.width, y: (area.minY - box.minY) / box.height,
-                    width: area.width / box.width, height: area.height / box.height, outline: points)
-    }
-
-    func png(from page: PDFPage) throws -> Data {
-        let area = rect(in: page)
-        let scale = min(3.0, 1850 / max(area.width, area.height))
-        guard area.width.isFinite, area.height.isFinite, area.width >= 1, area.height >= 1, scale > 0,
-              let ref = page.pageRef,
-              let context = CGContext(data: nil, width: Int(ceil(area.width * scale)), height: Int(ceil(area.height * scale)),
-                                      bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
-            throw Problem.message("Select a larger region on a single page.")
-        }
-        context.scaleBy(x: scale, y: scale)
-        context.translateBy(x: -area.minX, y: -area.minY)
-        context.setFillColor(CGColor(gray: 1, alpha: 1))
-        context.fill(area)
-        if outline.count >= 3 {
-            let bounds = page.bounds(for: .cropBox)
-            context.addLines(between: outline.map { CGPoint(x: bounds.minX + $0.x * bounds.width, y: bounds.minY + $0.y * bounds.height) })
-            context.closePath()
-            context.clip()
-        }
-        context.drawPDFPage(ref)
-        guard let image = context.makeImage(),
-              let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
-            throw Problem.message("Couldn’t capture this region.")
-        }
-        return data
-    }
-}
-
 enum PageOCR {
     static func recognize(_ data: Data) throws -> String {
         let request = VNRecognizeTextRequest()
@@ -158,14 +111,13 @@ final class ReaderController: NSObject, ObservableObject, @preconcurrency PDFVie
 
     @objc private func selectionChanged() {
         guard tool == .text, let selected = view?.currentSelection, let doc = view?.document,
-              let first = selected.pages.first, let value = selected.string?.nonempty else {
+              let first = selected.pages.first, let value = selected.quote(on: first) else {
             if tool == .text { selection = nil }
             return
         }
         clearHighlight()
         let number = doc.index(for: first) + 1
-        let text = selected.pages.count > 1 ? first.selection(for: selected.bounds(for: first))?.string ?? value : value
-        selection = PageSelection(page: number, region: .capture(page: first, crop: selected.bounds(for: first)), quote: text)
+        selection = PageSelection(page: number, region: .capture(page: first, crop: selected.bounds(for: first)), quote: value)
     }
 
     @objc private func zoomChanged() {

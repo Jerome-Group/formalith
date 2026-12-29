@@ -19,7 +19,7 @@ extension Library {
                 throw Problem.message("Use x,y,width,height in points from the top left of the page.")
             }
             let bounds = page.bounds(for: .cropBox)
-            let rect = CGRect(x: bounds.minX + n[0], y: bounds.maxY - n[1] - n[3], width: n[2], height: n[3])
+            let rect = page.pageRect(fromTopLeft: CGRect(x: n[0], y: n[1], width: n[2], height: n[3]))
             guard bounds.contains(rect), var region = SelectionRegion.capture(page: page, crop: rect) else {
                 throw Problem.message("Select a rectangle within the page.")
             }

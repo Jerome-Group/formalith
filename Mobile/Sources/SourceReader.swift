@@ -22,11 +22,10 @@ final class ReaderControl {
 
     func passage(from saved: Saved, unit: SourceUnit?) -> PassageDraft? {
         guard let view, let document = view.document, let selected = view.currentSelection,
-              let page = selected.pages.first, let quote = selected.string?.nonempty else { return nil }
+              let page = selected.pages.first, let quote = selected.quote(on: page) else { return nil }
         let pageNumber = document.index(for: page) + 1
         let activeUnit = unit.flatMap { ($0.first...$0.last).contains(pageNumber) ? $0 : nil }
-        let bounds = page.bounds(for: .cropBox)
-        let area = normalized(selected.bounds(for: page).intersection(bounds), box: bounds)
+        let area = SelectionRegion.capture(page: page, crop: selected.bounds(for: page))
         let selection = saved.reference(page: pageNumber, unit: activeUnit?.id, quote: quote, region: area)
         return PassageDraft(passage: selection)
     }
@@ -36,36 +35,13 @@ final class ReaderControl {
               let page = view.page(for: CGPoint(x: location.midX, y: location.midY), nearest: false) else { return nil }
         let bounds = page.bounds(for: .cropBox)
         let crop = view.convert(location, to: page).standardized.intersection(bounds)
-        guard let area = normalized(crop, box: bounds) else { return nil }
+        guard let area = SelectionRegion.capture(page: page, crop: crop),
+              let snapshot = try? area.png(from: page) else { return nil }
         let pageNumber = document.index(for: page) + 1
         let activeUnit = unit.flatMap { ($0.first...$0.last).contains(pageNumber) ? $0 : nil }
         let quote = page.selection(for: crop)?.string ?? ""
-        let snapshot = image(for: page, crop: crop)
         return PassageDraft(passage: saved.reference(page: pageNumber, unit: activeUnit?.id, quote: quote, region: area),
                             snapshot: snapshot)
-    }
-
-    private func normalized(_ crop: CGRect, box: CGRect) -> SelectionRegion? {
-        guard !crop.isNull, crop.width > 0, crop.height > 0, box.width > 0, box.height > 0 else { return nil }
-        return SelectionRegion(x: (crop.minX - box.minX) / box.width,
-                               y: (crop.minY - box.minY) / box.height,
-                               width: crop.width / box.width, height: crop.height / box.height)
-    }
-
-    private func image(for page: PDFPage, crop: CGRect) -> Data? {
-        // PDFKit rasterizes page rotation and crop-box coordinates.
-        guard page.rotation == 0 else { return nil }
-        let box = page.bounds(for: .cropBox)
-        let scale = min(2, 1600 / max(box.width, box.height))
-        let size = CGSize(width: box.width * scale, height: box.height * scale)
-        let image = page.thumbnail(of: size, for: .cropBox)
-        guard let pixels = image.cgImage else { return nil }
-        let width = CGFloat(pixels.width) / box.width
-        let height = CGFloat(pixels.height) / box.height
-        let rect = CGRect(x: (crop.minX - box.minX) * width, y: (box.maxY - crop.maxY) * height,
-                          width: crop.width * width, height: crop.height * height).integral
-        guard let result = pixels.cropping(to: rect) else { return nil }
-        return UIImage(cgImage: result).pngData()
     }
 }
 
@@ -304,9 +280,7 @@ private struct PDFPane: UIViewRepresentable {
 
     private static func highlight(_ anchor: Reference, on page: PDFPage, in view: PDFView) {
         if let area = anchor.region {
-            let box = page.bounds(for: .cropBox)
-            let rect = CGRect(x: box.minX + area.x * box.width, y: box.minY + area.y * box.height,
-                              width: area.width * box.width, height: area.height * box.height)
+            let rect = area.rect(in: page)
             let highlight = PDFAnnotation(bounds: rect, forType: .square, withProperties: nil)
             highlight.color = UIColor.systemTeal
             highlight.interiorColor = UIColor.systemTeal.withAlphaComponent(0.15)

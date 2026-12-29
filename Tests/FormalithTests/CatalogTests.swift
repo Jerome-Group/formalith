@@ -1,4 +1,5 @@
 import Foundation
+import PDFKit
 import Vault
 import XCTest
 @testable import Formalith
@@ -248,6 +249,36 @@ final class CatalogTests: XCTestCase {
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return (folder, try Library(folder.appendingPathComponent("workspace"), create: true))
+    }
+
+    func testRotatedRegionMatchesTheReadersTopLeft() throws {
+        let data = NSMutableData()
+        var media = CGRect(x: 0, y: 0, width: 240, height: 140)
+        let writer = try XCTUnwrap(CGDataConsumer(data: data))
+        let context = try XCTUnwrap(CGContext(consumer: writer, mediaBox: &media, nil))
+        context.beginPDFPage(nil)
+        let line = CGRect(x: 25, y: 60, width: 80, height: 20)
+        context.setFillColor(CGColor(gray: 0, alpha: 1))
+        context.fill(CGRect(x: 25, y: 60, width: 40, height: 20))
+        context.endPDFPage()
+        context.closePDF()
+        let file = try XCTUnwrap(PDFDocument(data: data as Data))
+        let page = try XCTUnwrap(file.page(at: 0))
+        page.setBounds(CGRect(x: 5, y: 10, width: 200, height: 120), for: .cropBox)
+        for (turn, left, top) in [(0, 20, 50), (90, 50, 20), (180, 100, 50), (270, 50, 100)] {
+            page.rotation = turn
+            let width = turn % 180 == 0 ? 80 : 20
+            let rect = page.pageRect(fromTopLeft: CGRect(x: left, y: top, width: width, height: 100 - width))
+            XCTAssertEqual(rect, line)
+            let region = try XCTUnwrap(SelectionRegion.capture(page: page, crop: rect))
+            let image = try XCTUnwrap(NSBitmapImageRep(data: region.png(from: page)))
+            XCTAssertEqual(image.pixelsWide, width * 3)
+            XCTAssertEqual(image.pixelsHigh, (100 - width) * 3)
+            let first = try XCTUnwrap(image.colorAt(x: 15, y: 15)?.usingColorSpace(.deviceRGB))
+            let last = try XCTUnwrap(image.colorAt(x: image.pixelsWide - 15, y: image.pixelsHigh - 15)?.usingColorSpace(.deviceRGB))
+            XCTAssertEqual(first.redComponent < 0.1, turn < 180)
+            XCTAssertEqual(last.redComponent < 0.1, turn >= 180)
+        }
     }
 
     private func makePDF() -> Data {
