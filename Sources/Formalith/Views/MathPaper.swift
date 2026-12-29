@@ -4,9 +4,11 @@ import WebKit
 struct PaperSection: Equatable {
     var key: UUID?
     var source: String
+    var links: [InlineLink]? = nil
 }
 
 struct MathPaper: View {
+    @EnvironmentObject private var desk: Desk
     var sections: [PaperSection]
     var size: CGFloat
     var reading: Bool
@@ -16,8 +18,8 @@ struct MathPaper: View {
     @State private var height: CGFloat = 36
     @State private var unavailable = false
 
-    init(_ text: String, size: CGFloat = 14, reading: Bool = false, onQuote: ((UUID?, String) -> Void)? = nil) {
-        sections = [PaperSection(source: text)]
+    init(_ text: String, size: CGFloat = 14, reading: Bool = false, links: [InlineLink]? = nil, onQuote: ((UUID?, String) -> Void)? = nil) {
+        sections = [PaperSection(source: text, links: links)]
         self.size = size
         self.reading = reading
         self.onQuote = onQuote
@@ -40,7 +42,8 @@ struct MathPaper: View {
                 Text(sections.map(\.source).joined(separator: "\n\n")).textSelection(.enabled)
             }
         } else {
-            PaperFrame(paper: self, height: $height, failed: $unavailable)
+            let states = sections.map { row in (row.links ?? []).map { $0.status(in: desk.state) } }
+            PaperFrame(paper: self, states: states, open: { desk.openCitation($0) }, height: $height, failed: $unavailable)
                 .frame(maxWidth: .infinity).frame(height: max(18, height))
                 .accessibilityLabel("Typeset mathematics")
         }
@@ -49,6 +52,8 @@ struct MathPaper: View {
 
 private struct PaperFrame: NSViewRepresentable {
     let paper: MathPaper
+    let states: [[InlineLink.Status]]
+    let open: (InlineLink) -> Void
     @Binding var height: CGFloat
     @Binding var failed: Bool
 
@@ -81,8 +86,9 @@ private struct PaperFrame: NSViewRepresentable {
     func updateNSView(_ view: WKWebView, context: Context) {
         let delegate = context.coordinator
         let old = delegate.frame.paper
+        let changed = delegate.frame.states != states
         delegate.frame = self
-        if old.sections != paper.sections || old.size != paper.size || old.reading != paper.reading || old.current != paper.current {
+        if changed || old.sections != paper.sections || old.size != paper.size || old.reading != paper.reading || old.current != paper.current {
             delegate.render(view)
         }
     }
@@ -109,7 +115,13 @@ private struct PaperFrame: NSViewRepresentable {
         func render(_ view: WKWebView) {
             guard ready else { return }
             let paper = frame.paper
-            let values: [[String: String]] = paper.sections.map { ["key": $0.key?.uuidString ?? "", "source": $0.source] }
+            let values: [[String: Any]] = paper.sections.enumerated().map { index, row in
+                let links = (row.links ?? []).enumerated().map { n, link in
+                    let status = frame.states[index][n]
+                    return ["text": link.text, "label": link.label, "status": status == .current ? "" : status.rawValue]
+                }
+                return ["key": row.key?.uuidString ?? "", "source": row.source, "links": links]
+            }
             view.callAsyncJavaScript("render(sections, size, reading, current)", arguments: [
                 "sections": values, "size": Double(paper.size), "reading": paper.reading, "current": paper.current?.uuidString ?? ""
             ], in: nil, in: .page) { [weak self] result in
@@ -135,6 +147,10 @@ private struct PaperFrame: NSViewRepresentable {
                 }
             case "formula":
                 if let expression = body["value"] as? String { copyString(expression) }
+            case "citation":
+                if let value = body["value"] as? [String: String], let key = value["id"], let text = value["text"],
+                   let row = frame.paper.sections.first(where: { ($0.key?.uuidString ?? "") == key }),
+                   let link = row.links?.first(where: { $0.text == text }) { frame.open(link) }
             case "link":
                 if let link = body["value"] as? String, let url = URL(string: link),
                    ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil { NSWorkspace.shared.open(url) }

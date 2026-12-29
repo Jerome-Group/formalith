@@ -60,7 +60,7 @@ struct ReaderPage: View {
                     HStack {
                         Label("Cited region · p. \(ref.page ?? reader.page)", systemImage: "viewfinder").foregroundStyle(Color.jade)
                         Spacer()
-                        Button("Reveal") { reader.show(ref) }
+                        Button("Reveal") { reader.show(item.readingAnchor(ref)) }
                         Glyph("Clear cited region", "xmark") { reader.clearHighlight() }
                     }.font(.callout).padding(.horizontal, 10).frame(height: 34).background(Color.chalk)
                 }
@@ -78,8 +78,8 @@ struct ReaderPage: View {
         }
         .sheet(item: $transcript) { target in TranscriptionPanel(target: target) }
         .task(id: source.original) { await load() }
-        .onReceive(desk.focusSource) { ref in if ref.record == item.id { reader.show(ref) } }
-        .onChange(of: desk.location.anchor) { _, ref in if let ref, ref.record == item.id { reader.show(ref) } }
+        .onReceive(desk.focusSource) { ref in if ref.record == item.id { reader.show(item.readingAnchor(ref)) } }
+        .onChange(of: desk.location.anchor) { _, ref in if let ref, ref.record == item.id { reader.show(item.readingAnchor(ref)) } }
         .onChange(of: reader.focusedPassage) { _, ref in
             guard var bookmark = ref else { UserDefaults.standard.removeObject(forKey: bookmarkKey); return }
             bookmark.quote = ""
@@ -329,7 +329,7 @@ struct ReaderPage: View {
                     .flatMap { try? Codec.decode(Reference.self, $0) }
                     .flatMap { $0.record == item.id && $0.page == start ? item.readingLocation(for: $0) : nil }
                 let anchor = desk.location.anchor.flatMap { item.readingLocation(for: $0) } ?? stored
-                reader.load(data, page: start, anchor: anchor)
+                reader.load(data, page: start, anchor: anchor.map(item.readingAnchor))
                 reader.updateMarks(marks)
             } else if ["txt","md","tex","csv","org","rst"].contains((source.filename as NSString).pathExtension.lowercased()) {
                 loadedText = String(data: data, encoding: .utf8)

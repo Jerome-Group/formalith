@@ -39,7 +39,7 @@ struct NotePage: View {
                     if note.blocks.count == 1 && note.blocks.first?.text == "" {
                         Empty("A blank page", "Write in the section editor below. Use $…$ for inline equations or create an equation block.")
                     } else {
-                        MathPaper(sections: note.blocks.map { PaperSection(key: $0.id, source: $0.text.isEmpty ? "_Empty section_" : $0.markdown) },
+                        MathPaper(sections: note.blocks.map { PaperSection(key: $0.id, source: $0.text.isEmpty ? "_Empty section_" : $0.markdown, links: $0.inlineLinks) },
                                   size: size, current: active, onPick: pick, onQuote: quote)
                     }
                     if showEvidence, let block { evidence(block) }

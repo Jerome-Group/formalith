@@ -15,6 +15,11 @@ h1, h2, h3, h4, h5, h6 { margin: 1.15em 0 .3em; line-height: 1.23; letter-spacin
 h1 { font-size: 1.5em } h2 { font-size: 1.3em } h3 { font-size: 1.1em }
 strong { font-weight: 600 }
 ol, ul { padding-left: 1.55em } li + li { margin-top: .32em }
+button.citation { border: 0; margin: 0; padding: 0; background: none; cursor: pointer; font: inherit; text-align: inherit;
+  display: inline; max-width: 100%; overflow-wrap: anywhere; vertical-align: baseline; color: var(--accent);
+  text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 55%, transparent); text-underline-offset: 2px }
+button.citation:hover, button.citation:focus-visible { background: var(--tint); text-decoration-color: currentColor }
+button.citation.review { color: light-dark(#90441a, #ffb287); text-decoration-style: dotted }
 a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px }
 code { font: .88em/1.45 "SF Mono", Menlo, monospace; color: var(--accent); background: var(--tint); padding: .12em .25em; border-radius: 3px }
 pre { overflow: auto; padding: .72em; background: var(--tint); border-radius: 6px }

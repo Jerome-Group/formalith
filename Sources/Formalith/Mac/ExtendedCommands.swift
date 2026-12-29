@@ -211,7 +211,7 @@ extension CommandService {
                 let first = material.units.first { $0.id == unit }?.first ?? 1
                 var page = Int(args.option("page") ?? String(first)) ?? 0
                 if let label = args.option("printed") {
-                    let matches = (1...max(material.pages, 1)).filter { (material.printedPages?[String($0)] ?? String($0)) == label }
+                    let matches = material.positions(printed: label)
                     guard args.option("page") == nil, matches.count == 1 else {
                         throw Problem.message("Printed page is missing or ambiguous. Choose one --page by PDF position.")
                     }

@@ -175,7 +175,7 @@ struct ReferenceButton: View {
         if let digest = ref.sourceDigest, !desk.state.available(ref) {
             VStack(alignment: .leading, spacing: 5) {
                 Label(desk.state.caption(ref), systemImage: "icloud.slash").lineLimit(2).foregroundStyle(Color.rust)
-                Text("Original unavailable · " + digest.shortDigest).font(.caption)
+                Text("Original unavailable").font(.caption)
                 Button("Restore exact copy…") { desk.restoreOriginal(ref) }.buttonStyle(.link)
             }.help(digest)
         } else {
@@ -187,7 +187,7 @@ struct ReferenceButton: View {
                     let target = moved ? " → \(location?.locator ?? "")" : ""
                     Label(desk.state.caption(ref) + target, systemImage: "arrow.up.left")
                         .font(.callout).lineLimit(2).multilineTextAlignment(.leading)
-                }.buttonStyle(.link).help(ref.quote.nonempty ?? ref.revision)
+                }.buttonStyle(.link).help(ref.quote.nonempty ?? "Open reference")
                 if moved {
                     Glyph("Open exact original", "clock.arrow.circlepath") { desk.follow(ref) }
                 } else if let link, link.route == .choose, let item = desk.state.current[ref.record] {

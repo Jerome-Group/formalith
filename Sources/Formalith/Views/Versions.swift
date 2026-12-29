@@ -112,9 +112,12 @@ struct EarlierPanel: View {
                             MathPaper(turn.question)
                             Divider()
                             Text(turn.provider.nonempty ?? "Agent").subhead()
-                            MathPaper(turn.answer, reading: true)
+                            MathPaper(turn.answer, reading: true, links: turn.inlineLinks)
                         }
-                    } else if !json && [.exercise, .note, .annotation].contains(version.kind) {
+                    } else if !json, let blocks = version.record.content.note?.blocks {
+                        MathPaper(sections: blocks.map { PaperSection(key: $0.id, source: $0.markdown, links: $0.inlineLinks) },
+                                  size: 14, current: ref.block)
+                    } else if !json && [.exercise, .annotation].contains(version.kind) {
                         MathPaper(value, reading: true)
                     } else {
                         Text(verbatim: value).textSelection(.enabled).font(.system(size: 12, design: .monospaced))

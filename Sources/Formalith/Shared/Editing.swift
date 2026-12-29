@@ -200,6 +200,52 @@ extension Saved {
                          region: move.matched ? ref.region : nil)
     }
 
+    func contains(_ ref: Reference) -> Bool {
+        guard id == ref.record, revision == ref.revision else { return false }
+        if let page = ref.page {
+            guard let source = record.content.source, page > 0, page <= source.pages,
+                  ref.sourceDigest == nil || source.original == ref.sourceDigest else { return false }
+        }
+        if let id = ref.unit {
+            guard let unit = record.content.source?.units.first(where: { $0.id == id }) else { return false }
+            if let page = ref.page, page < unit.first || page > unit.last { return false }
+        }
+        if let file = ref.file {
+            guard let value = record.content.project?.files[file] else { return false }
+            if let line = ref.line, line < 1 || line > (value.text?.components(separatedBy: "\n").count ?? 0) { return false }
+        } else if ref.line != nil { return false }
+        if let block = ref.block {
+            return record.content.note?.blocks.contains(where: { $0.id == block }) == true ||
+                   record.content.conversation?.turns.contains(where: { $0.id == block }) == true ||
+                   record.content.exercise?.attempts.contains(where: { $0.id == block }) == true ||
+                   record.content.goal?.path.contains(where: { $0.id == block }) == true
+        }
+        return true
+    }
+
+    func readingAnchor(_ ref: Reference) -> Reference {
+        guard ref.record == id, ref.quote.isEmpty, ref.region == nil,
+              let unit = record.content.source?.units.first(where: { $0.id == ref.unit && $0.first == ref.page }),
+              let heading = unit.heading else { return ref }
+        var destination = ref
+        destination.quote = heading
+        return destination
+    }
+
+    func caption(for ref: Reference) -> String {
+        var detail = ref.locator.nonempty
+        if let block = ref.block {
+            if let step = record.content.note?.blocks.first(where: { $0.id == block }) {
+                detail = step.role.rawValue + " · " + step.text.clipped(48)
+            } else if let question = record.content.conversation?.turns.first(where: { $0.id == block })?.question {
+                detail = question.clipped(56)
+            } else if record.content.exercise != nil { detail = "Attempt" }
+        } else if let unit = record.content.source?.units.first(where: { $0.id == ref.unit }) {
+            detail = [detail, unit.title].compactMap { $0 }.joined(separator: " · ")
+        }
+        return [title, detail].compactMap { $0 }.joined(separator: " · ")
+    }
+
     func reference(block: UUID? = nil, page: Int? = nil, unit: UUID? = nil, file: String? = nil,
                    line: Int? = nil, quote: String = "", region: SelectionRegion? = nil) -> Reference {
         var ref = Reference(record: id, revision: revision, block: block, page: page, unit: unit,

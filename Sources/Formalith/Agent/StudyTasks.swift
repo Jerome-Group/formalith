@@ -8,7 +8,8 @@ extension WorkspaceTools {
             throw Problem.message("Choose an available note kind and section role.")
         }
         let sources = [context.selection].compactMap { $0 } + (context.companions ?? [])
-        let block = Block(role: role, text: try arguments.requiredValue("text"), citations: sources, author: "Agent")
+        var block = Block(role: role, text: try arguments.requiredValue("text"), citations: sources, author: "Agent")
+        block.inlineLinks = citations.bind(&block.text)
         let note = Note(type: kind, originGoal: goalID, blocks: [block], sources: sources, draft: true)
         let record = Record(title: try arguments.requiredValue("title"), content: .note(note), goals: goalIDs)
         return try await saveDraft(record, reason: reason)

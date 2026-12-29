@@ -11,6 +11,18 @@ actor WorkspaceTools {
     private var access: Set<TaskGrant> = []
     private var observed: [UUID: String]
     var home: StudyHome?
+    var citations = CitationIndex()
+    private var citationCount = 0
+
+    func prepareCitations(_ index: CitationIndex) { citations = index }
+
+    private func cite(_ item: Saved, ref: Reference? = nil) -> String {
+        guard item.kind != .proposal, available(item.id) else { return "" }
+        citationCount += 1
+        let key = "T\(citationCount)"
+        citations.add(item, at: ref ?? item.ref, key: key)
+        return "[[\(key)]] "
+    }
     var createdProjects = Set<UUID>()
     private var calls = Set<String>()
     private var approvedDiscoveries: [UUID: Record] = [:]
@@ -165,28 +177,40 @@ actor WorkspaceTools {
             }
             let item = try await passage(arguments, reason: reason)
             let content: String
+            var target = item.ref
             switch item.record.content {
             case .source(let source) where source.original != nil:
                 let page = Int(arguments["page"].string ?? "1") ?? 0
+                target = item.reference(page: page, unit: source.uniqueUnit(on: page)?.id)
                 content = try library.text(from: source, page: page)
             case .project(let project):
                 let path = arguments["file"].string ?? project.root
                 guard let text = project.files[path]?.text else { throw Problem.message("Select a text file.") }
+                target = item.reference(file: path)
                 content = "\(path)\n" + text
             case .note(let note):
+                if arguments["block"].string != nil {
+                    target = try item.reference(block: id("block"))
+                    guard item.contains(target) else { throw Problem.message("Choose an existing section.") }
+                }
                 content = note.blocks.filter { arguments["block"].string == nil || arguments["block"].string?.uppercased() == $0.id.uuidString }
                     .map { "\($0.id) · \($0.role.rawValue)\n\($0.text)" }.joined(separator: "\n\n")
             case .goal(let goal): content = goal.summaryWithPath
             default: content = item.record.text
             }
             let targetInfo = item.record.content.project?.proofTarget.map { "\nPreserve the target: " + $0 } ?? ""
-            return "\(item.title) · \(item.id) @ \(item.revision)\(targetInfo)\n" + content
+            return cite(item, ref: target) + "\(item.title) · \(item.id) @ \(item.revision)\(targetInfo)\n" + content
         case "search_workspace":
             let entries = try library.read().active.filter {
                 available($0.id) && $0.kind != .proposal && (options.access == .full || observed[$0.id] == $0.revision)
             }
             let results = try PassageSearch.run(value("query"), library: library, entries: entries, literal: arguments["literal"].string == "yes")
-            let rows = results.passages.prefix(10).map { "\($0.title) · \($0.reference.record) @ \($0.reference.revision) \($0.reference.locator)\n\($0.text)" }
+            let byID = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
+            let rows = results.passages.prefix(10).compactMap { hit -> String? in
+                guard let item = byID[hit.reference.record] else { return nil }
+                observations[item.id] = item.revision
+                return cite(item, ref: hit.reference) + "\(hit.title) · \(item.id) @ \(item.revision) \(hit.reference.locator)\n\(hit.text)"
+            }
             return (rows + results.unavailable.map { "Unavailable: " + $0 }).joined(separator: "\n\n")
         case "edit_text":
             let item = try await read(id(), reason: reason)
@@ -261,7 +285,7 @@ actor WorkspaceTools {
         receipts.append(.init(saved, reason: output.result.action))
         await hooks.changed(saved)
         let result = output.result
-        return "\(result.action) · \(result.state.rawValue) · \(saved.id)\n\(result.output)\n\(result.diagnostics)"
+        return cite(saved) + "\(result.action) · \(result.state.rawValue) · \(saved.id)\n\(result.output)\n\(result.diagnostics)"
     }
 
     func publish(_ record: Record, target: Reference? = nil, reason: String, role: String) async throws -> Saved {
@@ -288,6 +312,6 @@ actor WorkspaceTools {
     }
 
     func describe(_ item: Saved) -> String {
-        "\(item.kind == .proposal ? "Awaiting review" : "Saved") · \(item.title) · \(item.id) @ \(item.revision)"
+        cite(item) + "\(item.kind == .proposal ? "Awaiting review" : "Saved") · \(item.title) · \(item.id) @ \(item.revision)"
     }
 }

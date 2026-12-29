@@ -257,7 +257,7 @@ private struct TurnView: View {
             if current {
                 if !delta.isEmpty { MathPaper(delta, size: chatSize) }
             } else {
-                if !turn.answer.isEmpty { MathPaper(turn.answer, size: chatSize) }
+                if !turn.answer.isEmpty { MathPaper(turn.answer, size: chatSize, links: turn.inlineLinks) }
                 if turn.status != .finished {
                     Text(detail).font(.callout).foregroundStyle(Color.rust).textSelection(.enabled)
                 }

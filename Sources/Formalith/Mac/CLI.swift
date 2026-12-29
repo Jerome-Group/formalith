@@ -24,6 +24,7 @@ enum CLI {
     diff ID --from HASH [--to HASH] [--file NAME | --structured]
     versions ID | resolve ID --heads HASH,HASH (--text TEXT | --from JSON)
     replace ID --base HASH --from JSON | restore ID --base HASH --revision HASH
+    locate TEXT [--goal ID]
     receipt OPERATION_ID | context GOAL_ID [--question TEXT] | search QUERY [--literal] [--goal ID]
     import FILE [--goal ID] [--root FILE] [--type TYPE] | discover QUERY [--arxiv]
     discover QUERY [--arxiv] --keep DOI_OR_URL [--goal ID] [--pdf]
@@ -101,7 +102,7 @@ enum CLI {
                 }
                 return await CommandService(library: library, instance: UUID(), owner: "reader").handle(request)
             }
-            let reads = ["show", "versions", "diff", "list", "context", "reviews", "margins", "readings", "editions", "validate", "storage", "receipt", "history", "discover", "models", "trace"]
+            let reads = ["show", "versions", "diff", "list", "locate", "context", "reviews", "margins", "readings", "editions", "validate", "storage", "receipt", "history", "discover", "models", "trace"]
             if reads.contains(request.command) && !(request.command == "discover" && arguments.contains("--keep")) {
                 return await CommandService(library: library, instance: UUID(), owner: "reader").handle(request)
             }

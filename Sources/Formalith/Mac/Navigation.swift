@@ -116,6 +116,7 @@ enum Inspector: String, CaseIterable, Codable {
 }
 
 enum Panel: Identifiable {
+    case citation(InlineLink)
     case switcher(SwitcherScope)
     case edition(Saved, Source.EditionLink)
     case exchange(Saved?), request(Turn, AgentTrace)
@@ -154,8 +155,9 @@ extension LibraryState {
     var reviewCount: Int { reviewSteps.count + proposals.count + conflicts.count + pending.count + citationReviews.count + pageReviews.count }
     func name(_ id: UUID?) -> String { id.flatMap { current[$0]?.title } ?? "All work" }
     func caption(_ ref: Reference) -> String {
+        if let saved = current[ref.record], saved.revision == ref.revision { return saved.caption(for: ref) }
         let name = ref.sourceTitle ?? current[ref.record]?.title ?? "Unavailable"
-        return [name, ref.locator.nonempty, ref.revision == current[ref.record]?.revision ? nil : ref.revision.shortDigest]
+        return [name, ref.locator.nonempty, available(ref) ? "Earlier version" : "Unavailable"]
             .compactMap { $0 }.joined(separator: " · ")
     }
 }
@@ -217,6 +219,14 @@ extension Desk {
         remember()
     }
 
+    func openCitation(_ link: InlineLink) {
+        switch link.status(in: state) {
+        case .current, .earlier:
+            if let target = link.resolved { follow(target) }
+        case .missing, .ambiguous: panel = .citation(link)
+        }
+    }
+
     func follow(_ ref: Reference, in goal: UUID? = nil) {
         if state.current[ref.record]?.revision == ref.revision {
             panel = nil
@@ -229,6 +239,7 @@ extension Desk {
         } else {
             attempt {
                 let old = try store().dereference(ref)
+                guard old.contains(ref) else { throw Problem.message("This position is missing in the cited version.") }
                 panel = .previous(old, ref)
             }
         }

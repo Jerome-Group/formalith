@@ -61,13 +61,16 @@ function render(sections, size, reading, current) {
   const existing = new Map(Array.from(paper.children, item => [item.dataset.id || "", item]));
   const previous = paper.querySelector(".current")?.dataset.id;
   let target;
-  sections.forEach(({key, source}, index) => {
+  sections.forEach(({key, source, links}, index) => {
     const item = existing.get(key) || document.createElement("section");
     if (key) item.dataset.id = key;
     existing.delete(key);
-    if (item.source !== source) {
+    const signature = JSON.stringify(links);
+    if (item.source !== source || item.signature !== signature) {
+      item.signature = signature;
       item.source = source;
       try { item.innerHTML = md.render(source); } catch (_) { item.textContent = source; }
+      linkCitations(item, links, text => bridge("citation", { id: key, text }));
       for (const math of item.querySelectorAll(".katex")) math.title = "Option-click to copy LaTeX";
     }
     item.classList.toggle("current", !!key && current === key);

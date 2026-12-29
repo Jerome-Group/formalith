@@ -84,7 +84,7 @@ extension Note {
         blocks += [
             Block(id: turn.id.derived("question"), role: .heading, text: turn.question.clipped(130), author: "You"),
             Block(id: turn.id, role: turn.mode == .example ? .example : .observation,
-                  text: turn.answer, citations: refs, author: "Agent")
+                  text: turn.answer, citations: refs, inlineLinks: turn.inlineLinks, author: "Agent")
         ]
     }
 }

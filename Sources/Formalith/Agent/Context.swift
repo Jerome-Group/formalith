@@ -21,7 +21,7 @@ struct ContextManifest: Codable, Sendable {
     var headsAtLaunch: [UUID: String]?
     var omitted = 0
     var excluded: Set<UUID>?
-    var policyVersion: Int? = 5
+    var policyVersion: Int? = 6
     var textDigest: String?
     var citations: [Citation]?
 
@@ -30,16 +30,32 @@ struct ContextManifest: Codable, Sendable {
         var status: String
     }
 
+    var rows: [Excerpt] {
+        var entries = (passages ?? []) + excerpts
+        if let ref = selection, !entries.contains(where: { $0.reference == ref && ref.quote.isEmpty }) {
+            entries.insert(Excerpt(title: ref.sourceTitle ?? "", label: "Selected evidence", reference: ref,
+                                   text: ref.quote, priority: 5), at: 0)
+        }
+        return entries
+    }
+
     var text: String {
-        var sections = [String]()
-        if let ref = selection {
-            sections.append("Selected evidence · \(ref.record) @ \(ref.revision) \(ref.locator)\n\(ref.quote)")
-        }
-        sections += ((passages ?? []) + excerpts).map { entry in
+        rows.enumerated().map { offset, entry in
             let ref = entry.reference
-            return "[\(entry.label)] \(entry.title) · \(ref.record) @ \(ref.revision) \(ref.locator)\n\(entry.text)"
+            let revision = headsAtLaunch?[ref.record] == ref.revision ? "" : " @ \(ref.revision)"
+            let location = [ref.locator.nonempty, ref.block?.uuidString].compactMap { $0 }.joined(separator: " · ")
+            return "[[R\(offset + 1)]] \(entry.label) · \(entry.title) · \(ref.record)\(revision) \(location)\n\(entry.text)"
+        }.joined(separator: "\n\n")
+    }
+
+    func index(library: Library, state: LibraryState) -> CitationIndex {
+        var index = CitationIndex()
+        for (offset, row) in rows.enumerated() {
+            let ref = row.reference
+            let item = state.current[ref.record]?.revision == ref.revision ? state.current[ref.record] : try? library.dereference(ref)
+            if let item { index.add(item, at: ref, key: "R\(offset + 1)") }
         }
-        return sections.joined(separator: "\n\n")
+        return index
     }
 
     var revisions: [UUID: String] {
@@ -166,6 +182,7 @@ extension LibraryState {
                     }
                 }
                 var blocks = note.sessionRecord == true ? note.recentSections : note.blocks
+                let order = Dictionary(note.blocks.enumerated().map { ($0.element.id, $0.offset + 1) }, uniquingKeysWith: min)
                 if note.sessionRecord == true { text += "Study draft. Discussion does not establish mastery.\n" }
                 if let key = relevance.block, let index = blocks.firstIndex(where: { $0.id == key }) {
                     ref.block = key
@@ -175,7 +192,7 @@ extension LibraryState {
                 }
                 for block in blocks {
                     if text.count >= budget { break }
-                    text += "\(block.role.rawValue) \(block.id) [\(block.author)]: \(block.text)\n"
+                    text += "b\(order[block.id] ?? 0) \(block.role.rawValue) \(block.id) [\(block.author)]: \(block.text)\n"
                     for citation in block.citations {
                         if text.count >= budget { break }
                         text += "Citation \(passage(citation, length: 600))\n"

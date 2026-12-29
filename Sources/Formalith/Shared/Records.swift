@@ -33,6 +33,28 @@ enum Codec {
     }
 }
 
+struct InlineLink: Codable, Hashable, Sendable {
+    var text: String
+    var label: String
+    var targets: [Reference]
+
+    enum Status: String, Codable {
+        case current = "Open", earlier = "Earlier version", ambiguous = "Choose edition or passage", missing = "Unavailable"
+    }
+
+    func status(in state: LibraryState) -> Status {
+        guard let ref = targets.first else { return .missing }
+        guard targets.count == 1 else { return .ambiguous }
+        guard state.available(ref) else { return .missing }
+        if let item = state.current[ref.record], item.revision == ref.revision {
+            return item.contains(ref) ? .current : .missing
+        }
+        return .earlier
+    }
+
+    var resolved: Reference? { targets.count == 1 ? targets.first : nil }
+}
+
 struct Reference: Codable, Hashable, Sendable {
     var record: UUID
     var revision: String
@@ -297,6 +319,7 @@ struct Block: Codable, Identifiable, Hashable, Sendable {
     var role = Role.paragraph
     var text = ""
     var citations: [Reference] = []
+    var inlineLinks: [InlineLink]?
     var premises: [Premise] = []
     var author = "You"
 
@@ -376,6 +399,7 @@ struct Turn: Codable, Identifiable, Hashable, Sendable {
     var chatID: UUID?
     var reportedTokens: Int64?
     var request: String?
+    var inlineLinks: [InlineLink]?
     var context: [Reference] = []
     var tools: [String] = []
     var changes: [Change]?
@@ -709,10 +733,12 @@ struct Record: Codable, Hashable, Identifiable, Sendable {
             for turn in value.turns {
                 values += [turn.request, turn.passage?.region?.snapshot]
                 values += (turn.companions ?? []).map { $0.region?.snapshot }
+                values += (turn.inlineLinks ?? []).flatMap(\.targets).compactMap { $0.region?.snapshot }
             }
         case .result(let value): values += value.files.values.map(Optional.some) + [value.execution]
         case .note(let value):
             values += (value.sources + value.blocks.flatMap(\.citations)).compactMap { $0.region?.snapshot }
+            values += value.blocks.flatMap { $0.inlineLinks ?? [] }.flatMap(\.targets).compactMap { $0.region?.snapshot }
             for premise in value.blocks.flatMap(\.premises) {
                 values.append(premise.reference.region?.snapshot)
                 values += premise.assessments.map { $0.reference.region?.snapshot }

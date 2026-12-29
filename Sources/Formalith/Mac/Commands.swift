@@ -321,6 +321,9 @@ struct CommandService: Sendable {
                 throw Problem.message("Choose a source or one of its units.")
             }
             return try .success(state.previousReadings(source.reference(page: page, unit: unit)))
+        case "locate":
+            var index = CitationIndex(state.active.filter { $0.record.belongs(to: goal) })
+            return try .success(index.links(in: args.argument(1)) ?? [])
         case "context":
             let target = try item()
             guard target.kind == .goal else { throw Problem.message("Select a goal.") }
