@@ -80,6 +80,10 @@ actor WorkspaceTools {
                  ["title": "Descriptive title", "text": "Self-contained explanation in Markdown and LaTeX", "why": why,
                   "kind": Note.Kind.allCases.map(\.rawValue).joined(separator: ", "),
                   "role": Block.Role.allCases.map(\.rawValue).joined(separator: ", ")], optional: ["kind", "role"]),
+            tool("bind_premise", "Only for an explicit mathematical dependency. Attach a premise to a proof or argument step for future review. Preserve both texts.",
+                 ["step": "Exact dependent note section citation key, e.g. [[R1:b2]]",
+                  "premise": "Exact supporting note section or local source page key, e.g. [[R2:b1]] or [[T1:p4:s2.1]]",
+                  "requirement": "Hypothesis needed here", "why": "How this step uses the premise"], optional: ["requirement"]),
             tool("link_records", "Save a tentative, explained conceptual relationship. Similarity alone cannot establish dependence.",
                  ["from": id, "to": id, "why": "Precise explanation of the relationship and its limits"]),
             tool("next_reading", "Suggest an editable next step for the current work goal tied to an exact source page.",
@@ -238,6 +242,7 @@ actor WorkspaceTools {
         case "save_exercise": return try await saveExercise(arguments, reason: reason)
         case "save_note": return try await makeNote(arguments, reason: reason)
         case "revise_reading": return try await reviseReading(arguments)
+        case "bind_premise": return try await bindPremise(arguments, reason: reason)
         case "link_records":
             let first = try await read(id("from"), reason: reason)
             let last = try await read(id("to"), reason: reason)

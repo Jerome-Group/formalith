@@ -244,7 +244,13 @@ struct EntryDetail: View {
             Panel {
                 Subtitle(proposal.state.rawValue.capitalized)
                 MathText(proposal.explanation)
-                if proposal.change.nonempty != nil { Text(proposal.change).font(.body.monospaced()).textSelection(.enabled) }
+                if let premise = proposal.proposedPremise {
+                    SectionTitle("Required premise")
+                    ReferenceLink(reference: premise.reference)
+                    if let requirement = premise.requirement { MathText(requirement) }
+                } else if proposal.change.nonempty != nil {
+                    Text(proposal.change).font(.body.monospaced()).textSelection(.enabled)
+                }
                 if let target = proposal.target { ReferenceLink(reference: target) }
             }
         }

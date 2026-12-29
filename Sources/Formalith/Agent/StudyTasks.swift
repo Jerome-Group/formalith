@@ -15,6 +15,35 @@ extension WorkspaceTools {
         return try await saveDraft(record, reason: reason)
     }
 
+    func bindPremise(_ input: ProviderJSON, reason: String) async throws -> String {
+        let target = try citations.exact(input.requiredValue("step"))
+        var ref = try citations.exact(input.requiredValue("premise"))
+        let item = try await read(target.record, reason: reason)
+        let source = try await read(ref.record, reason: reason)
+        guard let block = target.block, let step = item.record.content.note?.blocks.first(where: { $0.id == block }),
+              item.revision == target.revision, source.revision == ref.revision else {
+            throw Problem.message("Choose a current note section and premise. Read the latest versions first.")
+        }
+        if let part = source.record.content.note?.blocks.first(where: { $0.id == ref.block }) {
+            ref.quote = part.text.clipped(5000)
+        } else if source.record.content.source != nil, ref.page != nil {
+            ref = try library.pin(ref, rectangle: nil, quote: nil)
+        } else {
+            throw Problem.message("Use one exact note section or local source page as the premise.")
+        }
+        guard !step.premises.contains(where: { use in
+            let old = use.current
+            return old.record == ref.record && old.block == ref.block && old.unit == ref.unit && old.page == ref.page
+        }) else {
+            return "Already a premise for this step. " + describe(item)
+        }
+        try await require("Bind premise", item: item, path: block.uuidString, reason: reason, covered: false)
+        let record = try library.read().bindingPremise(to: item, block: block, reference: ref, reason: reason,
+                                                        requirement: input["requirement"].string)
+        let explanation = "Uses \(source.title). " + reason
+        return try await describe(publish(record, target: target, reason: explanation, role: "premise"))
+    }
+
     func reviseReading(_ arguments: ProviderJSON) async throws -> String {
         guard let goal = goalID else { throw Problem.message("Choose a work goal first.") }
         let reason = try arguments.requiredValue("why")

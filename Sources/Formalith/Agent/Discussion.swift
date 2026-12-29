@@ -49,9 +49,22 @@ extension Question {
         normalized.contains(#/\b(?:do not|don't|never) (?:save|edit|modify|change) (?:anything|any files|the workspace)\b|\b(?:read[ -]only|no (?:edits|changes)(?: to the workspace)?|without (?:saving|editing) anything|(?:do not|don't|never) (?:save|edit)(?=[.!?,]|$))\b/#)
     }
 
+    private var forbidsNotes: Bool {
+        normalized.contains(#/\bno (?:new |more |extra |study )?(?:notes?|drafts?)\b|\b(?:do not|don't|never|without|avoid)\b(?:[^.!?;\n]{0,90},\s*(?:or )?|\s+)(?:creat(?:e|ing)|add(?:ing)?|writ(?:e|ing)|sav(?:e|ing)|mak(?:e|ing)|fil(?:e|ing)|record(?:ing)?) (?:(?:a|an|any|new|another|more|extra|separate|study|guided) )*(?:notes?|drafts?)\b/#)
+    }
+
+    private var requestsPremise: Bool {
+        let subject = normalized.contains(#/\b(?:premises?|dependenc(?:y|ies)|depends? on|relies on|assumptions?)\b/#)
+        let action = normalized.contains(#/\b(?:record|save|track|register|attach|bind|add|link|mark|set|encode|treat|flag)\b/#)
+        return subject && action && !normalized.contains(#/\b(?:do not|don't|never|without) (?:record|save|track|register|attach|bind|add|link|mark|set|encode|treat|flag)/#)
+    }
+
     func allowsTool(_ name: String) -> Bool {
         if ["search_workspace", "read_passage"].contains(name) { return true }
         if readOnly { return false }
+        if name == "save_note" && forbidsNotes { return false }
+        if name == "bind_premise" { return requestsPremise }
+        if name == "edit_text", normalized.contains(#/\b(?:do not|don't|never) (?:change|modify|edit|replace|rewrite) (?:the |any )?(?:text|wording|content)\b/#) { return false }
         if ["find_literature", "keep_source"].contains(name) { return options.literature }
         if ["lean_goals", "calculate", "run_project"].contains(name) {
             return !normalized.contains(#/\b(?:(?:do not|don't|never) (?:run|execute|compute|calculate)|no (?:code execution|runs?|computations?|calculations?)|without (?:running|executing))\b/#)
@@ -60,7 +73,7 @@ extension Question {
     }
 
     var retainDraft: Bool {
-        !readOnly && !normalized.contains(#/\b(?:do not|don't|never) (?:save|file|retain|record)\b|\bno (?:edits|notes|(?:new )?drafts)\b|\b(?:just (?:a |one )?hint|hint only|only a hint)\b/#)
+        !readOnly && !forbidsNotes && !normalized.contains(#/\b(?:do not|don't|never) (?:save|file|retain|record)\b|\bno (?:edits|notes|(?:new )?drafts)\b|\b(?:just (?:a |one )?hint|hint only|only a hint)\b/#)
     }
 }
 
@@ -71,7 +84,7 @@ extension Record {
         switch content {
         case .note(let note):
             return note.sources.contains(where: blocked) || note.blocks.contains { block in
-                block.citations.contains(where: blocked) ||
+                block.citations.contains(where: blocked) || block.premises.contains { blocked($0.reference) || blocked($0.current) } ||
                     (block.inlineLinks ?? []).flatMap(\.targets).contains(where: blocked)
             }
         case .conversation(let chat): return chat.origin.map(blocked) == true || chat.turns.contains { $0.intersects(excluded) }

@@ -25,6 +25,7 @@ extension Library {
     func submit(_ candidate: Record, target: Reference?, explanation: String, role: String, turn: UUID?,
                 review: Bool, author: String = "Agent") throws -> Saved {
         try Task.checkCancellation()
+        if role == "premise" { try checkPremise(candidate, target: target) }
         var why = explanation
         if !review {
             do {
@@ -37,6 +38,18 @@ extension Library {
         return try save(Record(title: candidate.title, content: .proposal(proposal), goals: candidate.goals), author: author)
     }
 
+    private func checkPremise(_ candidate: Record, target: Reference?) throws {
+        let state = try read()
+        guard let target, let block = target.block, let owner = state.current[target.record],
+              owner.revision == target.revision, state.conflicts[target.record] == nil, state.waiting[target.record] == nil,
+              let binding = candidate.content.note?.blocks.first(where: { $0.id == block })?.premises.last,
+              let fresh = try? state.bindingPremise(to: owner, block: block, reference: binding.reference, reason: binding.reason,
+                                                    requirement: binding.requirement, id: binding.id),
+              fresh == candidate else {
+            throw Problem.message("The step, premise or assumptions changed. Review the current evidence before linking them.")
+        }
+    }
+
     @discardableResult
     func review(_ item: Saved, accept: Bool) throws -> Saved? {
         guard case .proposal(var proposal) = item.record.content, proposal.state == .waiting,
@@ -44,6 +57,7 @@ extension Library {
         var applied: Saved?
         if accept {
             let candidate = try proposal.proposedRecord()
+            if proposal.role == "premise" { try checkPremise(candidate, target: proposal.target) }
             if let turn = proposal.turn {
                 let parents = [candidate.content.subject?.parent, candidate.content.goal?.parent].compactMap { $0 }
                 let dependencies = Set(candidate.goals + candidate.subjects + parents)

@@ -26,6 +26,15 @@ struct CitationIndex {
         if !entries.contains(where: { $0.ref == ref }) { entries.append(entry) }
     }
 
+    func exact(_ token: String) throws -> Reference {
+        var lookup = self
+        guard token.hasPrefix("[["), token.hasSuffix("]]"),
+              let ref = lookup.links(in: token)?.first(where: { $0.text == token })?.resolved else {
+            throw Problem.message("Choose one exact citation key from the current evidence.")
+        }
+        return ref
+    }
+
     mutating func bind(_ body: inout String) -> [InlineLink]? {
         guard let links = links(in: body) else { return nil }
         body = links.displayText(body)

@@ -256,6 +256,79 @@ final class WorkspaceAgentTests: XCTestCase {
         XCTAssertFalse(question.allowsTool("find_literature"))
     }
 
+    func testDependencyCanBeRequestedWithoutTextEditsOrAnotherNote() {
+        var question = Question(chat: UUID(), text: "Record this as a premise. Do not change the text, create another note, or settle for an association.", mode: .example, options: AgentOptions())
+        XCTAssertTrue(question.allowsTool("bind_premise"))
+        XCTAssertFalse(question.allowsTool("edit_text"))
+        XCTAssertFalse(question.allowsTool("save_note"))
+        XCTAssertFalse(question.retainDraft)
+        question.text = "Explain the premise. No new notes."
+        XCTAssertFalse(question.allowsTool("bind_premise"))
+        XCTAssertFalse(question.retainDraft)
+        question.text = "Do not run code. Create a study note."
+        XCTAssertTrue(question.allowsTool("save_note"))
+        XCTAssertTrue(question.retainDraft)
+    }
+
+    func testBindPremiseUsesExactRevisionsAndRefusesStaleApproval() async throws {
+        let first = try library.save(Record(title: "Size", content: .note(Note(blocks: [Block(text: "q + 1")]))))
+        let step = try library.save(Record(title: "Remaining", content: .note(Note(blocks: [Block(text: "q - 1")]))))
+        var links = CitationIndex()
+        links.add(first, at: first.ref, key: "R1")
+        links.add(step, at: step.ref, key: "R2")
+        let fields = ["step": "[[R2:b1]]", "premise": "[[R1:b1]]", "requirement": "The endpoints are distinct.", "why": "Exclude both endpoints."]
+        let excluded = try toolset(ContextRequest(excluded: [first.id]))
+        await excluded.prepareCitations(links)
+        let result = try await call(excluded, "bind_premise", fields)
+        XCTAssertFalse(result.success)
+        let pending = try toolset(review: true)
+        await pending.prepareCitations(links)
+        let suggested = try await call(pending, "bind_premise", fields)
+        XCTAssertTrue(suggested.success, suggested.text)
+        XCTAssertEqual(try library.get(step.id), step)
+        let change = try XCTUnwrap(library.read().records(.proposal).first)
+        XCTAssertEqual(change.record.content.proposal?.proposedPremise?.reference.block, first.record.content.note?.blocks.first?.id)
+        let tools = try toolset()
+        await tools.prepareCitations(links)
+        let saved = try await call(tools, "bind_premise", fields)
+        XCTAssertTrue(saved.success, saved.text)
+        let applied = try library.get(step.id)
+        let premise = try XCTUnwrap(applied.record.content.note?.blocks.first?.premises.first)
+        XCTAssertEqual(premise.reference.revision, first.revision)
+        XCTAssertEqual(premise.reference.block, first.record.content.note?.blocks.first?.id)
+        XCTAssertEqual(applied.record.text, step.record.text)
+        XCTAssertTrue(applied.record.refers(to: [first.id]))
+        XCTAssertTrue(try library.read().reviewSteps.isEmpty)
+        var edit = first.record
+        try edit.edit(text: "q")
+        try library.save(edit, base: first.revision)
+        XCTAssertEqual(try library.read().reviewSteps.map(\.note), [step.id])
+        XCTAssertThrowsError(try library.review(change, accept: true))
+        let stale = try await call(tools, "bind_premise", fields)
+        XCTAssertFalse(stale.success)
+    }
+
+    func testReviewDetectsRevisedPremiseWithoutAnyChangeToTheProof() async throws {
+        let source = try library.save(Record(title: "Panel", content: .note(Note(blocks: [Block(text: "q + 1")]))))
+        let claim = try library.save(Record(title: "Proof", content: .note(Note(blocks: [Block(text: "q - 1")]))))
+        var links = CitationIndex()
+        links.add(source, at: source.ref, key: "T1")
+        links.add(claim, at: claim.ref, key: "T2")
+        let pending = try toolset(review: true)
+        await pending.prepareCitations(links)
+        let result = try await call(pending, "bind_premise", ["step": "[[T2]]", "premise": "[[T1]]", "why": "Subtract two."])
+        XCTAssertTrue(result.success, result.text)
+        let proposal = try XCTUnwrap(library.read().records(.proposal).first)
+        var edit = source.record
+        try edit.edit(text: "q")
+        try library.save(edit, base: source.revision)
+        XCTAssertThrowsError(try library.review(proposal, accept: true)) {
+            XCTAssertTrue($0.localizedDescription.contains("premise"))
+        }
+        XCTAssertEqual(try library.get(claim.id), claim)
+        XCTAssertNil(try library.review(proposal, accept: false))
+    }
+
     func testDiscussionOmitsExcludedEvidenceAndReusesOneExchange() async throws {
         let hidden = try library.save(Record(title: "Omitted", content: .note(Note())))
         let secret = Turn(mode: .discuss, question: "Hidden question", answer: "HiddenReply", passage: hidden.ref, status: .finished)

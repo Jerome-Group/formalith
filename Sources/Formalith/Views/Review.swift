@@ -202,9 +202,19 @@ struct ProposalPage: View {
                     content(current.record)
                 }
             }
-            SectionTitle("Proposed")
-            if let candidate = try? proposal.proposedRecord() { content(candidate) }
-            else { Text(proposal.change).textSelection(.enabled) }
+            if let premise = proposal.proposedPremise, !showAll {
+                SectionTitle("Required premise")
+                ReferenceButton(ref: premise.reference)
+                if let quote = premise.reference.quote.nonempty { MathPaper(quote).tableSurface() }
+                if let requirement = premise.requirement { MathPaper(requirement) }
+                if desk.state.current[premise.reference.record]?.revision != premise.reference.revision {
+                    Text("The premise changed. Review it again before linking the step.").foregroundStyle(Color.rust)
+                }
+            } else {
+                SectionTitle("Proposed")
+                if let candidate = try? proposal.proposedRecord() { content(candidate) }
+                else { Text(proposal.change).textSelection(.enabled) }
+            }
             if proposal.state == .waiting {
                 HStack {
                     Button("Decline") { decide(false) }

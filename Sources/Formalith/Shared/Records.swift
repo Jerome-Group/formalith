@@ -697,6 +697,12 @@ struct Proposal: Codable, Hashable, Sendable {
     var role = "edit"
     var candidate: String?
     var attachments: [String]?
+
+    var proposedPremise: Premise? {
+        guard role == "premise", let target, let block = target.block, let candidate,
+              let record = try? Codec.decode(Record.self, candidate.utf8Data), record.id == target.record else { return nil }
+        return record.content.note?.blocks.first { $0.id == block }?.premises.last
+    }
 }
 
 enum Content: Codable, Hashable, Sendable {
