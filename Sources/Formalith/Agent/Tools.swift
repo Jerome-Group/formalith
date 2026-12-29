@@ -1,5 +1,4 @@
 import Foundation
-import PDFKit
 import Providers
 
 actor WorkspaceTools {
@@ -16,7 +15,7 @@ actor WorkspaceTools {
     private var live = true
     private(set) var changes: [UUID: String] = [:]
     private(set) var actions: [String] = []
-    private(set) var draft: UUID?
+    private(set) var observations: [UUID: String] = [:]
 
     init(library: Library, task: UUID, context: ContextManifest, mode: TutorMode, options: AgentOptions, hooks: AgentHooks) {
         self.library = library
@@ -40,8 +39,8 @@ actor WorkspaceTools {
         let why = "Briefly explain why the user request needs this action"
         return [
             tool("read_passage", "Read one saved page, project file or note block. Supply a page for PDFs.",
-                 ["record": id, "page": "1-based page number", "file": "relative filename", "block": "block UUID", "why": why],
-                 optional: ["page", "file", "block"]),
+                 ["record": id, "page": "1-based page number", "file": "relative filename", "block": "block UUID", "revision": "Exact selected revision when consulting a historical reading", "why": why],
+                 optional: ["page", "file", "block", "revision"]),
             tool("search_workspace", "Find cited passages in authorized records by words or an exact symbol.",
                  ["query": "Phrase", "literal": "yes for exact mathematical notation"], optional: ["literal"]),
             tool("calculate", "Evaluate a single mathematical expression with the local symbolic calculator. No scripts.",
@@ -113,6 +112,7 @@ actor WorkspaceTools {
         let item = try library.get(id)
         guard !item.record.archived else { throw Problem.message("This record is archived.") }
         try await require("Read", item: item, reason: reason, covered: observed[id] == item.revision)
+        observations[id] = observed[id] ?? item.revision
         observed[id] = item.revision
         return item
     }
@@ -134,7 +134,18 @@ actor WorkspaceTools {
         try check()
         switch tool {
         case "read_passage":
-            let item = try await read(id(), reason: reason)
+            let target = try id()
+            let item: Saved
+            if let selected = context.selection, selected.record == target,
+               (arguments["revision"].string ?? selected.revision) == selected.revision,
+               changes[target] == nil {
+                item = try library.dereference(selected)
+            } else {
+                item = try await read(target, reason: reason)
+                if let revision = arguments["revision"].string, revision != item.revision {
+                    throw Problem.message("Attach that exact revision first.")
+                }
+            }
             let content: String
             switch item.record.content {
             case .source(let source) where source.original != nil:
@@ -176,7 +187,6 @@ actor WorkspaceTools {
                                 blocks: [Block(text: try value("text"), citations: [context.selection].compactMap { $0 }, author: "Agent")],
                                 draft: true)), goals: goals)
             let saved = try await publish(record, reason: reason, role: "draft")
-            draft = saved.id
             return describe(saved)
         case "link_records":
             let first = try await read(id("from"), reason: reason)
@@ -211,7 +221,9 @@ actor WorkspaceTools {
             guard let project = item.record.content.project, try value("revision") == item.revision else {
                 throw Problem.message("A current project revision is required.")
             }
-            let code = project.language == .manuscript ? nil : item.record.text
+            let code = project.language == .manuscript ? nil : project.files.keys.sorted().map { name in
+                "\(name)\n" + (project.files[name]?.text ?? "[Binary attachment]")
+            }.joined(separator: "\n\n")
             try await require("Run \(project.language.rawValue)", item: item, path: project.root, reason: reason,
                               covered: context.selection?.record == item.id && mode == .edit, code: code)
             try check()
@@ -247,21 +259,5 @@ actor WorkspaceTools {
 
     private func describe(_ item: Saved) -> String {
         "\(item.kind == .proposal ? "Awaiting review" : "Saved") · \(item.title) · \(item.id) @ \(item.revision)"
-    }
-}
-
-extension Library {
-    func text(from source: Source, page: Int) throws -> String {
-        guard let original = source.original else { throw Problem.message("Only metadata is available.") }
-        let data = try vault.data(original)
-        if source.isPDF {
-            guard page > 0, page <= source.pages, let document = PDFDocument(data: data),
-                  let page = document.page(at: page - 1), let text = page.string?.nonempty else {
-                throw Problem.message("Page text unavailable. Select an image region in the reader.")
-            }
-            return text
-        }
-        guard let string = String(data: data, encoding: .utf8) else { throw Problem.message("This file has no readable text.") }
-        return string
     }
 }

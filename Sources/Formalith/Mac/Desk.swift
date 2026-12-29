@@ -19,6 +19,7 @@ final class Desk: ObservableObject {
     @Published var activeChat: UUID?
     @Published var attachment: Reference?
     @Published var extraContext: Set<UUID> = []
+    @Published var excludedContext: Set<UUID> = []
     @Published var composer = ""
     @Published var mode: TutorMode = .discuss
     @Published var additions: [Addition] = []
@@ -143,6 +144,7 @@ final class Desk: ObservableObject {
                 attachment = nil
                 clip = nil
                 extraContext = []
+                excludedContext = []
                 activeBlock = nil
                 unsent = [:]
                 activeChat = nil

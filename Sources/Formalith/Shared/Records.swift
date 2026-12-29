@@ -87,6 +87,7 @@ struct Goal: Codable, Hashable, Sendable {
     var term = ""
     var path: [Milestone] = []
     var primarySource: UUID?
+    var study: UUID?
     var guidance = ""
 
     var grouping: String { [programme, year, term].compactMap(\.nonempty).joined(separator: " · ") }
@@ -194,6 +195,7 @@ struct Note: Codable, Hashable, Sendable {
     var blocks: [Block] = [Block()]
     var sources: [Reference] = []
     var draft = false
+    var sessionRecord: Bool?
 }
 
 struct Block: Codable, Identifiable, Hashable, Sendable {
@@ -253,6 +255,7 @@ struct Dialogue: Codable, Hashable, Sendable {
     var turns: [Turn] = []
     var mode = TutorMode.discuss
     var study: UUID?
+    var separateStudy: Bool?
 }
 
 struct Turn: Codable, Identifiable, Hashable, Sendable {

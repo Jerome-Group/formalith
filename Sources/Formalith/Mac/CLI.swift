@@ -24,6 +24,8 @@ enum CLI {
     calculate EXPRESSION [--goal ID] | run PROJECT_ID --base HASH [--kernel NAME]
     For Lean new/edit, set --declaration NAME and optionally --target TYPE\n    lean-goals ID --base HASH --line N --column N [--file NAME] | ask CHAT_ID QUESTION [--source ID --page N]
     ask options: --mode MODE --annotate --review --full --goal ID
+    ask and context: --source ID [--revision HASH] [--unit ID --page N | --file NAME | --block ID]
+                     --include ID,ID --exclude ID,ID
     trace CHAT_ID TURN_ID | review PROPOSAL_ID accept|decline --base HASH
     select ID | jobs | cancel JOB_ID | models
 

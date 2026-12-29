@@ -106,6 +106,12 @@ struct GoalPage: View {
             Text("These fields follow this goal into each fresh chat. You can change direction at any time.").foregroundStyle(.secondary)
             LabeledText("Objective", $goal.objective, lines: 2)
             LabeledText("Notation and assumptions", $goal.notation, "Include any local conventions", lines: 3)
+            Picker("Guided study record", selection: $goal.study) {
+                Text("Automatic").tag(nil as UUID?)
+                ForEach(desk.state.studyRecords(in: item.id)) { entry in Text(entry.title).tag(Optional(entry.id)) }
+            }
+            Text("Guided chats share a draft for this goal. Change the destination in a chat to keep that reading separate.")
+                .font(.caption).foregroundStyle(.secondary)
             LabeledText("Your decisions", $goal.decisions, lines: 2)
             LabeledText("Progress", $goal.progress, lines: 3)
             LabeledText("Open questions", $goal.questions, lines: 3)

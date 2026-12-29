@@ -14,6 +14,8 @@ struct ContextManifest: Codable, Sendable {
     var created = Date()
     var selection: Reference?
     var excerpts: [Excerpt] = []
+    var passages: [Excerpt]?
+    var headsAtLaunch: [UUID: String]?
     var omitted = 0
 
     var text: String {
@@ -21,7 +23,7 @@ struct ContextManifest: Codable, Sendable {
         if let ref = selection {
             sections.append("Selected evidence · \(ref.record) @ \(ref.revision) \(ref.locator)\n\(ref.quote)")
         }
-        sections += excerpts.map { entry in
+        sections += ((passages ?? []) + excerpts).map { entry in
             let ref = entry.reference
             return "[\(entry.label)] \(entry.title) · \(ref.record) @ \(ref.revision) \(ref.locator)\n\(entry.text)"
         }
@@ -37,13 +39,35 @@ struct ContextManifest: Codable, Sendable {
 }
 
 extension LibraryState {
-    func context(workspace: UUID, goal: UUID?, selected: Reference?, conversation: UUID? = nil,
-                 additional: Set<UUID> = [], limit: Int = 32_000) -> ContextManifest {
-        var manifest = ContextManifest(workspace: workspace, goal: goal, selection: selected)
+    func studyRecords(in goal: UUID?) -> [Saved] {
+        records(.note, goal: goal).filter { entry in
+            guard let note = entry.record.content.note else { return false }
+            return [.study, .journal].contains(note.type)
+        }
+    }
+
+    func studyRecord(goal: UUID?, chat: Dialogue?) -> Saved? {
+        guard chat?.separateStudy != true else { return nil }
+        if let id = chat?.study ?? goal.flatMap({ current[$0]?.record.content.goal?.study }) {
+            guard let item = current[id], let note = item.record.content.note, !item.record.archived,
+                  item.record.belongs(to: goal), [.study, .journal].contains(note.type) else { return nil }
+            return item
+        }
+        guard let goal else { return nil }
+        return records(.note, goal: goal).first { entry in
+            guard let note = entry.record.content.note else { return false }
+            return note.originGoal == goal && note.sessionRecord == true
+        }
+    }
+
+    func assemble(_ manifest: inout ContextManifest, request: ContextRequest, limit: Int) {
+        let goal = request.goal, selected = manifest.selection, additional = request.additional
+        let conversation = request.chat
+        let study = studyRecord(goal: goal, chat: conversation.flatMap { current[$0]?.record.content.conversation })
         let reviews = Dictionary(grouping: reviewSteps, by: \.note)
         var remaining = limit - (selected?.quote.count ?? 0)
         let eligible = active.filter { item in
-            if item.id == conversation { return false }
+            if item.id == conversation || request.excludes(item.id) { return false }
             if case .conversation = item.record.content { return false }
             if case .proposal = item.record.content { return false }
             if goal == item.id || item.id == selected?.record || additional.contains(item.id) { return true }
@@ -52,7 +76,9 @@ extension LibraryState {
         }
         func rank(_ entry: Saved) -> Int {
             if entry.id == goal { return 200 }
-            if entry.id == selected?.record || additional.contains(entry.id) { return 150 }
+            if entry.id == selected?.record { return 180 }
+            if additional.contains(entry.id) { return 150 }
+            if entry.id == study?.id { return 140 }
             var score = entry.record.priority(in: goal) * 10
             if reviews[entry.id] != nil { score += 60 }
             if case .note(let note) = entry.record.content, let origin = note.originGoal, origin != goal { score -= 5 }
@@ -76,7 +102,7 @@ extension LibraryState {
                 """
                 for step in g.path where step.stage != .done {
                     text += "\n\(step.stage.rawValue): \(step.title) · \(step.reason)"
-                    if let source = step.source { text += " (\(source.record) \(source.locator))" }
+                    if let source = step.source { text += " (\(source.record) @ \(source.revision) \(source.locator))" }
                 }
             case .note(let note):
                 label = "\(note.type.rawValue) · \(note.draft ? "draft" : "note")"
@@ -87,7 +113,9 @@ extension LibraryState {
                     let premise = review.premise.current
                     text += "Needs review · unresolved step \(review.block) · \(review.reason) Original \(premise.record) @ \(premise.revision): \(premise.quote). Now: \(review.changed?.quote ?? "missing or unresolved").\n"
                 }
-                for block in note.blocks {
+                let blocks = note.sessionRecord == true ? note.recentSections : note.blocks
+                if note.sessionRecord == true { text += "Recent draft entries, newest first. Discussion does not establish mastery.\n" }
+                for block in blocks {
                     text += "\(block.role.rawValue) \(block.id) [\(block.author)]: \(block.text)\n"
                     for citation in block.citations {
                         text += "Citation \(citation.record) @ \(citation.revision) \(citation.locator) \(citation.quote.clipped(600))\n"
@@ -99,17 +127,17 @@ extension LibraryState {
                     text += "\nSelected unit: \(unit.title), \(unit.label)"
                     ref.unit = unit.id
                 }
-                if let page = selected?.page, selected?.record == item.id {
-                    for change in source.substitutions where change.original.page == page && (change.original.revision == selected?.revision || (change.original.sourceDigest != nil && change.original.sourceDigest == selected?.sourceDigest)) {
-                        text += "\nFor this passage only, consult \(change.alternative.record) \(change.alternative.locator). Reason: \(change.reason)"
-                    }
+                if let summary = source.abstract.nonempty { text += "\nAbstract: \(summary.clipped(1200))" }
+                for unit in source.units.prefix(24) {
+                    text += "\n\(unit.label) · \(unit.title)"
                 }
             case .relation(let link):
                 text = "\(link.tentative ? "Tentative link" : "Link") from \(link.from.record) to \(link.to.record) · \(link.kind.rawValue) · \(link.reason)"
             case .project(let project):
                 label = project.language.rawValue
                 text = "Entry file \(project.root). Files: \(project.files.keys.sorted().joined(separator: ", "))"
-                if item.id == selected?.record, let file = selected?.file, let value = project.files[file]?.text {
+                let file = selected?.file ?? project.root
+                if item.id == selected?.record, let value = project.files[file]?.text {
                     ref.file = file
                     text += "\n\(file)\n\(value.clipped(8500))"
                 }
@@ -129,7 +157,17 @@ extension LibraryState {
             manifest.excerpts.append(excerpt)
             remaining -= excerpt.text.count + 150
         }
-        return manifest
+    }
+}
+
+private extension Note {
+    var recentSections: [Block] {
+        var sections: [[Block]] = []
+        for block in blocks {
+            if block.role == .heading || sections.isEmpty { sections.append([]) }
+            sections[sections.count - 1].append(block)
+        }
+        return sections.reversed().flatMap { $0 }
     }
 }
 

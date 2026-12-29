@@ -10,6 +10,7 @@ struct Question: Sendable {
     var mode: TutorMode
     var selection: Reference?
     var additional: Set<UUID> = []
+    var excluded: Set<UUID> = []
     var annotate = false
     var options: AgentOptions
 }
@@ -37,15 +38,15 @@ struct Session: Sendable {
             }
             return Answer(conversation: chat, turn: previous)
         }
-        if let ref = question.selection { _ = try library.dereference(ref) }
-        let manifest = state.context(workspace: library.id, goal: question.goal, selected: question.selection,
-                                     conversation: chat.id, additional: question.additional)
+        let context = ContextRequest(goal: question.goal, selection: question.selection, chat: chat.id,
+                                     additional: question.additional, excluded: question.excluded)
+        let manifest = try context.assemble(in: library, state: state)
         let options = question.options
         let tools = WorkspaceTools(library: library, task: question.id, context: manifest, mode: question.mode, options: options, hooks: hooks)
         var trace = AgentTrace(turn: question.id, manifest: manifest, access: options.access.rawValue,
                                reviewChanges: options.reviewChanges, reviewDrafts: options.reviewDrafts)
         var turn = Turn(id: question.id, mode: question.mode, question: prompt, passage: question.selection,
-                        context: manifest.excerpts.map(\.reference))
+                        context: ((manifest.passages ?? []) + manifest.excerpts).map(\.reference))
         let request = try makeRequest(question, manifest: manifest, chat: dialogue)
         turn.request = try library.vault.put(Codec.encode(trace))
         dialogue.mode = question.mode
@@ -103,8 +104,10 @@ struct Session: Sendable {
             do {
                 try await hooks.prepare()
                 let latest = try library.read()
-                let stale = manifest.revisions.contains { id, revision in
-                    latest.current[id]?.revision != (ownChanges[id] ?? revision)
+                let observed = await tools.observations
+                let heads = (manifest.headsAtLaunch ?? manifest.revisions).merging(observed) { original, _ in original }
+                let stale = heads.contains { id, revision in
+                    (latest.current[id]?.revision ?? "") != (ownChanges[id] ?? revision)
                 }
                 if stale { turn.status = .stale }
             } catch { turn.status = .stale }
@@ -119,8 +122,11 @@ struct Session: Sendable {
                 var record = original.record
                 record.content = .annotation(annotation)
                 do {
-                    let updated = try library.submit(record, target: original.ref, explanation: "Display a short answer and keep the original question.",
-                                                     role: "answer", turn: turn.id, review: options.reviewChanges || hooks.settings().reviewChanges)
+                    let explanation = turn.status == .stale
+                        ? "Context changed while answering. Check the source before updating the margin."
+                        : "Display a short answer and keep the original question."
+                    let updated = try library.submit(record, target: original.ref, explanation: explanation,
+                                                     role: "answer", turn: turn.id, review: turn.status == .stale || options.reviewChanges || hooks.settings().reviewChanges)
                     await hooks.changed(updated)
                     if updated.kind == .annotation { mark = updated }
                 } catch is CancellationError {}
@@ -128,8 +134,8 @@ struct Session: Sendable {
         }
         var saved = final
         if turn.status == .finished, [.teach, .example, .proof, .research].contains(turn.mode),
-           await tools.draft == nil, turn.answer.nonempty != nil, !Task.isCancelled {
-            do { saved = try await retain(turn, chat: final, settings: options, previous: state) }
+           turn.answer.nonempty != nil, !Task.isCancelled {
+            do { saved = try await retain(turn, chat: final, settings: options, previous: state, context: context) }
             catch {
                 await hooks.progress("Chat retained. Couldn’t file the study note. \(error.localizedDescription)")
             }
@@ -161,7 +167,7 @@ struct Session: Sendable {
         let guidance = """
         \(question.mode.systemPrompt)
         \(settings.instructions)
-        This task uses \(settings.access.rawValue) in this workspace. Only request the operations needed for this turn. A proposed edit still awaits review. If a question concerns a selected passage, open with a direct answer that can stand on that passage. Then show the reasoning. For study sessions the host retains an explained draft automatically. Use save_note only for a distinct reusable result or if specifically requested.
+        This task uses \(settings.access.rawValue) in this workspace. Only request the operations needed for this turn. A proposed edit still awaits review. If a question concerns a selected passage, open with a direct answer that can stand on that passage. Then show the reasoning. For study sessions the host retains an explained draft automatically. Summarize the key idea in the first paragraph before unfolding the details. End a teaching turn with a specific point to resume and a short check for understanding. Never infer mastery. Use save_note only for a distinct reusable result or if specifically requested.
         """
         return ProviderRequest(id: question.id, route: settings.route, model: settings.model, effort: settings.effort,
                                instructions: guidance, input: input, tools: WorkspaceTools.tools)
@@ -183,22 +189,30 @@ struct Session: Sendable {
         return try library.save(alternate, author: "Recovered response")
     }
 
-    private func retain(_ turn: Turn, chat: Saved, settings: AgentOptions, previous: LibraryState) async throws -> Saved {
+    func retain(_ turn: Turn, chat: Saved, settings: AgentOptions, previous: LibraryState, context: ContextRequest) async throws -> Saved {
         guard var dialogue = chat.record.content.conversation else { return chat }
-        let prior = dialogue.study.flatMap { previous.current[$0] }
-        var note = prior?.record.content.note ?? Note(originGoal: chat.record.goals.first, blocks: [], draft: true)
+        let target = previous.studyRecord(goal: context.goal, chat: dialogue)
+        let prior = target.flatMap { context.excludes($0.id) ? nil : $0 }
+        let goal = context.goal.flatMap { previous.current[$0] }
+        let kind: Note.Kind = goal?.record.content.goal?.kind == .research ? .journal : .study
+        let shared = target == nil && dialogue.separateStudy != true && dialogue.study == nil && goal != nil
+        var note = prior?.record.content.note ?? Note(type: kind, originGoal: context.goal, blocks: [], draft: true, sessionRecord: shared)
+        if let passage = turn.passage, !note.sources.contains(passage) { note.sources.append(passage) }
+        guard !note.blocks.contains(where: { $0.id == turn.id }) else { return chat }
         let references = [turn.passage, chat.reference(block: turn.id, quote: turn.question)].compactMap { $0 }
         note.blocks += [Block(role: .heading, text: turn.question.clipped(130), author: "You"),
-                        Block(role: .observation, text: turn.answer, citations: references, author: "Agent")]
-        var record = prior?.record ?? Record(title: chat.title, content: .note(note), goals: chat.record.goals)
+                        Block(id: turn.id, role: .observation, text: turn.answer, citations: references, author: "Agent")]
+        let title = shared ? kind.rawValue + " · " + (goal?.title ?? chat.title) : chat.title
+        var record = prior?.record ?? Record(title: title, content: .note(note), goals: chat.record.goals)
         record.content = .note(note)
         let current = hooks.settings()
         try await hooks.prepare()
         let result = try library.submit(record, target: prior?.ref, explanation: "Study draft from \(chat.title)", role: "draft",
                                         turn: turn.id, review: settings.reviewDrafts || settings.reviewChanges || current.reviewDrafts || current.reviewChanges)
         await hooks.changed(result)
-        if result.kind == .note && dialogue.study == nil {
+        if result.kind == .note && dialogue.study != result.id && (target == nil || prior != nil) {
             dialogue.study = result.id
+            dialogue.separateStudy = nil
             var record = chat.record
             record.content = .conversation(dialogue)
             let updated = try library.save(record, base: chat.revision, author: "Formalith")

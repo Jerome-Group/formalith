@@ -27,9 +27,7 @@ struct AgentPane: View {
                     Label(desk.chat?.title ?? "New chat", systemImage: "bubble.left").lineLimit(1)
                 }.menuStyle(.borderlessButton)
                 Spacer()
-                if let study = desk.chat?.record.content.conversation?.study, desk.state.current[study] != nil {
-                    Glyph("Open study note", "note.text") { desk.visit(.item(study)) }
-                }
+                studyMenu
                 if !expanded, let id = desk.activeChat { Glyph("Expand chat", "arrow.up.left.and.arrow.down.right") { desk.visit(.item(id)) } }
                 Glyph("New chat", "square.and.pencil") { desk.newChat(expanded: expanded) }
             }.padding(.horizontal, 13).padding(.vertical, 7)
@@ -41,6 +39,30 @@ struct AgentPane: View {
             .onChange(of: desk.attachment) { _, updated in
                 if updated != nil { typing = true; annotate = true }
             }
+    }
+
+    private var studyMenu: some View {
+        let chat = desk.chat?.record.content.conversation
+        let record = desk.state.studyRecord(goal: desk.goal, chat: chat)
+        return Menu {
+            if let record {
+                Button("Open “\(record.title)”") { desk.visit(.item(record.id)) }
+                Divider()
+            }
+            Section("Save guided sessions to") {
+                Button("Goal default") { desk.chooseStudy(nil) }
+                Button("A separate record for this chat") { desk.chooseStudy(nil, separate: true) }
+                ForEach(desk.state.studyRecords(in: desk.goal)) { entry in
+                    Button { desk.chooseStudy(entry.id) } label: {
+                        if entry.id == record?.id { Label(entry.title, systemImage: "checkmark") }
+                        else { Text(entry.title) }
+                    }
+                }
+            }.disabled(running)
+        } label: {
+            Image(systemName: "note.text")
+        }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .help("Study record · " + (record?.title ?? (chat?.separateStudy == true ? "Separate draft" : "Goal default")))
     }
 
     private var messages: some View {
@@ -261,63 +283,99 @@ struct ContextPanel: View {
     @EnvironmentObject var desk: Desk
     @State private var query = ""
     @State private var inspecting = false
+    @State private var preview: ContextManifest?
+    @State private var failure: String?
+    private var request: ContextRequest {
+        .init(goal: desk.goal, selection: desk.attachment, chat: desk.activeChat,
+              additional: desk.extraContext, excluded: desk.excludedContext)
+    }
+    private struct PreviewKey: Equatable {
+        var request: ContextRequest
+        var heads: [UUID: String]
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             SheetTop("Context for the next message")
-            if let lib = desk.library {
-                let manifest = desk.state.context(workspace: lib.id, goal: desk.goal, selected: desk.attachment,
-                                                  conversation: desk.activeChat, additional: desk.extraContext)
+            HStack {
+                Badge(desk.state.name(desk.goal))
+                if let preview {
+                    let pages = preview.passages?.count ?? 0
+                    Text("\(preview.excerpts.count) records · \(pages) passages · \(preview.omitted) beyond limit").font(.caption)
+                } else if failure == nil { ProgressView().controlSize(.small) }
+                Spacer()
+                Toggle("Preview text", isOn: $inspecting)
+            }
+            if let failure { Text(failure).foregroundStyle(Color.rust) }
+            if inspecting {
+                ScrollView {
+                    Text(verbatim: preview?.text ?? "").font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }.frame(height: 375).tableSurface()
+            } else {
+                records
+            }
+            if let ref = desk.attachment {
                 HStack {
-                    Badge(desk.state.name(desk.goal))
-                    Text("\(manifest.excerpts.count) excerpts · \(manifest.omitted) omitted").font(.caption)
+                    Text(desk.state.caption(ref)).font(.callout).lineLimit(2)
+                    if ref.region?.snapshot != nil { Badge("Image", .lake) }
                     Spacer()
-                    Toggle("Preview text", isOn: $inspecting)
-                }
-                if inspecting {
-                    ScrollView {
-                        Text(verbatim: manifest.text).font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }.frame(height: 375).tableSurface()
-                } else {
-                    TextField("Attach additional records", text: $query).field()
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 7) {
-                            ForEach(desk.state.active.filter { item in
-                                item.kind != .proposal && item.kind != .conversation &&
-                                (query.isEmpty || item.title.localizedCaseInsensitiveContains(query))
-                            }) { item in
-                                HStack {
-                                    Toggle(item.title, isOn: Binding(get: { desk.extraContext.contains(item.id) }, set: { on in
-                                        if on { desk.extraContext.insert(item.id) } else { desk.extraContext.remove(item.id) }
-                                    })).lineLimit(1)
-                                    Spacer()
-                                    if let entry = manifest.excerpts.first(where: { $0.id == item.id }) {
-                                        Badge(desk.extraContext.contains(item.id) ? "Attached" : "In context")
-                                        Text(entry.reference.revision.shortDigest).font(.caption.monospaced()).foregroundStyle(.secondary)
-                                    }
-                                    Button("Focus") { desk.attachment = item.ref }.buttonStyle(.link)
-                                }
-                            }
-                        }
-                    }.frame(height: 290)
-                }
-                if let ref = desk.attachment {
-                    HStack {
-                        Text(desk.state.caption(ref)).font(.callout).lineLimit(2)
-                        if ref.region?.snapshot != nil { Badge("Image", .lake) }
-                        Spacer()
-                        Button("Detach") { desk.attachment = nil }
-                    }
-                }
-                Text("Your question, recent discussion and these excerpts go to the selected provider. Tasks can read the listed records. Use the history button on a reply to inspect what was sent.")
-                    .font(.caption).foregroundStyle(.secondary)
-                HStack {
-                    Button("Clear additions") { desk.extraContext = []; desk.attachment = nil }
-                    Spacer()
-                    Button("Done") { desk.panel = nil }.keyboardShortcut(.defaultAction)
+                    Button("Detach") { desk.attachment = nil }
                 }
             }
+            Text("Your message, recent chat and these excerpts go to the selected provider. Uncheck a record to omit it from this request. This keeps previous discussion and quotations in other records intact. Inspect the sent request on the reply.")
+                .font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Button("Reset context") { desk.extraContext = []; desk.excludedContext = []; desk.attachment = nil }
+                Spacer()
+                Button("Done") { desk.panel = nil }.keyboardShortcut(.defaultAction)
+            }
         }.sheetSurface(660)
+            .task(id: PreviewKey(request: request, heads: desk.state.current.mapValues(\.revision))) {
+                guard let library = desk.library else { return }
+                failure = nil
+                do {
+                    let manifest = try await request.preview(in: library, state: desk.state)
+                    try Task.checkCancellation()
+                    preview = manifest
+                } catch is CancellationError {} catch {
+                    if !Task.isCancelled { preview = nil; failure = error.localizedDescription }
+                }
+            }
+    }
+
+    private var records: some View {
+        let included = preview?.revisions ?? [:]
+        return VStack(alignment: .leading) {
+            TextField("Filter and attach records", text: $query).field()
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 7) {
+                    ForEach(desk.state.active.filter { item in
+                        item.kind != .proposal && item.kind != .conversation &&
+                        (query.isEmpty || item.title.localizedCaseInsensitiveContains(query))
+                    }) { item in
+                        HStack {
+                            Toggle(item.title, isOn: Binding(get: { included[item.id] != nil }, set: { on in
+                                if on {
+                                    desk.excludedContext.remove(item.id)
+                                    desk.extraContext.insert(item.id)
+                                } else {
+                                    desk.extraContext.remove(item.id)
+                                    desk.excludedContext.insert(item.id)
+                                }
+                            })).lineLimit(1).disabled(desk.attachment?.record == item.id || preview == nil)
+                            Spacer()
+                            if let revision = included[item.id] {
+                                Badge(desk.extraContext.contains(item.id) ? "Attached" : "In context")
+                                Text(revision.shortDigest).font(.caption.monospaced()).foregroundStyle(.secondary)
+                            } else if request.excludes(item.id) { Badge("Excluded", .rust) }
+                            else if desk.extraContext.contains(item.id) { Badge("Beyond limit", .rust) }
+                            Button("Focus") { desk.attachment = item.ref }.buttonStyle(.link)
+                        }
+                    }
+                }
+            }.frame(height: 290)
+        }
     }
 }
 

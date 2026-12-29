@@ -171,7 +171,7 @@ struct CommandService: Sendable {
         case "context":
             let target = try item()
             guard target.kind == .goal else { throw Problem.message("Select a goal.") }
-            return try .success(state.context(workspace: library.id, goal: target.id, selected: nil))
+            return try .success(contextRequest(args, state: state, goal: target.id).assemble(in: library, state: state))
         case "search":
             let query = try args.argument(1)
             return try .success(PassageSearch.run(query, library: library, entries: state.active.filter { $0.record.belongs(to: goal) },

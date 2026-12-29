@@ -49,19 +49,7 @@ extension CommandService {
         case "ask":
             let chat = try item()
             guard chat.kind == .conversation else { throw Problem.message("Select a conversation.") }
-            var selection: Reference?
-            if let target = args.option("source") {
-                guard let source = try state.current[args.id(target)] else { throw Problem.message("Unknown source record.") }
-                if let material = source.record.content.source {
-                    let page = Int(args.option("page") ?? "1") ?? 0
-                    let quote = try library.text(from: material, page: page)
-                    selection = source.reference(page: page, quote: quote.clipped(12_000))
-                } else {
-                    let name = args.option("file")
-                    let block = try args.option("block").map(args.id)
-                    selection = source.reference(block: block, file: name, quote: source.record.text.clipped(8000))
-                }
-            }
+            let context = try contextRequest(args, state: state, goal: goal ?? chat.record.goals.first, chat: chat.id)
             let requestedMode = args.option("mode") ?? "Discuss"
             guard let mode = TutorMode.allCases.first(where: { $0.rawValue.lowercased() == requestedMode.lowercased() }) else {
                 throw Problem.message("Unknown conversation mode.")
@@ -69,8 +57,9 @@ extension CommandService {
             var options = AgentOptions.load()
             if args.values.contains("--full") { options.access = .full }
             if args.values.contains("--review") { options.reviewChanges = true }
-            let question = try Question(id: request.operation, chat: chat.id, goal: goal ?? chat.record.goals.first,
-                                        text: args.argument(2), mode: mode, selection: selection,
+            let question = try Question(id: request.operation, chat: chat.id, goal: context.goal,
+                                        text: args.argument(2), mode: mode, selection: context.selection,
+                                        additional: context.additional, excluded: context.excluded,
                                         annotate: args.values.contains("--annotate"), options: options)
             let answer = try await Session(library: library).ask(question)
             return try .success(answer.turn)
@@ -140,5 +129,43 @@ extension CommandService {
         }
         if exchange.connected, let local { return try .success(RecordSummary(local, full: true)) }
         return try await .success(RecordSummary(exchange.apply(title: name, goal: goal, root: args.option("root"), operation: request.operation), full: true))
+    }
+}
+
+extension CommandService {
+    func contextRequest(_ args: CommandArguments, state: LibraryState, goal: UUID?, chat: UUID? = nil) throws -> ContextRequest {
+        func ids(_ name: String) throws -> Set<UUID> {
+            try Set((args.option(name) ?? "").split(separator: ",").map { try args.id(String($0)) })
+        }
+        var request = try ContextRequest(goal: goal, chat: chat, additional: ids("include"), excluded: ids("exclude"))
+        guard request.additional.isDisjoint(with: request.excluded),
+              request.additional.allSatisfy({ id in
+                  guard let value = state.current[id] else { return false }
+                  return !value.record.archived && ![Kind.conversation, .proposal].contains(value.kind)
+              }) else { throw Problem.message("Include available records only and remove conflicting exclusions.") }
+        if let target = args.option("source") {
+            let id = try args.id(target)
+            guard var source = state.current[id], !request.excluded.contains(id) else {
+                throw Problem.message("Choose an available record for --source.")
+            }
+            if let revision = args.option("revision") {
+                source = try library.dereference(Reference(record: id, revision: revision))
+            }
+            if let material = source.record.content.source {
+                let unit = try args.option("unit").map(args.id)
+                let first = material.units.first { $0.id == unit }?.first ?? 1
+                let page = Int(args.option("page") ?? String(first)) ?? 0
+                request.selection = source.reference(page: page, unit: unit)
+            } else {
+                let name = args.option("file")
+                let block = try args.option("block").map(args.id)
+                let section = source.record.content.note?.blocks.first { $0.id == block }
+                guard block == nil || section != nil, name.map({ source.record.content.project?.files[$0] != nil }) ?? true else {
+                    throw Problem.message("Choose an existing file or note block.")
+                }
+                request.selection = source.reference(block: block, file: name, quote: section?.text.clipped(8000) ?? "")
+            }
+        }
+        return request
     }
 }

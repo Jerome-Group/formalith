@@ -18,6 +18,17 @@ extension Desk {
         if expanded { visit(.item(item.id)) }
     }
 
+    func chooseStudy(_ note: UUID?, separate: Bool = false) {
+        if chat == nil { newChat() }
+        guard let chat, activity[chat.id] == nil else { return }
+        mutate(chat.id) { record in
+            guard case .conversation(var value) = record.content else { return }
+            value.study = note
+            value.separateStudy = separate ? true : nil
+            record.content = .conversation(value)
+        }
+    }
+
     func send(annotate: Bool, override: String? = nil) {
         guard let text = (override ?? composer).nonempty else { return }
         attempt {
@@ -30,10 +41,11 @@ extension Desk {
             var options = AgentOptions.load()
             options.access = access
             let question = Question(chat: chat.id, goal: goal, text: text, mode: mode, selection: attachment,
-                                    additional: extraContext, annotate: annotate, options: options)
+                                    additional: extraContext, excluded: excludedContext, annotate: annotate, options: options)
             let id = chat.id
             composer = ""
             extraContext = []
+            excludedContext = []
             attachment = nil
             access = .scoped
             activity[id] = "Preparing context…"
