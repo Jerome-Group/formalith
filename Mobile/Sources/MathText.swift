@@ -262,10 +262,10 @@ private struct MathWeb: UIViewRepresentable {
         }
         let quoted = try await web.callAsyncJavaScript("""
         const title = {text:"Proposition 3.6", label:"Claim"};
-        const key = {text:"[[R1:p5]]", label:"Paper · p. 5", page:"5", coveredBy:[title.text]};
+        const key = {text:"[[R1:p5]]", label:"Paper · p. 5", page:"5", coveredBy:[title.text], marker:19};
         const body = "Proposition 3.6, p. 5 [[R1:p5]]";
         formalithRender([{question: "Read Proposition 3.6", text: body, links: [title, key]},
-            {text:body, links:[title, {...key, status:"Earlier version"}]},
+            {text:body, links:[title, {...key, status:"Earlier version", marker:20}]},
             {text:body, links:[title, {...key, coveredBy:[]}]},
             {text:body.replace("p. 5", "p. 6"), links:[title, key]},
             {text:"**Proposition 3.6** on printed p. 5. [[R1:p5]]", links:[title, key]},
@@ -275,8 +275,9 @@ private struct MathWeb: UIViewRepresentable {
         """, contentWorld: .page)
         guard let check = quoted as? [Any], check.count == 2, check[0] as? Bool == true,
               let rows = check[1] as? [String], rows.count == 6, rows[0] == "Proposition 3.6",
-              rows[1].contains("Earlier version"), rows[2] == "Proposition 3.6 [1]", rows[3].contains("p. 6"),
-              rows[4] == "Proposition 3.6.", rows[5].contains("§7") else {
+              rows[1] == "Proposition 3.6, p. 5 [1] · Earlier version",
+              rows[2] == "Proposition 3.6 [2]", rows[3] == "Proposition 3.6, p. 6 [2]",
+              rows[4] == "Proposition 3.6.", rows[5] == "Proposition 3.6, p. 5, §7 [2]" else {
             throw Problem.message("Answer citations hid distinct destinations or repeated a linked page: \(String(describing: quoted))")
         }
         let typeset = try await web.callAsyncJavaScript(#"""

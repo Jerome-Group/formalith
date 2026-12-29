@@ -158,9 +158,16 @@ final class WorkspaceAgentTests: XCTestCase {
         XCTAssertTrue(request.allowsTool("read_passage"))
         XCTAssertFalse(request.allowsTool("save_note"))
         XCTAssertFalse(request.allowsTool("organize_study"))
-        let about = Question(chat: UUID(), text: "Just one hint on how to compute this sum.", mode: .teach, options: AgentOptions())
-        XCTAssertFalse(about.allowsTool("save_note"))
-        XCTAssertFalse(about.allowsTool("calculate"))
+        for text in ["Just one hint on how to compute this sum.", "Only a hint on how you compute the index.",
+                     "Only a hint on how you add these fractions.", "Hint only. How would you calculate the slope?"] {
+            let about = Question(chat: UUID(), text: text, mode: .teach, options: AgentOptions())
+            XCTAssertFalse(about.allowsTool("save_note"), text)
+            XCTAssertFalse(about.allowsTool("calculate"), text)
+            XCTAssertFalse(about.retainDraft, text)
+        }
+        let separate = Question(chat: UUID(), text: "Just one hint. Could you also save the exercise?", mode: .teach, options: AgentOptions())
+        XCTAssertTrue(separate.allowsTool("save_exercise"))
+        XCTAssertFalse(separate.retainDraft)
         let combined = Question(chat: UUID(), text: "Save an exercise and give only a hint.", mode: .hint, options: AgentOptions())
         XCTAssertTrue(combined.allowsTool("save_exercise"))
         let text = "Can you check this product?\n$$" + String(repeating: "x+", count: 80) + "x=81x$$"
