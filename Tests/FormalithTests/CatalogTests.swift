@@ -21,6 +21,17 @@ final class CatalogTests: XCTestCase {
         XCTAssertEqual(source.uniqueUnit(on: 2, preferred: units[1].id), units[1])
     }
 
+    func testFallbackHeadingsFollowSectionOrderAndAllowATerminalPeriod() {
+        let pages = [["1. Introduction", "More"], ["2. Examples", "0. This completes the proof of the"],
+                     ["Body", "x", "3. The dihedral group.", "More"], ["4. The symmetric group"]]
+        let units = PDFStructure(pages: pages).units(outline: [], count: pages.count)
+        XCTAssertEqual(units.map(\.title), ["1. Introduction", "2. Examples", "3. The dihedral group.", "4. The symmetric group"])
+        XCTAssertEqual(units.map(\.first), [1, 2, 3, 4])
+        XCTAssertEqual(units[1].until, "3. The dihedral group.")
+        let numbered = [["0. Notation", "9. This is a sentence."], ["1. Basics"], ["1.2 Bases"], ["1.10 Maps"]]
+        XCTAssertEqual(PDFStructure(pages: numbered).units(outline: [], count: 4).map(\.first), [1, 2, 3, 4])
+    }
+
     func testPrintedPageEvidenceAndNumberedHeadings() {
         let pages = [["A first chapter", "41"], ["42 CHAPTER", "1.1 Rings", "2. Therefore,", "Something."],
                      ["CHAPTER 43", "More text", "1.2 Fields", "An example."], ["44 CHAPTER", "More"]]
