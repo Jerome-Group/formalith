@@ -50,6 +50,15 @@ struct MathPaper: View {
     }
 }
 
+private final class FlowingPaper: WKWebView {
+    override func scrollWheel(with event: NSEvent) {
+        if abs(event.scrollingDeltaY) >= abs(event.scrollingDeltaX),
+           let parent = superview?.enclosingScrollView {
+            parent.scrollWheel(with: event)
+        } else { super.scrollWheel(with: event) }
+    }
+}
+
 private struct PaperFrame: NSViewRepresentable {
     let paper: MathPaper
     let states: [[InlineLink.Status]]
@@ -66,7 +75,7 @@ private struct PaperFrame: NSViewRepresentable {
         config.websiteDataStore = Self.storage
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         config.userContentController.add(context.coordinator, name: "paper")
-        let view = WKWebView(frame: .zero, configuration: config)
+        let view = FlowingPaper(frame: .zero, configuration: config)
         view.setValue(false, forKey: "drawsBackground")
         view.navigationDelegate = context.coordinator
         let directory = Device.assets.appendingPathComponent("Math", isDirectory: true)

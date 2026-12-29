@@ -237,10 +237,7 @@ struct Session: Sendable {
         This task uses \(settings.access.rawValue) in this workspace. Only request the operations needed for this turn. A proposed edit still awaits review. If a question concerns a selected passage, open with a direct answer that can stand on that passage. Then show the reasoning. \(question.retainDraft ? "For guided study the host can retain an explained draft." : "Do not make an automatic study draft.") Summarize the key idea in the first paragraph before unfolding the details. End a teaching turn with a specific point to resume and a short check for understanding. Never infer mastery. Use save_note only for a distinct reusable result or if specifically requested.
         """
         return ProviderRequest(id: question.id, route: settings.route, model: settings.model, effort: settings.effort,
-                               instructions: guidance, input: input, tools: WorkspaceTools.tools.filter {
-                                   if question.readOnly { return ["search_workspace", "read_passage"].contains($0.name) }
-                                   return settings.literature || !["find_literature", "keep_source"].contains($0.name)
-                               })
+                               instructions: guidance, input: input, tools: WorkspaceTools.tools.filter { question.allowsTool($0.name) })
     }
 
     private func finish(_ turn: Turn, in started: Saved, goal: UUID?) throws -> Saved {

@@ -59,6 +59,9 @@ final class Desk: ObservableObject {
         return readAlong.filter { !request.excludes($0.record) }
     }
     @Published var composer = ""
+    weak var transcript: ChatScroll.Probe?
+    var chatPositions: [UUID: ChatPosition] = [:]
+    var predictionCadence = PredictionCadence()
     var retryOf: UUID?
     @Published var mode: TutorMode = .discuss
     @Published var additions: [Addition] = []
@@ -67,6 +70,7 @@ final class Desk: ObservableObject {
     @Published var literature = false
     @Published var streaming: [UUID: String] = [:]
     @Published var activity: [UUID: String] = [:]
+    @Published var answering: [UUID: AnswerClock] = [:]
     @Published var jobs: [Job] = []
     @Published var installation: UUID?
     @Published var installationMessage = ""
@@ -102,8 +106,8 @@ final class Desk: ObservableObject {
         return value
     }
     var writer: Writer?
-    var backStack: [Location] = []
-    var forwardStack: [Location] = []
+    var backStack: [Visit] = []
+    var forwardStack: [Visit] = []
     private var timer: Task<Void, Never>?
     private var autosave: Task<Void, Never>?
     private var noticeTimer: Task<Void, Never>?
@@ -192,6 +196,8 @@ final class Desk: ObservableObject {
                 excludedContext = []
                 activeBlock = nil
                 unsent = [:]
+                chatPositions = [:]
+                retryOf = nil
                 activeChat = nil
                 mode = .discuss
                 access = AgentOptions.defaultAccess
@@ -436,7 +442,7 @@ final class Desk: ObservableObject {
             default: break
             }
             let service = CommandService(library: library, instance: writer.instance, owner: "desktop",
-                                         selection: location.screen.record, layout: display, fullScreen: fullScreen, windowVisible: windowVisible, jobs: jobs.map { $0.id.uuidString }, prepare: { [weak self] in
+                                         selection: location.screen.record, transcript: transcript?.snapshot, layout: display, fullScreen: fullScreen, windowVisible: windowVisible, jobs: jobs.map { $0.id.uuidString }, prepare: { [weak self] in
                 guard let self, !self.quitting, self.library === library else { throw CancellationError() }
                 try self.flush()
             })

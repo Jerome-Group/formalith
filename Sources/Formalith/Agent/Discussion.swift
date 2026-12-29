@@ -46,7 +46,17 @@ extension Question {
     }
 
     var readOnly: Bool {
-        normalized.contains(#/\b(?:do not|don't|never) (?:save|edit|modify|change) (?:anything|any files|the workspace)\b|\b(?:read[ -]only|no changes to the workspace)\b/#)
+        normalized.contains(#/\b(?:do not|don't|never) (?:save|edit|modify|change) (?:anything|any files|the workspace)\b|\b(?:read[ -]only|no (?:edits|changes)(?: to the workspace)?|without (?:saving|editing) anything|(?:do not|don't|never) (?:save|edit)(?=[.!?,]|$))\b/#)
+    }
+
+    func allowsTool(_ name: String) -> Bool {
+        if ["search_workspace", "read_passage"].contains(name) { return true }
+        if readOnly { return false }
+        if ["find_literature", "keep_source"].contains(name) { return options.literature }
+        if ["lean_goals", "calculate", "run_project"].contains(name) {
+            return !normalized.contains(#/\b(?:(?:do not|don't|never) (?:run|execute|compute|calculate)|no (?:code execution|runs?|computations?|calculations?)|without (?:running|executing))\b/#)
+        }
+        return true
     }
 
     var retainDraft: Bool {
@@ -64,7 +74,7 @@ extension Record {
                 block.citations.contains(where: blocked) ||
                     (block.inlineLinks ?? []).flatMap(\.targets).contains(where: blocked)
             }
-        case .conversation(let chat): return chat.turns.contains { $0.intersects(excluded) }
+        case .conversation(let chat): return chat.origin.map(blocked) == true || chat.turns.contains { $0.intersects(excluded) }
         case .annotation(let mark): return blocked(mark.passage)
         case .relation(let link): return blocked(link.from) || blocked(link.to)
         case .exercise(let exercise): return exercise.source.map(blocked) == true

@@ -5,10 +5,11 @@ struct AgentPane: View {
     @EnvironmentObject var desk: Desk
     var expanded = false
     @AppStorage("agent.font") private var chatSize = TextSize.conversation
-    @State private var annotate = true
+    @State private var annotate = false
     @State private var preload = 12
     @State private var follow = true
-    @FocusState private var typing: Bool
+    @State private var typing = false
+    @State private var atEnd = true
     private var turns: [Turn] { desk.chat?.record.content.conversation?.turns ?? [] }
     private var running: Bool { desk.activeChat.flatMap { desk.activity[$0] } != nil }
     private var stream: String { desk.activeChat.flatMap { desk.streaming[$0] } ?? "" }
@@ -32,6 +33,13 @@ struct AgentPane: View {
                 if !expanded, let id = desk.activeChat { Glyph("Expand chat", "arrow.up.left.and.arrow.down.right") { desk.visit(.item(id)) } }
                 Glyph("New chat", "square.and.pencil") { desk.newChat(expanded: expanded) }
             }.padding(.horizontal, 13).padding(.vertical, 7)
+            if let origin = desk.chat?.record.content.conversation?.origin, origin != desk.attachment {
+                HStack {
+                    Image(systemName: "arrow.triangle.branch")
+                    ReferenceButton(ref: origin)
+                    Spacer()
+                }.font(.callout).padding(.horizontal, 14).padding(.bottom, 5)
+            }
             ChatModels()
             Divider()
             messages
@@ -51,7 +59,7 @@ struct AgentPane: View {
                 }
             }
             .onChange(of: desk.attachment) { _, updated in
-                if updated != nil { typing = true; annotate = true }
+                if updated != nil { typing = true; annotate = desk.replyingTo != nil }
             }
     }
 
@@ -100,25 +108,36 @@ struct AgentPane: View {
                     }
                     Color.clear.frame(height: 1).id("tail")
                 }.padding(15).frame(maxWidth: 830, alignment: .leading).frame(maxWidth: .infinity)
+                    .background {
+                        if let id = desk.activeChat {
+                            ChatScroll(desk: desk, chat: id, follow: $follow, anchor: desk.location.anchor?.record == id ? desk.location.anchor?.block : nil) {
+                                reader.scrollTo($0, anchor: .top)
+                            }.id(id)
+                        }
+                    }
             }
             .onChange(of: desk.activeChat, initial: true) { _, _ in
                 preload = 12
-                follow = true
-                if desk.location.anchor?.block == nil { DispatchQueue.main.async { reader.scrollTo("tail", anchor: .bottom) } }
+                follow = desk.activeChat.flatMap { desk.chatPositions[$0]?.following } ?? true
+                if follow, desk.location.anchor?.block == nil { DispatchQueue.main.async { reader.scrollTo("tail", anchor: .bottom) } }
             }
             .onChange(of: desk.location.anchor, initial: true) { _, anchor in
                 guard let anchor, anchor.record == desk.activeChat, let turn = anchor.block else { return }
                 if let offset = turns.firstIndex(where: { $0.id == turn }) { preload = max(preload, turns.count - offset) }
                 follow = false
+                desk.chatPositions[anchor.record] = ChatPosition(paused: true)
                 DispatchQueue.main.async { reader.scrollTo(turn, anchor: .top) }
             }
             .onChange(of: turns.last?.id) { _, _ in if follow { reader.scrollTo("tail", anchor: .bottom) } }
             .onChange(of: stream.count) { _, _ in if follow { reader.scrollTo("tail", anchor: .bottom) } }
             .overlay(alignment: .bottomTrailing) {
                 if !turns.isEmpty {
-                    Glyph(follow ? "Pause auto-scroll" : "Jump to latest", follow ? "pause.circle" : "arrow.down.circle") {
+                    Glyph(follow ? "Pause follow" : "Follow latest", follow ? "pause.circle" : "arrow.down.circle") {
                         follow.toggle()
-                        if follow { reader.scrollTo("tail", anchor: .bottom) }
+                        if follow {
+                            if let id = desk.activeChat { desk.chatPositions[id] = nil }
+                            reader.scrollTo("tail", anchor: .bottom)
+                        } else { desk.transcript?.pause() }
                     }.background(.thinMaterial, in: Circle()).padding(7)
                 }
             }
@@ -181,11 +200,25 @@ struct AgentPane: View {
         }.padding(.horizontal, 12).padding(.vertical, 7).frame(maxWidth: .infinity, alignment: .leading).background(Color.chalk)
     }
 
+    private func send() {
+        guard !running, desk.composer.nonempty != nil else { return }
+        desk.send(annotate: original && annotate)
+        if let id = desk.activeChat { desk.chatPositions[id] = nil }
+        follow = true
+        typing = true
+    }
+
     private var composer: some View {
         VStack(alignment: .leading, spacing: 8) {
-            TextField("Ask about the mathematics…", text: $desk.composer, axis: .vertical)
-                .lineLimit(3...12).focused($typing).textFieldStyle(.plain).font(.system(size: chatSize))
-                .accessibilityLabel("Message").padding(.horizontal, 4)
+            ZStack(alignment: .topLeading) {
+                if desk.composer.isEmpty {
+                    Text("Ask about the mathematics…").font(.system(size: chatSize))
+                        .foregroundStyle(.tertiary).padding(.top, 3).padding(.leading, 5).allowsHitTesting(false)
+                }
+                MessageEditor(text: $desk.composer, focus: $typing, atEnd: $atEnd, fontSize: chatSize, send: send)
+                    .id(ComposerKey(goal: desk.goal, chat: desk.activeChat))
+            }
+            if !running { ComposerSuggestions(atEnd: atEnd) }
             HStack(spacing: 5) {
                 Menu {
                     ForEach(TutorMode.allCases, id: \.self) { mode in
@@ -200,12 +233,18 @@ struct AgentPane: View {
                 }
                 Spacer(minLength: 1)
                 if running {
+                    if let clock = desk.activeChat.flatMap({ desk.answering[$0] }) {
+                        TimelineView(.periodic(from: .now, by: 1)) { _ in
+                            Text(clock.label).font(.caption).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
+                        }.help("Elapsed includes waiting for permission. Active excludes it.")
+                    }
                     Glyph("Stop", "stop.circle.fill") { desk.jobs.first(where: { $0.record == desk.activeChat })?.cancel() }
+                        .accessibilityHint("Stops this response. Changes already saved remain in history.")
                 } else {
-                    Button { desk.send(annotate: original && annotate); follow = true } label: {
+                    Button(action: send) {
                         Image(systemName: "arrow.up.circle.fill").font(.system(size: 23)).foregroundStyle(Color.jade)
-                    }.buttonStyle(.plain).keyboardShortcut(.return, modifiers: .command).disabled(desk.composer.trimmed.isEmpty)
-                        .accessibilityLabel("Send message").help("Send · ⌘Return")
+                    }.buttonStyle(.plain).disabled(desk.composer.trimmed.isEmpty)
+                        .accessibilityLabel("Send message").help("Send message")
                 }
             }
             Divider()
@@ -315,7 +354,7 @@ private struct TurnView: View {
                         Button("\(tokens.formatted()) tokens") { desk.panel = .usage }
                             .buttonStyle(.link).font(.caption2).help("Model usage")
                     }
-                    Text(turn.date, style: .time).font(.caption2).foregroundStyle(.tertiary)
+                    Text(turn.date, style: .time).font(.caption2).foregroundStyle(.secondary).padding(.leading, 6)
                 }
             }
         }

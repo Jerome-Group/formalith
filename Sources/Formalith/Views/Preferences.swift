@@ -219,7 +219,7 @@ private struct ProviderSettings: View {
             } else {
                 Text("Reset uses gpt-6.2-sol at medium when available, otherwise your Codex default. Suggestions use gpt-6-luna at low. Chat choices override project, goal and device choices.")
                 Toggle("Refine draft suggestions with Codex after a pause", isOn: $predictions)
-                Text("By default, chat suggestions stay on this Mac. Refinement sends a short draft and relevant excerpts. Hint requests stay local until you send them. Suggestions never run tools.")
+                Text("By default, chat suggestions stay on this Mac. Refinement sends the draft, mode and up to two relevant titles. Hint requests stay local until you send them. Suggestions never run tools.")
             }
             HStack {
                 Button("Refresh models") { account.refresh(force: true) }

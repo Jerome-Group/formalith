@@ -118,6 +118,19 @@ final class WorkspaceAgentTests: XCTestCase {
         XCTAssertTrue(full.text.contains("Keep local meanings distinct"))
     }
 
+    func testNegativeInstructionsRemoveMutationOrExecutionEvenWithFullAccess() {
+        var question = Question(chat: UUID(), text: "No edits or computations.", mode: .example,
+                                options: AgentOptions(access: .full, literature: true))
+        XCTAssertEqual(Set(WorkspaceTools.tools.map(\.name).filter(question.allowsTool)), ["search_workspace", "read_passage"])
+        question.text = "Teach and formalize it in Lean. Do not run code."
+        XCTAssertTrue(question.allowsTool("create_project"))
+        XCTAssertFalse(question.allowsTool("run_project"))
+        XCTAssertFalse(question.allowsTool("lean_goals"))
+        XCTAssertTrue(question.allowsTool("find_literature"))
+        question.options.literature = false
+        XCTAssertFalse(question.allowsTool("find_literature"))
+    }
+
     func testDiscussionOmitsExcludedEvidenceAndReusesOneExchange() async throws {
         let hidden = try library.save(Record(title: "Omitted", content: .note(Note())))
         let secret = Turn(mode: .discuss, question: "Hidden question", answer: "HiddenReply", passage: hidden.ref, status: .finished)

@@ -380,6 +380,7 @@ enum TutorMode: String, Codable, CaseIterable, Sendable {
 }
 
 struct Dialogue: Codable, Hashable, Sendable {
+    var origin: Reference?
     var turns: [Turn] = []
     var mode = TutorMode.discuss
     var study: UUID?
@@ -757,6 +758,7 @@ struct Record: Codable, Hashable, Identifiable, Sendable {
             for case .asset(let digest) in value.files.values { values.append(digest) }
             if let remote = value.remote { values += remote.files.values.map(Optional.some) }
         case .conversation(let value):
+            values.append(value.origin?.region?.snapshot)
             for turn in value.turns {
                 values += [turn.request, turn.passage?.region?.snapshot]
                 values += (turn.companions ?? []).map { $0.region?.snapshot }

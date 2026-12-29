@@ -108,7 +108,8 @@ extension Record {
             }
             return sections + [ReadingGroup(refs: note.sources, origin: note.originGoal, fallback: true)]
         case .conversation(let chat):
-            return chat.turns.map { ReadingGroup(refs: [$0.passage].compactMap { $0 } + ($0.companions ?? []), block: $0.id, title: $0.question) }
+            let origin = chat.origin.map { [ReadingGroup(refs: [$0], fallback: true)] } ?? []
+            return origin + chat.turns.map { ReadingGroup(refs: [$0.passage].compactMap { $0 } + ($0.companions ?? []), block: $0.id, title: $0.question) }
         case .annotation(let mark): return [ReadingGroup(refs: [mark.passage])]
         case .exercise(let work):
             return [ReadingGroup(refs: ([work.source] + work.attempts.map(\.source)).compactMap { $0 })]

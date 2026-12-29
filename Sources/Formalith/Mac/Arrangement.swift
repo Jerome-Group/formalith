@@ -32,6 +32,7 @@ struct UnsentMessage {
     var excluded: Set<UUID>
     var access: AgentOptions.Access
     var literature: Bool
+    var retryOf: UUID?
 }
 
 extension Saved {
@@ -81,12 +82,13 @@ extension Desk {
         guard activeChat != id || goal != nextGoal else { return }
         let key = ComposerKey(goal: goal, chat: activeChat)
         if !composer.isEmpty || attachment != nil || !extraContext.isEmpty || !excludedContext.isEmpty {
-            unsent[key] = UnsentMessage(text: composer, mode: mode, attachment: attachment, replyingTo: replyingTo, readings: readAlong, additional: extraContext, excluded: excludedContext, access: access, literature: literature)
+            unsent[key] = UnsentMessage(text: composer, mode: mode, attachment: attachment, replyingTo: replyingTo, readings: readAlong, additional: extraContext, excluded: excludedContext, access: access, literature: literature, retryOf: retryOf)
         } else {
             unsent[key] = nil
         }
         let draft = unsent.removeValue(forKey: ComposerKey(goal: nextGoal, chat: id))
         activeChat = id
+        retryOf = draft?.retryOf
         access = draft?.access ?? AgentOptions.defaultAccess
         literature = draft?.literature ?? false
         mode = draft?.mode ?? chat?.record.content.conversation?.mode ?? .discuss

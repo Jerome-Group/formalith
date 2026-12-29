@@ -13,6 +13,24 @@ extension CommandService {
         case "working": return try working(request, args: args, state: state)
         case "exchange":
             return try await exchange(request, args: args, goal: goal)
+        case "predict":
+            let chat = try args.option("chat").map(args.id)
+            let conversation = chat.flatMap { state.current[$0] }
+            let label = args.option("mode") ?? "Discuss"
+            guard let mode = TutorMode.allCases.first(where: { $0.rawValue.lowercased() == label.lowercased() }),
+                  chat == nil || conversation?.kind == .conversation else { throw Problem.message("Choose a chat and a valid mode.") }
+            var request = try contextRequest(args, state: state, goal: goal ?? conversation?.record.goals.first, chat: chat)
+            request.question = try args.argument(1)
+            let guide = ComposerGuide(workspace: library.id, state: state, request: request, mode: mode)
+            guard args.values.contains("--refine"), guide.canRefine else { return try .success(guide.local) }
+            var settings = AgentOptions.load()
+            if let model = args.option("model") { settings.suggestionsModel = model }
+            if let effort = args.option("effort") { settings.suggestionEffort = effort }
+            let result = try await SuggestionCache.shared.refine(guide, options: settings)
+            try await prepare()
+            let fresh = try ComposerGuide(workspace: library.id, state: library.read(), request: request, mode: mode)
+            guard fresh == guide else { throw Problem.message("The context changed. Try again.") }
+            return try .success(result)
         case "suggest":
             let target = try item()
             guard target.revision == (try args.required("base")), let offset = Int(try args.required("offset")) else {
@@ -237,7 +255,7 @@ extension CommandService {
                 let section = source.record.content.note?.blocks.first { $0.id == block }
                 let attempt = source.record.content.exercise?.attempts.first { $0.id == block }
                 let answer = source.record.content.conversation?.turns.first { $0.id == block }
-                guard block == nil || section != nil || attempt != nil || (answer != nil && ["ask", "context"].contains(args.values.first ?? "")), name.map({ source.record.content.project?.files[$0] != nil }) ?? true else {
+                guard block == nil || section != nil || attempt != nil || (answer != nil && ["ask", "context", "predict"].contains(args.values.first ?? "")), name.map({ source.record.content.project?.files[$0] != nil }) ?? true else {
                     throw Problem.message("Choose an existing file, note block, exercise attempt or chat reply.")
                 }
                 request.selection = source.reference(block: block, file: name, quote: (section?.text ?? attempt?.summary ?? "").clipped(8000))

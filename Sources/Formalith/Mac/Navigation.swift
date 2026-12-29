@@ -137,6 +137,12 @@ struct Location: Hashable {
     var anchor: Reference?
 }
 
+struct Visit {
+    var destination: Location
+    var chat: UUID?
+    var inspector: Inspector
+}
+
 struct Job: Identifiable {
     let id: UUID
     let label: String
@@ -164,6 +170,19 @@ extension LibraryState {
 }
 
 extension Desk {
+    private var here: Visit {
+        Visit(destination: location, chat: activeChat, inspector: inspector)
+    }
+
+    private func restore(_ visit: Visit) {
+        navigate(visit.destination)
+        if visit.chat == nil || visit.chat.flatMap({ state.current[$0] })?.record.archived == false {
+            switchChat(visit.chat, in: goal)
+        }
+        inspector = visit.inspector
+        saveArrangement()
+    }
+
     func visit(_ screen: Screen, goal explicit: UUID? = nil, anchor: Reference? = nil) {
         var next = Location(screen: screen, goal: explicit ?? goal, anchor: anchor)
         if let id = screen.record, let item = state.current[id] {
@@ -173,7 +192,7 @@ extension Desk {
         }
         if screen == .home { next.goal = nil }
         if location != next {
-            backStack.append(location)
+            backStack.append(here)
             if backStack.count > 160 { backStack.removeFirst() }
             forwardStack.removeAll()
         }
@@ -182,14 +201,14 @@ extension Desk {
 
     func back() {
         guard let target = backStack.popLast() else { return }
-        forwardStack.append(location)
-        navigate(target)
+        forwardStack.append(here)
+        restore(target)
     }
 
     func forward() {
         guard let target = forwardStack.popLast() else { return }
-        backStack.append(location)
-        navigate(target)
+        backStack.append(here)
+        restore(target)
     }
 
     func close(_ screen: Screen) {
