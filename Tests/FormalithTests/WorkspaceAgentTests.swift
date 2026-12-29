@@ -58,6 +58,64 @@ final class WorkspaceAgentTests: XCTestCase {
         XCTAssertEqual(try library.read().records(.note).count, 2)
     }
 
+    func testChapterAndExerciseResolveSharedSectionPagesInTheSameEdition() async throws {
+        var chapter = Source()
+        chapter.pages = 3
+        chapter.printedPages = ["1": "21", "2": "22", "3": "23"]
+        chapter.units = [SourceUnit(title: "2.1 Rings", first: 1, last: 3), SourceUnit(title: "2.2 Exercises", first: 3, last: 3)]
+        let book = try library.save(Record(title: "Chapter", content: .source(chapter)))
+        let tools = try toolset(ContextRequest(question: "Study the chapter", fullWorkspace: true))
+        let fields = ["record": book.id.uuidString, "goal": "Study maps", "objective": "Read in order",
+                      "steps": "§2.1 | Define a ring\n3 | Attempt §2.2", "why": "Read the indicated sections"]
+        let setup = try await call(tools, "organize_study", fields)
+        XCTAssertTrue(setup.success, setup.text)
+        let exercise = try await call(tools, "save_exercise", ["title": "Exercise 1", "prompt": "Show that these maps compose.",
+                                                             "page": "3", "section": "2.2", "hints": "Write out the first identity."])
+        XCTAssertTrue(exercise.success, exercise.text)
+        let saved = try library.read()
+        let goal = try XCTUnwrap(saved.records(.goal).first)
+        XCTAssertEqual(goal.record.content.goal?.primarySource, book.id)
+        XCTAssertEqual(saved.current[book.id]?.record.goals, [goal.id])
+        let steps = try XCTUnwrap(goal.record.content.goal?.path)
+        XCTAssertEqual(steps.map { $0.source?.unit }, chapter.units.map(\.id))
+        XCTAssertEqual(steps.map { $0.source?.page }, [1, 3])
+        let exact = try XCTUnwrap(saved.records(.exercise).first?.record.content.exercise?.source)
+        XCTAssertEqual(exact.record, book.id)
+        XCTAssertEqual(exact.page, 3)
+        XCTAssertEqual(exact.printedPage, "23")
+        XCTAssertEqual(exact.unit, chapter.units.last?.id)
+        let blocked = try toolset(ContextRequest(excluded: [book.id], fullWorkspace: true))
+        let refusal = try await call(blocked, "organize_study", fields)
+        XCTAssertFalse(refusal.success)
+        let invalid = try await call(tools, "save_exercise", ["title": "Unknown", "prompt": "Wrong", "section": "2.2", "page": "1"])
+        XCTAssertFalse(invalid.success)
+        XCTAssertEqual(try library.read().records(.exercise).count, 1)
+    }
+
+    @MainActor func testFullFocusUsesCurrentReadingWithoutReplacingDraftOrSelection() throws {
+        var source = Source()
+        source.pages = 4
+        let book = try library.save(Record(title: "Chapter", content: .source(source)))
+        let note = try library.save(Record(title: "Note", content: .note(Note())))
+        let desk = Desk()
+        desk.library = library
+        desk.state = try library.read()
+        desk.location = Location(screen: .item(book.id), anchor: book.reference(page: 2))
+        desk.composer = "Teach this."
+        desk.access = .full
+        desk.highlight = book.reference(page: 3, quote: "Private selection")
+        XCTAssertEqual(desk.nextContext.selection, book.reference(page: 2))
+        XCTAssertNil(desk.attachment)
+        XCTAssertEqual(desk.composer, "Teach this.")
+        desk.access = .scoped
+        XCTAssertNil(desk.nextContext.selection)
+        desk.access = .full
+        desk.excludedContext = [book.id]
+        XCTAssertNil(desk.nextContext.selection)
+        desk.attachment = note.ref
+        XCTAssertEqual(desk.nextContext.selection, note.ref)
+    }
+
     func testPlanUnderReviewNeverPublishesOrGrantsUnapprovedWork() async throws {
         let tools = try toolset(review: true)
         let result = try await call(tools, "organize_study", ["goal": "Matrices", "subject": "Algebra",
