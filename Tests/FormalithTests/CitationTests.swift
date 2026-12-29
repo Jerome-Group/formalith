@@ -49,6 +49,32 @@ final class CitationTests: XCTestCase {
         XCTAssertEqual(index.links(in: "[[R1:p2:s4]]")?.first?.targets, [])
     }
 
+    func testObservedSubsectionsAndNamedResultsWithinPartialOutlines() throws {
+        let section = SourceUnit(title: "6. Generators", first: 8, last: 11)
+        let other = SourceUnit(title: "Lemma 6.1 · A panel", first: 9, last: 9)
+        let last = SourceUnit(title: "7. Examples", first: 11, last: 12)
+        let book = save("Sample paper", .source(Source(pages: 12, units: [section, other, last])))
+        var index = CitationIndex()
+        index.add(book, at: book.reference(page: 9), key: "R1", passage: "Lemma 6.1 (Choices). Delete a step.")
+        index.add(book, at: book.reference(page: 10), key: "R2",
+                  passage: "6.1. A presentation.\nTheorem 6.3 (Spanning). Every word reduces.\nSee Theorem 6.4.")
+        let links = try XCTUnwrap(index.links(in: "Sample paper [[R2:p10:s6.1]]. Theorem 6.3 uses Lemma 6.1, not Theorem 6.4."))
+        func target(_ name: String) -> Reference? { links.first { $0.text == name }?.resolved }
+        XCTAssertEqual(target("Sample paper"), book.ref)
+        XCTAssertEqual(target("[[R2:p10:s6.1]]"), book.reference(page: 10, unit: section.id, quote: "6.1. A presentation."))
+        XCTAssertEqual(target("Theorem 6.3")?.page, 10)
+        XCTAssertEqual(target("Theorem 6.3")?.quote, "Theorem 6.3 (Spanning).")
+        XCTAssertEqual(target("Lemma 6.1")?.unit, other.id)
+        XCTAssertNil(target("Theorem 6.4"))
+        XCTAssertEqual(index.links(in: "[[R1:p9:s6.1]]")?.first?.targets, [])
+        XCTAssertNil(index.links(in: "Theorem 6.30"))
+        index.add(book, at: book.reference(page: 12), key: "R3", passage: "6.1. A false heading.")
+        XCTAssertEqual(index.links(in: "[[R3:p12:s6.1]]")?.first?.targets, [])
+        let second = save(book.title, book.record.content)
+        index.add(second, at: second.reference(page: 10), key: "R4", passage: "Theorem 6.3 (Other).")
+        XCTAssertEqual(index.links(in: "Theorem 6.3")?.first?.targets.count, 2)
+    }
+
     func testBlockRevisionNeverFollowsAnUnrelatedReplacement() throws {
         let theorem = Block(role: .theorem, text: "x = x")
         let proof = Block(role: .proof, text: "By reflexivity.")
