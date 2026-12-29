@@ -1,26 +1,10 @@
 import Foundation
 
 extension Project {
-    static func starter(_ language: Kind) -> Project {
+    static func starter(_ language: Kind, title: String = "Notes") -> Project {
         switch language {
         case .manuscript:
-            let source = #"""
-            \documentclass[11pt]{article}
-            \usepackage{amsmath,amssymb,amsthm}
-            \usepackage[margin=1in]{geometry}
-            \newtheorem{theorem}{Theorem}
-            \title{Research notes}
-            \author{}
-            \date{}
-            \begin{document}
-            \maketitle
-            \input{sections/introduction}
-            \end{document}
-            """#
-            return Project(language: language, root: "main.tex", files: [
-                "main.tex": .text(source + "\n"),
-                "sections/introduction.tex": .text("\\section{Introduction}\nStart writing here.\n")
-            ])
+            return manuscript(title: title, body: #"\section{Introduction}"#)
         case .lean:
             let file = "import Mathlib.Basic.Real.Basic\n\ntheorem add_zero_example (x : ℝ) : x + 0 = x := by\n  simp\n"
             return Project(language: language, root: "Main.lean", files: ["Main.lean": .text(file)], declaration: "add_zero_example", proofTarget: "∀ x : ℝ, x + 0 = x")
@@ -72,7 +56,7 @@ extension Record {
         case .note: body = .note(Note(originGoal: goal))
         case .exercise: body = .exercise(Exercise())
         case .conversation: body = .conversation(Dialogue())
-        case .manuscript: body = .project(.starter(.manuscript))
+        case .manuscript: body = .project(.starter(.manuscript, title: title))
         case .lean: body = .project(.starter(.lean))
         case .python: body = .project(.starter(.script))
         case .sage: body = .project(.starter(.sage))

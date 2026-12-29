@@ -130,6 +130,14 @@ def run():
             copy.write_text(original)
             invoke("replace", cited["id"], "--base", clean["revision"], "--from", copy)
             assert invoke(*selection, clean["revision"])["selection"]["quote"] == "Unrelated work"
+            draft = ["develop", note["id"], "--type", "manuscript", "--base"]
+            assert "changed" in invoke(*draft, first["revision"], expect=1)["error"]
+            handout = invoke(*draft, latest["revision"])
+            project = handout["record"]["content"]["project"]["_0"]
+            assert project["basis"]["record"] == note["id"] and project["basis"]["revision"] == latest["revision"]
+            assert r"\title{Multiply cosets}" in project["files"]["main.tex"]["text"]["_0"]
+            assert "Assume only that H is a subgroup." in project["files"]["sections/introduction.tex"]["text"]["_0"]
+            assert "references.bib" not in project["files"]
             assert not invoke("doctor")["jobs"]
         finally:
             if app and app.poll() is None:
@@ -143,7 +151,7 @@ def run():
         assert invoke("validate")["status"] == "complete"
         expected = "Expired proposal" if args.control else "Assume only that H is a subgroup."
         assert actual["text"] == expected, (actual["text"], expected)
-    print("Verified citations, local prediction, dependency review, stale edits, receipt replay and history on", doctor["revision"])
+    print("Verified citations, local prediction, dependency review, handouts, stale edits, receipt replay and history on", doctor["revision"])
 
 
 if __name__ == "__main__":

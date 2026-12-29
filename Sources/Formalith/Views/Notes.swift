@@ -110,6 +110,9 @@ struct NotePage: View {
                         desk.askAbout(ref, "Design a small exact experiment for this step. Create an editable project using Python or SageMath, explain the choice and show what the result can establish.", mode: .research)
                     }
                 }
+                Divider()
+                Button("Build PDF handout", systemImage: "doc.richtext") { buildHandout() }
+                    .disabled(note.blocks.allSatisfy { $0.text.trimmed.isEmpty } || desk.jobs.contains { $0.record == item.id })
                 Button("Export…") { desk.panel = .export(item) }
             } label: { MenuGlyph("Note actions", "ellipsis.circle") }.menuStyle(.borderlessButton).fixedSize()
         }.padding(.horizontal, 10).frame(height: 36).background(Color.margin.opacity(0.55))
@@ -217,6 +220,23 @@ struct NotePage: View {
         guard !quote.isEmpty else { desk.highlight = nil; return }
         desk.selectPassage(item.reference(block: id, quote: quote), action: action)
     }
+    private func buildHandout() {
+        let id = item.id
+        desk.perform("Prepare handout", record: id) { library in
+            guard let source = desk.state.current[id] else { throw Problem.message("Reopen the note first.") }
+            let record = try await Task.detached(priority: .userInitiated) {
+                try library.develop(source, as: .manuscript)
+            }.value
+            try Task.checkCancellation()
+            guard desk.library === library, !desk.quitting else { return }
+            guard desk.state.current[id] == source else {
+                throw Problem.message("The note changed. Build the handout again to use the updated version.")
+            }
+            let copy = try desk.add(record, navigate: desk.selected?.id == id)
+            desk.session(copy.id).run(copy.id, desk: desk, openPreview: true)
+        }
+    }
+
     private func withReference(_ action: (Reference) -> Void) {
         guard let block else { return }
         desk.attempt {

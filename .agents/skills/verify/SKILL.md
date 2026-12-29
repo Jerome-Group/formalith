@@ -24,6 +24,8 @@ For notes and conversations, run the Typeset notes and replies journey. Compare 
 
 For teaching, keep the same source, question, mode, model and effort across builds. Check the mathematical inference, requested stopping point and exact destination of every link. For a multi-section note inspect both destinations in a pending draft, return to it and verify it still awaits a decision. Reopen the accepted note and check its independent sections. Use `usage` for observed costs and `trace` for the actual source and tool calls.
 
+For handouts, run the Handouts journey and HandoutTests. Inspect the actual PDF for page breaks, repeated labels and correct math. Compare a body supplied by the agent with a complete document in AgentProjectTests. Keep build output and a link back to the source revision.
+
 For changes to PDF reading, follow the Reader row on Mac, phone and tablet. Use a page with text, a diagram and a working internal link. Compare the actual paper in both appearances with the same document in original colors. A correct page number alone cannot establish what is visible.
 
 For [mobile pairing](../../../Mobile/README.md#verify), check the installed Mac bundle. Local Network access and permission to accept incoming connections can differ between builds. Keep pairing codes out of evidence. Compare `usage` before pairing, after replacing a stopped code and after an explicit question.

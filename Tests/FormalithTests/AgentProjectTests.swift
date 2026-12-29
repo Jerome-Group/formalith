@@ -4,6 +4,28 @@ import XCTest
 @testable import Formalith
 
 final class AgentProjectTests: XCTestCase {
+    func testTypesetBodiesUseTheReadingTemplateAndFullDocumentsStayIntact() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let library = try Library(dir, create: true)
+        let context = try ContextRequest().assemble(in: library, state: library.read())
+        let tools = WorkspaceTools(library: library, task: UUID(), context: context, mode: .edit,
+                                   options: AgentOptions(access: .full), hooks: AgentHooks(settings: { AgentOptions() }))
+        let body = #"\begin{defn}A unit has a multiplicative inverse.\end{defn}"#
+        let full = #"\documentclass{amsart}\begin{document}A unit.\end{document}"#
+        for (name, text) in [("Units", body), ("Article", full)] {
+            let input: ProviderJSON = .object(["title": .string(name), "language": .string("LaTeX"), "text": .string(text)])
+            _ = try await tools.projectTask("create_project", input: input, reason: "Write a handout")
+        }
+        let state = try library.read()
+        let units = try XCTUnwrap(state.records(.manuscript).first { $0.title == "Units" }?.record.content.project)
+        XCTAssertEqual(units.files["sections/introduction.tex"]?.text?.trimmed, body)
+        XCTAssertTrue(units.files[units.root]?.text?.contains(#"\title{Units}"#) == true)
+        let article = try XCTUnwrap(state.records(.manuscript).first { $0.title == "Article" }?.record.content.project)
+        XCTAssertEqual(article.files, ["main.tex": .text(full)])
+        XCTAssertTrue(state.records(.result).isEmpty)
+    }
+
     func testFullAccessStillReviewsAndPreservesTheStatement() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }

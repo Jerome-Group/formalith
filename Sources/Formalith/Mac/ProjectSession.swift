@@ -103,7 +103,7 @@ final class ProjectSession: ObservableObject {
         reader.onDoubleClick = nil
     }
 
-    func run(_ id: UUID, desk: Desk, through: Int? = nil, kernel: String? = nil, automatic: Bool = false) {
+    func run(_ id: UUID, desk: Desk, through: Int? = nil, kernel: String? = nil, automatic: Bool = false, openPreview: Bool = false) {
         guard job == nil else { if automatic { nextBuild = true }; return }
         desk.attempt {
             try desk.flush()
@@ -130,7 +130,7 @@ final class ProjectSession: ObservableObject {
                 latest = output
                 if project.language == .manuscript {
                     partial = false
-                    if !automatic { showing = .split }
+                    if !automatic { showing = openPreview && output.result.state == .completed ? .preview : .split }
                     footer = output.result.state != .completed
                 } else {
                     footer = project.language != .notebook || output.result.state != .completed

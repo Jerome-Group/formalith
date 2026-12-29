@@ -22,8 +22,8 @@ struct ProjectReader: View {
                         Text(verbatim: type).font(.callout.monospaced()).textSelection(.enabled)
                     }
                 }
-                if let claim = project.basis { ReferenceLink(reference: claim) }
             }
+            if let basis = project.basis { ReferenceLink(reference: basis) }
             Panel {
                 filePicker
                 if case .text(let text) = project.files[file] {

@@ -78,13 +78,21 @@ enum NoteOutline: String, CaseIterable {
 extension Note {
     mutating func retain(_ turn: Turn, in chat: Saved) {
         guard !blocks.contains(where: { $0.id == turn.id }) else { return }
-        var refs = [turn.passage].compactMap { $0 } + (turn.companions ?? [])
-        for ref in refs where !sources.contains(ref) { sources.append(ref) }
-        refs.append(chat.reference(block: turn.id, quote: turn.question))
+        for ref in turn.readings where !sources.contains(ref) { sources.append(ref) }
         blocks += [
             Block(id: turn.id.derived("question"), role: .question, text: turn.question, author: "You"),
-            Block(id: turn.id, role: turn.mode == .example ? .example : .paragraph,
-                  text: turn.answer, citations: refs, inlineLinks: turn.inlineLinks, author: "Agent")
+            turn.answerBlock(in: chat)
         ]
+    }
+}
+
+extension Turn {
+    var readings: [Reference] { [passage].compactMap { $0 } + (companions ?? []) }
+
+    func answerBlock(in chat: Saved?) -> Block {
+        var refs = readings
+        if let chat { refs.append(chat.reference(block: id, quote: question)) }
+        return Block(id: id, role: mode == .example ? .example : .paragraph, text: answer, citations: refs,
+                     inlineLinks: inlineLinks, author: "Agent")
     }
 }

@@ -156,9 +156,7 @@ struct Transfer: Sendable {
         case .project(let project):
             if mode == .overleaf { return [stem + ".zip": try archive(project)] }
             if mode == .pdf || mode == .reviewPDF {
-                guard let run = try library.read().results(for: item.id).first(where: {
-                    $0.1.input?.revision == item.revision && $0.1.state == .completed && $0.1.files["manuscript.pdf"] != nil
-                })?.1, let digest = run.files["manuscript.pdf"] else {
+                guard let digest = try library.read().manuscriptPDF(for: item) else {
                     throw Problem.message("Build this revision successfully before exporting its PDF.")
                 }
                 let pdf = try library.vault.data(digest)
@@ -171,14 +169,11 @@ struct Transfer: Sendable {
             files["formalith-result.txt"] = "\(run.action) · \(run.state.rawValue)\n\(run.environment)\n\n\(run.source)\n\n\(run.output)\n\(run.diagnostics)".utf8Data
             return files
         case .conversation(let chat):
-            let text = chat.turns.map { "## \($0.question)\n\n\($0.answer)\n\n_\($0.provider) · \($0.status.rawValue)_" }.joined(separator: "\n\n")
-            return [stem + ".md": "# \(item.title)\n\n\(text)".utf8Data]
+            var copy = ReadingCopy(in: try library.read())
+            return [stem + ".md": "# \(item.title)\n\n\(copy.chat(chat.turns))\n".utf8Data]
         case .note(let note):
-            let text = note.blocks.map { block in
-                let citations = block.citations.map { "\($0.record) @ \($0.revision) \($0.locator)" }
-                return ([block.markdown] + citations.map { "> " + $0 }).joined(separator: "\n\n")
-            }.joined(separator: "\n\n")
-            return [stem + ".md": "# \(item.title)\n\n\(text)\n".utf8Data]
+            var copy = ReadingCopy(in: try library.read())
+            return [stem + ".md": "# \(item.title)\n\n\(copy.note(note))\n".utf8Data]
         default: return [stem + ".md": "# \(item.title)\n\n\(record.text)\n".utf8Data]
         }
     }

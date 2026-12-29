@@ -88,14 +88,19 @@ struct EntryDetail: View {
     @State private var selection: MathSelection?
     @State private var outline = ReadingOutline()
     @State private var expanded = false
+    @State private var showingFiles = false
     @Environment(\.horizontalSizeClass) private var width
 
     private var focus: UUID? { expanded ? nil : anchor?.block }
 
     var body: some View {
+        let build = workspace.state.readingPDF(for: saved, at: anchor)
         Group {
             if case .source(let source) = saved.record.content, source.isPDF, let digest = source.original {
-                SourceReader(saved: saved, source: source, digest: digest, anchor: anchor)
+                SourceReader(saved: saved, digest: digest, anchor: anchor)
+            } else if let build, !showingFiles {
+                SourceReader(saved: saved, digest: build, anchor: nil, showFiles: { showingFiles = true })
+                    .id(build)
             } else if saved.kind == .note || saved.kind == .conversation {
                 StudyReader(outline: outline, saved: saved, anchor: anchor, isHistory: isHistory,
                             open: { path.follow($0, in: workspace.state) }) { selection = $0 }
@@ -103,6 +108,10 @@ struct EntryDetail: View {
             } else {
                 Page {
                     entryHeader
+                    if build != nil {
+                        Button("Read PDF", systemImage: "doc.richtext") { showingFiles = false }
+                            .buttonStyle(.borderedProminent)
+                    }
                     if focus != nil {
                         Button("Show full " + saved.kind.label.lowercased(), systemImage: "rectangle.expand.vertical") {
                             expanded = true

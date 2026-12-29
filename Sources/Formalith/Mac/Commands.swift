@@ -358,10 +358,15 @@ struct CommandService: Sendable {
             return try saved(Record(id: op, title: "\(source.title) · p. \(page)", content: .annotation(mark), goals: goal.map { [$0] } ?? []))
         case "develop":
             let source = try item()
-            guard try args.required("base") == source.revision else { throw Problem.message("This calculation changed.") }
-            let format = try args.required("type")
-            guard format == "notebook" || format == "python" else { throw Problem.message("Choose python or notebook.") }
-            return try saved(library.develop(source, as: format == "notebook" ? .notebook : .script, id: op))
+            guard try args.required("base") == source.revision else { throw Problem.message("The requested revision has changed.") }
+            let kind: Project.Kind
+            switch try args.required("type") {
+            case "python": kind = .script
+            case "notebook": kind = .notebook
+            case "manuscript": kind = .manuscript
+            default: throw Problem.message("Choose python or notebook for a calculation, or manuscript for a note.")
+            }
+            return try saved(library.develop(source, as: kind, id: op))
         case "calculate", "run", "fix-build":
             return try await executeOnce(request, args: args, goal: goal)
         case "lean-goals":

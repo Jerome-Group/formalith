@@ -163,9 +163,11 @@ struct SourceReader: View {
     @Environment(\.scenePhase) private var phase
     @Environment(MobileWorkspace.self) private var workspace
     let saved: Saved
-    let source: Source
     let digest: String
     let anchor: Reference?
+    var showFiles: (() -> Void)?
+    private var source: Source? { saved.record.content.source }
+    private var fileLabel: String { saved.kind == .manuscript ? "Show LaTeX" : "Build details" }
     @State private var control = ReaderControl()
     @State private var pdf: PDFDocument?
     @State private var failure: String?
@@ -181,11 +183,18 @@ struct SourceReader: View {
 
     var body: some View {
         GeometryReader { frame in
-            let wide = frame.size.width >= 1080 && frame.size.width > frame.size.height
+            let wide = frame.size.width >= 1080 && frame.size.width > frame.size.height &&
+                ((pdf?.pageCount ?? 0) > 1 || source?.units.isEmpty == false)
             HStack(spacing: 0) {
                 if wide && showContents, let pdf {
-                    PDFContents(source: source, control: control, count: pdf.pageCount, open: open)
-                        .frame(width: min(304, frame.size.width * 0.215))
+                    Group {
+                        if let source {
+                            PDFContents(source: source, control: control, count: pdf.pageCount, open: open)
+                        } else {
+                            PagePreviews(control: control, count: pdf.pageCount, horizontal: false)
+                        }
+                    }
+                    .frame(width: min(304, frame.size.width * 0.215))
                     Divider()
                 }
                 VStack(spacing: 0) {
@@ -196,7 +205,7 @@ struct SourceReader: View {
                         if !wide && previewPages {
                             PagePreviews(control: control, count: pdf.pageCount, horizontal: true).frame(height: 130)
                         }
-                        readerToolbar(wide: wide)
+                        readerToolbar(wide: wide, quickFit: frame.size.width >= 410)
                     }
                 }
             }
@@ -216,7 +225,7 @@ struct SourceReader: View {
                     let selected = control.passage(from: saved)?.passage
                     let page = selected?.page ?? control.page
                     let excerpt = selected?.quote.nonempty ?? pdf?.page(at: page - 1)?.string ?? ""
-                    path.excerpt = ReadingExcerpt(saved, text: excerpt, page: source.pageLabel(page))
+                    path.excerpt = ReadingExcerpt(saved, text: excerpt, page: source?.pageLabel(page) ?? "p. \(page)")
                 }
                 .disabled(pdf == nil)
             }
@@ -226,7 +235,7 @@ struct SourceReader: View {
             if phase != .active { control.position?.save(key: placeKey) }
         }
         .onChange(of: control.page) { _, number in
-            if (1...max(1, source.pages)).contains(number) {
+            if (1...max(1, pdf?.pageCount ?? 1)).contains(number) {
                 UserDefaults.standard.set(number, forKey: placeKey)
             }
         }
@@ -248,10 +257,12 @@ struct SourceReader: View {
         }
         .sheet(isPresented: $info) {
             NavigationStack {
-                sidebar
-                    .navigationTitle("Source")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { info = false } } }
+                if let source {
+                    sidebar(source)
+                        .navigationTitle("Source")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { info = false } } }
+                }
             }
         }
         .sheet(item: $drafting) { AnnotationEditor(draft: $0).environment(workspace) }
@@ -305,7 +316,13 @@ struct SourceReader: View {
                     }
                 }
         } else if let failure {
-            ContentUnavailableView("PDF unavailable", systemImage: "doc.questionmark", description: Text(failure))
+            ContentUnavailableView {
+                Label("PDF unavailable", systemImage: "doc.questionmark")
+            } description: {
+                Text(failure)
+            } actions: {
+                if let showFiles { Button(fileLabel, action: showFiles) }
+            }
         } else {
             ProgressView("Opening PDF").frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -320,7 +337,18 @@ struct SourceReader: View {
         info = false
     }
 
-    private func readerToolbar(wide: Bool) -> some View {
+    private var pageIndicator: String {
+        if let source, source.printedPages?[String(control.page)] != nil { return source.pageLabel(control.page) }
+        return "\(control.page) / \(pdf?.pageCount ?? 0)"
+    }
+
+    private func fitText() {
+        if !control.fitWidth(ofText: true) {
+            workspace.alert = "No selectable text on this page. Pinch to zoom."
+        }
+    }
+
+    private func readerToolbar(wide: Bool, quickFit: Bool) -> some View {
         HStack(spacing: 3) {
             Button("Previous page", systemImage: "chevron.left") { control.step(-1) }
                 .labelStyle(.iconOnly).frame(minWidth: 36, minHeight: 44).contentShape(Rectangle()).disabled(control.page <= 1)
@@ -332,7 +360,7 @@ struct SourceReader: View {
                 if !wide {
                     Toggle("Page previews", systemImage: "rectangle.split.3x1", isOn: $previewPages)
                 }
-                if !source.units.isEmpty && !(wide && showContents) {
+                if let source, !source.units.isEmpty && !(wide && showContents) {
                     Menu("Contents", systemImage: "list.bullet") {
                         ForEach(source.units) { unit in
                             Button(unit.title + " · " + unit.label) { open(unit) }
@@ -350,8 +378,7 @@ struct SourceReader: View {
                 Divider()
                 PDFHistoryActions(history: control)
             } label: {
-                Text(source.printedPages?[String(control.page)] == nil
-                     ? "\(control.page) / \(pdf?.pageCount ?? 0)" : source.pageLabel(control.page))
+                Text(pageIndicator)
                     .font(.subheadline.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.8).frame(minHeight: 44)
             }
             .accessibilityLabel("Page \(control.page) of \(pdf?.pageCount ?? 0)")
@@ -368,12 +395,15 @@ struct SourceReader: View {
                 }
                 .labelStyle(.iconOnly).frame(minWidth: 40, minHeight: 44)
                 .keyboardShortcut("f")
-                Menu {
-                    Button("Fit text width", systemImage: "text.justify") {
-                        if !control.fitWidth(ofText: true) {
-                            workspace.alert = "No selectable text on this page. Pinch to zoom."
-                        }
+                if quickFit {
+                    Button("Toggle text width", systemImage: "arrow.left.and.right.text.vertical") {
+                        if control.view?.autoScales == false { _ = control.fitWidth(ofText: false) }
+                        else { fitText() }
                     }
+                    .labelStyle(.iconOnly).frame(width: 44, height: 44)
+                }
+                Menu {
+                    Button("Fit text width", systemImage: "text.justify", action: fitText)
                     Button("Fit page width", systemImage: "arrow.left.and.right") {
                         _ = control.fitWidth(ofText: false)
                     }
@@ -384,7 +414,11 @@ struct SourceReader: View {
                         .labelStyle(.iconOnly).frame(width: 44, height: 44)
                 }
             }
-            if choosingRegion {
+            if let showFiles {
+                Button(fileLabel, systemImage: saved.kind == .manuscript ? "chevron.left.forwardslash.chevron.right" : "list.bullet",
+                       action: showFiles)
+                    .labelStyle(.iconOnly).frame(width: 44, height: 44)
+            } else if choosingRegion {
                 Button("Cancel") { choosingRegion = false; selectionRect = nil }
             } else {
                 Menu {
@@ -397,8 +431,10 @@ struct SourceReader: View {
                     }
                 } label: { Label("Annotate", systemImage: "highlighter").labelStyle(.iconOnly).frame(width: 42, height: 44) }
             }
-            Button("Source details and annotations", systemImage: "list.bullet") { info = true }
-                .labelStyle(.iconOnly).frame(minWidth: 42)
+            if source != nil {
+                Button("Source details and annotations", systemImage: "list.bullet") { info = true }
+                    .labelStyle(.iconOnly).frame(minWidth: 42)
+            }
         }
         .buttonStyle(.borderless)
         .controlSize(.large)
@@ -408,7 +444,7 @@ struct SourceReader: View {
         .overlay(alignment: .top) { Divider() }
     }
 
-    private var sidebar: some View {
+    private func sidebar(_ source: Source) -> some View {
         Page {
             if !source.units.isEmpty {
                 SectionTitle("Contents")
