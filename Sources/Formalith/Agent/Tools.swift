@@ -10,6 +10,7 @@ actor WorkspaceTools {
     let hooks: AgentHooks
     private var access: Set<TaskGrant> = []
     private var observed: [UUID: String]
+    var createdProjects = Set<UUID>()
     private var calls = Set<String>()
     private var approvedDiscoveries: [UUID: Record] = [:]
     private var live = true
@@ -58,6 +59,14 @@ actor WorkspaceTools {
                  ["query": "Public search terms", "catalog": "arxiv or crossref"]),
             tool("keep_source", "Add a useful source returned by find_literature to the current goal as metadata.",
                  ["record": "Exact discovery UUID", "why": why]),
+            tool("create_project", "Create a new editable project from the selected question. Supply complete entry file contents. For Lean include a named declaration and its closed target type.",
+                 ["language": "Lean, Python, SageMath, Notebook or LaTeX", "title": "Specific project title", "text": "Entry file, raw JSON for Notebook", "declaration": "Lean name", "target": "Exact Lean type", "why": why], optional: ["declaration", "target"]),
+            tool("add_file", "Add a new text file without replacing any existing path.",
+                 ["record": id, "revision": "Current revision", "file": "New relative path", "text": "Full contents", "why": why]),
+            tool("cite_source", "Add this exact edition to a LaTeX bibliography. Returns the key for a subsequent source edit.",
+                 ["record": id, "revision": "Current manuscript revision", "source": "Source UUID", "why": why]),
+            tool("lean_goals", "Inspect Lean goals at a one-based line and column in a saved project. Requires execution approval.",
+                 ["record": id, "revision": "Current revision", "file": "Relative Lean file", "line": "Line", "column": "Column", "why": why], optional: ["file"]),
             tool("run_project", "Execute a saved LaTeX build, Lean proof, Python, Sage or Jupyter project. Host code needs explicit execution approval.",
                  ["record": id, "revision": "Exact revision hash to run", "why": why])
         ]
@@ -65,7 +74,7 @@ actor WorkspaceTools {
 
     func finish() { live = false; access.removeAll() }
 
-    private func check() throws {
+    func check() throws {
         try Task.checkCancellation()
         guard live else { throw CancellationError() }
     }
@@ -90,7 +99,7 @@ actor WorkspaceTools {
         }
     }
 
-    private func require(_ operation: String, item: Saved, path: String = "", reason: String,
+    func require(_ operation: String, item: Saved, path: String = "", reason: String,
                          covered: Bool, code: String? = nil) async throws {
         try check()
         let grant = TaskGrant(operation: operation, record: item.id, revision: item.revision, path: path)
@@ -108,7 +117,7 @@ actor WorkspaceTools {
         access.insert(grant)
     }
 
-    private func read(_ id: UUID, reason: String) async throws -> Saved {
+    func read(_ id: UUID, reason: String) async throws -> Saved {
         let item = try library.get(id)
         guard !item.record.archived else { throw Problem.message("This record is archived.") }
         try await require("Read", item: item, reason: reason, covered: observed[id] == item.revision)
@@ -118,16 +127,8 @@ actor WorkspaceTools {
     }
 
     private func execute(_ tool: String, _ arguments: ProviderJSON) async throws -> String {
-        func value(_ name: String) throws -> String {
-            guard let text = arguments[name].string, text.nonempty != nil, text.utf8.count <= 200_000 else {
-                throw Problem.message("Expected a value for \(name).")
-            }
-            return text
-        }
-        func id(_ name: String = "record") throws -> UUID {
-            guard let id = UUID(uuidString: try value(name)) else { throw Problem.message("Expected a record UUID.") }
-            return id
-        }
+        let value = arguments.requiredValue
+        func id(_ name: String = "record") throws -> UUID { try arguments.recordID(name) }
         let reason = arguments["why"].string?.nonempty ?? "Requested for this turn."
         let goals = context.goal.map { [$0] } ?? []
         try await hooks.prepare()
@@ -160,7 +161,8 @@ actor WorkspaceTools {
                     .map { "\($0.id) · \($0.role.rawValue)\n\($0.text)" }.joined(separator: "\n\n")
             default: content = item.record.text
             }
-            return "\(item.title) · \(item.id) @ \(item.revision)\n" + content
+            let targetInfo = item.record.content.project?.proofTarget.map { "\nPreserve the target: " + $0 } ?? ""
+            return "\(item.title) · \(item.id) @ \(item.revision)\(targetInfo)\n" + content
         case "search_workspace":
             let entries = try library.read().active.filter { options.access == .full || observed[$0.id] == $0.revision }
             let results = try PassageSearch.run(value("query"), library: library, entries: entries, literal: arguments["literal"].string == "yes")
@@ -177,7 +179,7 @@ actor WorkspaceTools {
             let same = selected?.record == item.id && selected?.revision == item.revision
                 && (file == nil || selected?.file == file || (selected?.file == nil && file == item.record.content.project?.root))
                 && (block == nil || selected?.block == block)
-            let authorized = [.edit, .formalize].contains(mode) && same
+            let authorized = ([.edit, .formalize].contains(mode) && same) || createdProjects.contains(item.id)
             try await require("Edit", item: item, path: file ?? block?.uuidString ?? "", reason: reason, covered: authorized)
             var edited = item.record
             try edited.edit(text: value("text"), file: file, block: block, author: "Agent")
@@ -216,23 +218,13 @@ actor WorkspaceTools {
         case "calculate":
             let output = try await Runner(library).calculate(value("expression"), goal: context.goal)
             return try await result(output)
-        case "run_project":
-            let item = try await read(id(), reason: reason)
-            guard let project = item.record.content.project, try value("revision") == item.revision else {
-                throw Problem.message("A current project revision is required.")
-            }
-            let code = project.language == .manuscript ? nil : project.files.keys.sorted().map { name in
-                "\(name)\n" + (project.files[name]?.text ?? "[Binary attachment]")
-            }.joined(separator: "\n\n")
-            try await require("Run \(project.language.rawValue)", item: item, path: project.root, reason: reason,
-                              covered: context.selection?.record == item.id && mode == .edit, code: code)
-            try check()
-            return try await result(Runner(library).execute(item))
+        case "create_project", "add_file", "cite_source", "lean_goals", "run_project":
+            return try await projectTask(tool, input: arguments, reason: reason)
         default: throw Problem.message("Unknown workspace operation.")
         }
     }
 
-    private func result(_ output: RunOutput) async throws -> String {
+    func result(_ output: RunOutput) async throws -> String {
         try check()
         let saved = try library.save(output.record, author: "Agent tool")
         await hooks.changed(saved)
@@ -257,7 +249,7 @@ actor WorkspaceTools {
         try await describe(publish(record, target: target, reason: reason, role: role))
     }
 
-    private func describe(_ item: Saved) -> String {
+    func describe(_ item: Saved) -> String {
         "\(item.kind == .proposal ? "Awaiting review" : "Saved") · \(item.title) · \(item.id) @ \(item.revision)"
     }
 }

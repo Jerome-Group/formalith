@@ -22,7 +22,9 @@ enum CLI {
     export ID NEW_DIRECTORY [--format original|json|bib|ris|pdf|reviewPDF|overleaf]
     annotate SOURCE_ID --page N --quote TEXT --text IDEA [--goal ID]
     calculate EXPRESSION [--goal ID] | run PROJECT_ID --base HASH [--kernel NAME]
-    For Lean new/edit, set --declaration NAME and optionally --target TYPE\n    lean-goals ID --base HASH --line N --column N [--file NAME] | ask CHAT_ID QUESTION [--source ID --page N]
+    For Lean new/edit, set --declaration NAME and optionally --target TYPE
+    Link a new project to --source ID [--revision HASH] [--block ID | --page N]
+    lean-goals ID --base HASH --line N --column N [--file NAME] | ask CHAT_ID QUESTION [--source ID --page N]
     ask options: --mode MODE --annotate --review --full --goal ID
     ask and context: --source ID [--revision HASH] [--unit ID --page N | --file NAME | --block ID]
                      --include ID,ID --exclude ID,ID

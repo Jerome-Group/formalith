@@ -318,6 +318,7 @@ struct Project: Codable, Hashable, Sendable {
     var root: String
     var files: [String: FileValue]
     var citations: [Citation] = []
+    var basis: Reference?
     var declaration = ""
     var proofTarget: String?
     var remarks: [Remark] = []
@@ -470,6 +471,7 @@ struct Record: Codable, Hashable, Identifiable, Sendable {
         case .annotation(let value): values.append(value.passage.region?.snapshot)
         case .proposal(let value): values += value.attachments ?? []
         case .project(let value):
+            values.append(value.basis?.region?.snapshot)
             for case .asset(let digest) in value.files.values { values.append(digest) }
             if let remote = value.remote { values += remote.files.values.map(Optional.some) }
         case .conversation(let value):

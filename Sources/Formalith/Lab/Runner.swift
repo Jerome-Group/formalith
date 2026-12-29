@@ -114,6 +114,9 @@ struct Runner: Sendable {
             }
             if !checked.dependencies.isEmpty { details.append("Local imports: " + checked.dependencies.joined(separator: ", ")) }
             if checked.containsHoles { details.append("The file contains unresolved proof holes.") }
+            if let claim = project.basis {
+                details.append("Informal source: \(claim.record) @ \(claim.revision) \(claim.locator). Review whether the statement captures the intended claim.")
+            }
             let versions = ["Lean": checked.leanVersion, "Mathlib manifest": checked.mathlibManifestRevision,
                             "Mathlib checkout": checked.mathlibCheckoutRevision].compactMapValues { $0 }
             if checked.mathlibManifestRevision != checked.mathlibCheckoutRevision {

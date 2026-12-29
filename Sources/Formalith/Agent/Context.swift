@@ -136,6 +136,12 @@ extension LibraryState {
             case .project(let project):
                 label = project.language.rawValue
                 text = "Entry file \(project.root). Files: \(project.files.keys.sorted().joined(separator: ", "))"
+                if let claim = project.basis {
+                    text += "\nSource of this investigation: \(claim.record) @ \(claim.revision) \(claim.locator) \(claim.quote.clipped(1200))"
+                }
+                if project.language == .lean {
+                    text += "\nNamed declaration: \(project.declaration). Intended type: \(project.proofTarget ?? "unspecified"). Preserve the target."
+                }
                 let file = selected?.file ?? project.root
                 if item.id == selected?.record, let value = project.files[file]?.text {
                     ref.file = file
@@ -181,7 +187,7 @@ extension TutorMode {
         case .proof: return "Trace each needed assumption and the exact conclusion. Locate the first unjustified inference and the missing premise. Distinguish a gap from a false claim. Suggest a minimal repair."
         case .research: return "Investigate the goal. Preserve uncertainty, separate established results from conjectures and report counterexamples or negative tests. Only cite sources you inspected."
         case .edit: return "Use the available guarded operations to make the requested edits. Preserve local notation and citations. Report exact changes and any remaining checks."
-        case .formalize: return "State the intended mathematical target precisely. Translate to Lean 4 with Mathlib. Keep hypotheses explicit and expose gaps. Only report a check after seeing actual tool evidence."
+        case .formalize: return "State the intended mathematical target precisely. Translate to Lean 4 with Mathlib. Keep hypotheses explicit and expose gaps. Use create_project for a new proof, then run_project on the exact revision. Only report a check after seeing actual tool evidence. Keep informal correspondence separate from checking the type. Never weaken a target to get a pass."
         }
     }
 

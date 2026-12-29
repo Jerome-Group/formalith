@@ -129,6 +129,10 @@ struct CommandService: Sendable {
             if kind == .note { record.content = .note(Note(originGoal: goal, blocks: [Block(id: op)])) }
             if let text = args.option("text") { try record.edit(text: text) }
             try bindProof(&record, customSource: kind == .lean && args.option("text") != nil)
+            if args.option("source") != nil, case .project(var project) = record.content {
+                project.basis = try contextRequest(args, state: state, goal: goal).selection
+                record.content = .project(project)
+            }
             return try saved(record)
         case "show":
             let current = try item()

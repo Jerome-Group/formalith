@@ -35,7 +35,7 @@ struct ProjectPage: View {
     private var runModes: [ProjectSession.ViewMode] { manuscript ? [.source, .split, .preview] : [.source, .notebook] }
 
     enum EditorPanel: String, Identifiable {
-        case files, comments, references, incoming
+        case files, comments, references, incoming, compare
         var id: String { rawValue }
     }
     enum Execution: Identifiable {
@@ -62,6 +62,7 @@ struct ProjectPage: View {
             case .references: CitationPanel(item: item, project: $project, session: session)
             case .comments: RemarksPanel(item: item, project: $project, session: session)
             case .incoming: ReturnPanel(item: item)
+            case .compare: TargetPanel(item: item, project: project)
             }
         }
         .sheet(item: $pending) { choice in
@@ -174,6 +175,15 @@ struct ProjectPage: View {
 
     private var source: some View {
         VStack(spacing: 0) {
+            if let basis = project.basis {
+                HStack {
+                    ReferenceButton(ref: basis)
+                    Spacer()
+                    if proof {
+                        Button("Compare statement…") { desk.attempt { try desk.flush(); panel = .compare } }
+                    }
+                }.padding(.horizontal, 8).padding(.top, 6)
+            }
             if proof {
                 HStack {
                     Text("Theorem").subhead()

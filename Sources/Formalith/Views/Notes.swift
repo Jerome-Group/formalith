@@ -90,7 +90,21 @@ struct NotePage: View {
                 Button("Smaller text") { size = max(size - 1, 12) }
                 Divider()
                 Button("Save as reusable concept") { extract() }
-                Button("Keep a separate note in another goal…") { desk.panel = .create(.note) }
+                Menu("Develop this section in…") {
+                    ForEach(desk.state.records(.goal)) { goal in
+                        Button(goal.title) { extract(for: goal) }
+                    }
+                }
+                Button("Formalize this statement in Lean…") {
+                    withReference { ref in
+                        desk.askAbout(ref, "Translate this statement faithfully into Lean. Spell out every hypothesis and the intended closed type. Create a Lean project and check the exact declaration. Explain any differences from the original.", mode: .formalize)
+                    }
+                }
+                Button("Plan a computation…") {
+                    withReference { ref in
+                        desk.askAbout(ref, "Design a small exact experiment for this step. Create an editable project using Python or SageMath, explain the choice and show what the result can establish.", mode: .research)
+                    }
+                }
                 Button("Export…") { desk.panel = .export(item) }
             } label: { Image(systemName: "ellipsis.circle") }.menuStyle(.borderlessButton).fixedSize()
         }.padding(.horizontal, 10).frame(height: 36).background(Color.margin.opacity(0.55))
@@ -107,6 +121,19 @@ struct NotePage: View {
                 }
                 Button("Add premise…") {
                     desk.attempt { try desk.flush(); desk.panel = .premises(item.id, block.id) }
+                }
+            }
+            ForEach(desk.state.active.filter { entry in
+                let basis = entry.record.content.project?.basis
+                return basis?.record == item.id && basis?.block == block.id
+            }) { entry in
+                HStack {
+                    Button(entry.title) { desk.visit(.item(entry.id)) }.buttonStyle(.link)
+                    if entry.record.content.project?.basis?.quote != block.text { Badge("Earlier statement", .rust) }
+                    if let pair = desk.state.results(for: entry.id).first {
+                        let state = pair.1.input?.revision == entry.revision ? pair.1.state.rawValue : "Inputs changed"
+                        Button(state.capitalized) { desk.visit(.item(pair.0.id)) }
+                    }
                 }
             }
             ForEach(block.citations, id: \.self) { ref in
@@ -204,6 +231,25 @@ struct NotePage: View {
         note.blocks.removeAll { $0.id == block.id }
         active = note.blocks.last?.id
     }
+    private func extract(for goal: Saved) {
+        withReference { ref in
+            desk.attempt {
+                let perspective = goal.record.content.goal
+                var sections = [Block]()
+                if let notation = perspective?.notation.nonempty {
+                    sections.append(Block(role: .definition, text: notation, citations: [goal.ref], author: goal.author))
+                }
+                let premise = Premise(reference: ref, reason: "Compare this local interpretation with the original section when it changes.")
+                sections.append(Block(role: .observation, text: ref.quote, citations: [ref], premises: [premise], author: block?.author ?? "You"))
+                let value = Note(type: .argument, originGoal: goal.id, blocks: sections, sources: [ref], draft: true)
+                let record = Record(title: "\(item.title) · \(goal.title)".clipped(120), content: .note(value),
+                                    goals: [goal.id], subjects: goal.record.subjects)
+                let copy = try desk.add(record, navigate: false)
+                desk.visit(.item(copy.id), goal: goal.id)
+            }
+        }
+    }
+
     private func extract() {
         guard let block else { return }
         withReference { ref in
