@@ -103,10 +103,20 @@ struct RunSummary: View {
             HStack {
                 Button("Discuss") { desk.askAbout(item.reference(quote: result.output.clipped(1800))) }
                 Button("Save in a note") { saveNote() }
+                if result.files["calculation.py"] != nil {
+                    Menu("Continue in Lab") {
+                        Button("Python script") { develop(.script) }
+                        Button("Jupyter notebook") { develop(.notebook) }
+                    }.fixedSize()
+                }
                 Spacer()
                 Glyph("Copy output", "doc.on.doc") { copyString(result.output) }
             }
         }.frame(maxWidth: .infinity, alignment: .leading).tableSurface()
+    }
+
+    private func develop(_ kind: Project.Kind) {
+        desk.attempt { try desk.add(desk.store().develop(item, as: kind)) }
     }
 
     private func saveNote() {

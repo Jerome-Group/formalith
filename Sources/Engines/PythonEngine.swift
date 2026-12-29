@@ -14,6 +14,7 @@ public struct CalculationResult: Sendable {
     public let expression: String
     public let value: String?
     public let latex: String?
+    public let script: String?
     public let versions: [String: String]
     public let diagnostics: [EngineDiagnostic]
     public let run: ToolRun
@@ -40,6 +41,7 @@ private struct PythonReceipt: Decodable {
     let versions: [String: String]
     let value: String?
     let latex: String?
+    let script: String?
     let kernel: String?
     let error: String?
 }
@@ -64,7 +66,7 @@ extension Engines {
             diagnostics.append(.init(.error, "The calculation returned no result."))
         }
         return CalculationResult(
-            expression: expression, value: receipt?.value, latex: receipt?.latex, versions: receipt?.versions ?? [:],
+            expression: expression, value: receipt?.value, latex: receipt?.latex, script: receipt?.script, versions: receipt?.versions ?? [:],
             diagnostics: diagnostics, run: run
         )
     }

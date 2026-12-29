@@ -96,7 +96,26 @@ try:
     plain, latex = sp.sstr(value), sp.latex(value)
     if len(plain) + len(latex) > 262144:
         raise ValueError("Result exceeds the calculator display limit.")
-    receipt.update(value=plain, latex=latex)
+    class Script(ast.NodeTransformer):
+        def visit_Call(self, node):
+            name = {"abs": "Abs", "ln": "log", "ceil": "ceiling"}.get(node.func.id, node.func.id)
+            return ast.Call(ast.Attribute(ast.Name("sp", ast.Load()), name, ast.Load()),
+                            [self.visit(arg) for arg in node.args], [])
+
+        def visit_Constant(self, node):
+            if type(node.value) is int:
+                return ast.Call(ast.Attribute(ast.Name("sp", ast.Load()), "Integer", ast.Load()), [node], [])
+            literal = ast.get_source_segment(source, node).replace("_", "")
+            return ast.Call(ast.Attribute(ast.Name("sp", ast.Load()), "Rational", ast.Load()), [ast.Constant(literal)], [])
+
+        def visit_Name(self, node):
+            if node.id in constants:
+                return ast.Attribute(ast.Name("sp", ast.Load()), node.id, ast.Load())
+            return ast.Call(ast.Attribute(ast.Name("sp", ast.Load()), "Symbol", ast.Load()), [ast.Constant(node.id)], [])
+
+    expression = ast.unparse(Script().visit(tree))
+    script = "import sympy as sp\n\nresult = " + expression + "\nprint(sp.sstr(result))\n"
+    receipt.update(value=plain, latex=latex, script=script)
     write_receipt(receipt_path, receipt)
 except Exception as error:
     report_failure(receipt_path, receipt, error)

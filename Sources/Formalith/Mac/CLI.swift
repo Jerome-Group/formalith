@@ -23,6 +23,7 @@ enum CLI {
     export ID NEW_DIRECTORY [--format original|json|bib|ris|pdf|reviewPDF|overleaf|bundle]
     Bundles include all inputs by default. Select files with --inputs JSON_ARRAY
     annotate SOURCE_ID --page N --quote TEXT --text IDEA [--goal ID]
+    develop CALCULATION_ID --base HASH --type python|notebook
     fix-build PROJECT_ID --base HASH [--review]
     calculate EXPRESSION [--goal ID] | run PROJECT_ID --base HASH [--kernel NAME]
     For Lean new/edit, set --declaration NAME and optionally --target TYPE

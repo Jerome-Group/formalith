@@ -149,3 +149,22 @@ struct ProjectReturn: Sendable {
         return record
     }
 }
+
+extension Library {
+    func develop(_ item: Saved, as kind: Project.Kind, id: UUID = UUID()) throws -> Record {
+        guard case .result(let result) = item.record.content, result.action == "Calculation", result.state == .completed,
+              let digest = result.files["calculation.py"], let code = String(data: try vault.data(digest), encoding: .utf8),
+              kind == .script || kind == .notebook else {
+            throw Problem.message("Choose a completed calculation and either Python or a notebook.")
+        }
+        var project = Project.starter(kind)
+        project.basis = item.ref
+        if kind == .notebook {
+            var book = try NotebookDocument(project.files[project.root]?.text ?? "")
+            book.update(0, source: "## Calculation\n\n" + result.source, type: .markdown)
+            book.update(1, source: code, type: .code)
+            project.files[project.root] = .text(String(decoding: try book.data(), as: UTF8.self))
+        } else { project.files[project.root] = .text(code) }
+        return Record(id: id, title: item.title + " · " + kind.rawValue, content: .project(project), goals: item.record.goals)
+    }
+}
