@@ -111,10 +111,4 @@ extension LibraryState {
             (item.record.content.source?.editionLinks ?? []).filter { $0.route == .choose }.map { (item, $0) }
         }
     }
-
-    func readingLocation(_ ref: Reference) -> Reference? {
-        guard available(ref), waiting[ref.record] == nil, conflicts[ref.record] == nil,
-              let item = current[ref.record], !item.record.archived else { return nil }
-        return item.readingLocation(for: ref)
-    }
 }

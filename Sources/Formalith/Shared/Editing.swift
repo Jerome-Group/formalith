@@ -253,3 +253,11 @@ extension Project {
         return location
     }
 }
+
+extension LibraryState {
+    func readingLocation(_ ref: Reference) -> Reference? {
+        guard available(ref), waiting[ref.record] == nil, conflicts[ref.record] == nil,
+              let item = current[ref.record], !item.record.archived else { return nil }
+        return item.readingLocation(for: ref)
+    }
+}

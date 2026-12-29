@@ -306,10 +306,25 @@ struct ReferenceLink: View {
     let reference: Reference
 
     var body: some View {
-        NavigationLink(value: Destination.record(reference.record, reference)) {
+        let state = workspace.state
+        let location = state.readingLocation(reference) ?? reference
+        let route = state.current[reference.record]?.record.content.source?.link(for: reference)
+        NavigationLink(value: Destination.record(reference.record, location)) {
             VStack(alignment: .leading, spacing: 4) {
-                Label(workspace.state.current[reference.record]?.title ?? "Saved passage", systemImage: "link")
-                if reference.locator.nonempty != nil { Subtitle(reference.locator) }
+                Label(state.current[reference.record]?.title ?? "Saved passage", systemImage: "link")
+                if location.locator.nonempty != nil { Subtitle(location.locator) }
+                if let route {
+                    if let page = route.currentPage {
+                        Subtitle((route.matched ? "Matched" : "Linked") + " to page \(page) in the new edition")
+                    } else if route.route == .choose {
+                        Subtitle("Original shown. Compare editions on Mac.")
+                    }
+                }
+            }
+        }
+        if location.revision != reference.revision {
+            NavigationLink(value: Destination.record(reference.record, reference)) {
+                Label("Cited copy · \(reference.locator)", systemImage: "clock.arrow.circlepath").font(.footnote)
             }
         }
     }
