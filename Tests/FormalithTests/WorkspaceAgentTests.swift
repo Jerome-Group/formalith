@@ -92,6 +92,31 @@ final class WorkspaceAgentTests: XCTestCase {
         XCTAssertEqual(try library.read().records(.exercise).count, 1)
     }
 
+    @MainActor func testStartAndHistoryShareOneComposerAndKeepDraftSettings() throws {
+        let desk = Desk()
+        desk.library = library
+        desk.state = try library.read()
+        desk.viewport = CGSize(width: 2560, height: 1440)
+        XCTAssertTrue(desk.starting)
+        XCTAssertFalse(desk.display.inspector)
+        desk.composer = "Start a study."
+        desk.access = .scoped
+        desk.mode = .example
+        let chat = try desk.modelChat()
+        XCTAssertEqual(desk.location.screen, .item(chat))
+        XCTAssertEqual(desk.composer, "Start a study.")
+        XCTAssertEqual(desk.access, .scoped)
+        XCTAssertEqual(desk.mode, .example)
+        XCTAssertFalse(desk.display.inspector)
+        desk.inspect = true
+        desk.inspector = .history
+        XCTAssertTrue(desk.display.inspector)
+        desk.focusAgent()
+        XCTAssertFalse(desk.display.inspector)
+        XCTAssertEqual(desk.composer, "Start a study.")
+        XCTAssertEqual(try library.read().records(.conversation).count, 1)
+    }
+
     @MainActor func testFullFocusUsesCurrentReadingWithoutReplacingDraftOrSelection() throws {
         var source = Source()
         source.pages = 4
