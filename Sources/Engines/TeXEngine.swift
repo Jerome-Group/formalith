@@ -133,8 +133,9 @@ extension Engines {
         let syncTeX = pdf == nil ? nil : artifact(".synctex.gz", limit: limits.maximumArtifactBytes)
         let log = artifact(".log", limit: limits.maximumOutputBytes).map { String(decoding: $0, as: UTF8.self) }
         let stdout = run.standardOutput
+        let finalPass = run.succeeded && pdf != nil ? log : nil
         let diagnostics = parseTeXDiagnostics(
-            stdout + "\n" + run.standardError + "\n" + (log ?? ""),
+            finalPass ?? (stdout + "\n" + run.standardError + "\n" + (log ?? "")),
             project: canonicalProject, directory: canonicalSource, root: root, paths: Set(files.keys)
         )
         let summary = runDiagnostic(run, operation: "TeX build", existing: diagnostics)
