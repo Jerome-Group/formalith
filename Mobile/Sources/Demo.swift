@@ -126,6 +126,12 @@ extension MobileDisk {
         let admittedBytes = try await local.data(original)
         guard admittedBytes == data else { throw Problem.message("Offline PDF bytes changed.") }
 
+        let printed = await PaperPrinter(data: admittedBytes).render(.init(page: 2, width: 360, textHeight: 18, scale: 2))
+        guard let printed, let first = printed.pieces.first,
+              printed.original(at: CGPoint(x: first.box.midX, y: first.box.midY)) == first.source,
+              printed.pieces.allSatisfy({ $0.box.minX >= -0.01 && $0.box.maxX <= 360.01 && $0.box.maxY <= printed.height })
+        else { throw Problem.message("Reading view lost the link from a line to the original page.") }
+
         let captured = try await Self.captureRegion(data, paper: paper)
         let passage = captured.passage
         let annotation = try await local.annotate(passage, title: "Cosets", idea: "Inspect the fibers", question: "",

@@ -168,6 +168,8 @@ struct Workbench: View {
     @Environment(\.scenePhase) private var phase
     @State private var shelf: Shelf? = .overview
     @State private var column: NavigationSplitViewColumn = .detail
+    @State private var columns: NavigationSplitViewVisibility = .automatic
+    @State private var browsingColumns: NavigationSplitViewVisibility?
     @State private var path: [Destination] = []
     @State private var draft: RecordDraft?
     @State private var createWorkspace = false
@@ -177,7 +179,7 @@ struct Workbench: View {
 
     var body: some View {
         @Bindable var workspace = workspace
-        NavigationSplitView(preferredCompactColumn: $column) {
+        NavigationSplitView(columnVisibility: $columns, preferredCompactColumn: $column) {
             List(selection: $shelf) {
                 Section {
                     ForEach(Shelf.allCases.filter { $0 != .workspace }) { shelf in
@@ -214,6 +216,21 @@ struct Workbench: View {
                         ShelfPage(shelf: shelf, create: beginRecord, newWorkspace: { createWorkspace = true })
                     }
                 }
+            }
+        }
+        .onChange(of: path) { _, destinations in
+            let reading = destinations.contains { route in
+                switch route {
+                case .record, .snapshot: true
+                default: false
+                }
+            }
+            if reading, browsingColumns == nil {
+                browsingColumns = columns
+                columns = .detailOnly
+            } else if !reading, let browsingColumns {
+                columns = browsingColumns
+                self.browsingColumns = nil
             }
         }
         .onChange(of: shelf) { _, _ in path.removeAll() }
