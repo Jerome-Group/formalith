@@ -22,6 +22,8 @@ final class Desk: ObservableObject {
     @Published var viewport = CGSize(width: 1600, height: 970)
     @Published var focusMode = false
     var reopenWindow: (() -> Void)?
+    var launchPresentationPending = true
+    var fullScreenTransitionDeadline: ContinuousClock.Instant?
     var inspector: Inspector { get { layout.inspector } set { layout.inspector = newValue } }
     var unsent: [ComposerKey: UnsentMessage] = [:]
     @Published var panel: Panel?

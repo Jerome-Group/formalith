@@ -22,27 +22,44 @@ enum Launch {
 @MainActor
 private final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let center = NotificationCenter.default
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didEndSheetNotification,
+                     NSWindow.didDeminiaturizeNotification, NSWindow.willCloseNotification,
+                     NSWindow.willEnterFullScreenNotification, NSWindow.willExitFullScreenNotification,
+                     NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification] {
+            center.addObserver(self, selector: #selector(workspaceReadinessChanged(_:)), name: name, object: nil)
+        }
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
-        presentWorkspace()
+        scheduleStartupPresentation()
     }
 
-    private func presentWorkspace() {
-        let wantsFullScreen = UserDefaults.standard.bool(forKey: "window.fullScreen")
-        Task { @MainActor in
-            let desk = Desk.shared
-            let deadline = ContinuousClock.now + .seconds(5)
-            while !desk.quitting && ContinuousClock.now < deadline {
-                guard let window = desk.mainWindow, window.identifier?.rawValue == "desk", window.isVisible,
-                      window.isKeyWindow, window.attachedSheet == nil, !window.isMiniaturized else {
-                    try? await Task.sleep(for: .milliseconds(40))
-                    continue
-                }
-                guard window.styleMask.contains(.fullScreen) != wantsFullScreen else { return }
-                window.toggleFullScreen(nil)
-                return
-            }
+    func applicationDidBecomeActive(_ notification: Notification) {
+        scheduleStartupPresentation()
+    }
+
+    @objc private func workspaceReadinessChanged(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow, window.identifier?.rawValue == "desk" else { return }
+        let desk = Desk.shared
+        switch notification.name {
+        case NSWindow.willCloseNotification:
+            desk.launchPresentationPending = false
+            desk.fullScreenTransitionDeadline = nil
+            return
+        case NSWindow.willEnterFullScreenNotification, NSWindow.willExitFullScreenNotification:
+            desk.fullScreenTransitionDeadline = .now + Desk.windowTimeout
+            return
+        case NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification:
+            desk.fullScreenTransitionDeadline = nil
+        default: break
         }
+        scheduleStartupPresentation()
+    }
+
+    private func scheduleStartupPresentation() {
+        let desk = Desk.shared
+        guard desk.launchPresentationPending else { return }
+        DispatchQueue.main.async { desk.applyStartupPresentation() }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
