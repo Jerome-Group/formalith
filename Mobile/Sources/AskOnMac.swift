@@ -17,16 +17,21 @@ struct ReadingExcerpt: Identifiable {
 }
 
 struct AskOnMac: View {
+    private enum Field { case passage, question, code }
+
     @Environment(MobileWorkspace.self) private var workspace
     @Environment(\.dismiss) private var dismiss
+    @FocusState private var focus: Field?
     let excerpt: ReadingExcerpt
     @State private var passage: String
     @State private var question = ""
-    @State private var failure: String?
+    @State private var failure: (any Error)?
     @State private var answer: NearbyReply?
     @State private var request: Task<Void, Never>?
     @State private var scanning = false
     @State private var code = ""
+
+    private var disconnected: Bool { failure as? NearbyFailure == .disconnected }
 
     init(excerpt: ReadingExcerpt) {
         self.excerpt = excerpt
@@ -48,15 +53,19 @@ struct AskOnMac: View {
                     Section {
                         TextField("Passage", text: $passage, axis: .vertical)
                             .font(.subheadline).lineLimit(2...7)
+                            .focused($focus, equals: .passage)
                             .accessibilityLabel("Passage")
                         TextField("What would you like explained?", text: $question, axis: .vertical)
-                            .lineLimit(2...5).accessibilityLabel("Question")
+                            .lineLimit(2...5).focused($focus, equals: .question).accessibilityLabel("Question")
                     } header: {
                         Text(excerpt.title).textCase(nil)
                     } footer: {
                         Text("Review the text, especially formulas. Only this excerpt and your question go to Codex through your Mac. The answer stays here until you close it.")
                     }
                     .disabled(request != nil)
+                    if let failure {
+                        Text(failure.localizedDescription).font(.subheadline).foregroundStyle(.red)
+                    }
                     if let session = workspace.nearbySession {
                         Section {
                             if let request {
@@ -66,9 +75,12 @@ struct AskOnMac: View {
                                     Button("Stop", role: .cancel) { request.cancel() }
                                 }
                             } else {
-                                Button("Ask", systemImage: "arrow.up.circle.fill") { submit(session) }
+                                Button(disconnected ? "Try again" : "Ask", systemImage: "arrow.up.circle.fill") { submit(session) }
                                     .disabled(passage.trimmed.isEmpty || question.trimmed.isEmpty)
-                                Button("Forget code", role: .destructive) { workspace.nearbySession = nil; failure = nil }
+                                Button(disconnected ? "Use another code" : "Forget code", role: disconnected ? nil : .destructive) {
+                                    workspace.nearbySession = nil
+                                    failure = nil
+                                }
                             }
                         } footer: {
                             Text("The Mac checks the code when you ask. Uses your Codex subscription with tools and editing off.")
@@ -77,7 +89,6 @@ struct AskOnMac: View {
                         pairControls
                     }
                 }
-                if let failure { Text(failure).foregroundStyle(.red) }
             }
             .scrollDismissesKeyboard(.interactively)
             .scrollContentBackground(.hidden)
@@ -92,7 +103,7 @@ struct AskOnMac: View {
                 PairingCamera { text in
                     scanning = false
                     if let text { pair(text) }
-                    else { failure = "Camera unavailable. Paste the pairing code instead." }
+                    else { failure = Problem.message("Camera unavailable. Paste the pairing code instead.") }
                 }
                 .navigationTitle("Scan the Mac code")
                 .navigationBarTitleDisplayMode(.inline)
@@ -110,6 +121,7 @@ struct AskOnMac: View {
             }
             HStack {
                 SecureField("Pairing code", text: $code)
+                    .focused($focus, equals: .code)
                     .textContentType(.oneTimeCode).textInputAutocapitalization(.never).autocorrectionDisabled()
                 Button("Use code") { pair(code) }.disabled(code.isEmpty).buttonStyle(.borderless)
             }
@@ -117,16 +129,18 @@ struct AskOnMac: View {
     }
 
     private func pair(_ value: String) {
+        focus = nil
         defer { code = "" }
         guard let workspaceID = workspace.folder?.id else { return }
         do {
             workspace.nearbySession = try NearbySession(code: value, workspace: workspaceID)
             failure = nil
-        } catch { failure = error.localizedDescription }
+        } catch { failure = error }
     }
 
     private func submit(_ session: NearbySession) {
         guard let id = workspace.folder?.id, request == nil else { return }
+        focus = nil
         let message = NearbyQuestion(workspace: id, record: excerpt.record, revision: excerpt.revision,
                                      passage: passage.trimmed, question: question.trimmed)
         failure = nil
@@ -137,7 +151,7 @@ struct AskOnMac: View {
                 try Task.checkCancellation()
                 answer = result
             } catch {
-                if !Task.isCancelled { failure = error.localizedDescription }
+                if !Task.isCancelled { failure = error }
             }
         }
     }
