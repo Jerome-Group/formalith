@@ -110,6 +110,7 @@ private struct LeanLanguageExchange: ToolExchange {
     private var ticket: UUID
     private var version = 1
     private var idle = false
+    private var closing = false
     private var pending = Data()
     private var received = Data()
     private var awaiting: Set<Int> = [3, 4, 5]
@@ -139,6 +140,7 @@ private struct LeanLanguageExchange: ToolExchange {
     }
 
     private mutating func finish() {
+        closing = true
         idle = false
         send("textDocument/didClose", params: ["textDocument": ["uri": uri]])
         send("shutdown", id: 6)
@@ -210,7 +212,7 @@ private struct LeanLanguageExchange: ToolExchange {
 
     private mutating func handle(_ message: [String: Any]) {
         if let method = message["method"] as? String {
-            if method == "textDocument/publishDiagnostics", let params = message["params"] as? [String: Any],
+            if method == "textDocument/publishDiagnostics", !closing, let params = message["params"] as? [String: Any],
                (params["version"] as? Int ?? version) == version, params["uri"] as? String == uri, let diagnostics = params["diagnostics"] as? [[String: Any]] {
                 let parsed = diagnostics.compactMap(readDiagnostic)
                 if params["isIncremental"] as? Bool == true {
