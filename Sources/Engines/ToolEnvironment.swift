@@ -13,7 +13,6 @@ struct ToolEnvironment: Sendable {
         searchDirectories = ([primary, configuration.texBin].compactMap { $0 } + configuration.extraSearchDirectories + defaults + user)
             .filter { $0.isFileURL && $0.path.hasPrefix("/") && !$0.path.contains(":") && seen.insert($0.path).inserted }
 
-        // Supply a stable lookup path even when launched from Finder. Do not inherit shell overrides or credentials.
         var env = [
             "PATH": searchDirectories.map(\.path).joined(separator: ":"),
             "HOME": home.path,

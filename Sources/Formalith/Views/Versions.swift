@@ -186,4 +186,3 @@ private struct ChangeLines: View {
             .background(color.opacity(0.11))
     }
 }
-

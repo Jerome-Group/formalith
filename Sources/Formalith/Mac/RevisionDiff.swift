@@ -80,4 +80,3 @@ struct RevisionDiff: Encodable, Sendable {
         return record.content.goal?.summaryWithPath ?? record.text
     }
 }
-

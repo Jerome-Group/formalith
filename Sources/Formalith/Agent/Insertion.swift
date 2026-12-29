@@ -101,4 +101,3 @@ struct InsertionRequest: Sendable {
         throw Problem.message("No suggestion was received.")
     }
 }
-

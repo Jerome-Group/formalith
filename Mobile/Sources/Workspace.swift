@@ -128,7 +128,6 @@ actor MobileDisk {
                 let target = parent.appendingPathComponent("Formalith-" + current.id.uuidString, isDirectory: true)
                 if fm.fileExists(atPath: target.path) {
                     let external = try Library(target)
-                    // Read back remote changes before publishing the combined graph.
                     let merged = try current.merge(external.root)
                     _ = try external.merge(current.root)
                     return try activate(current, state: merged)

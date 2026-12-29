@@ -216,7 +216,6 @@ extension Engines {
     }
 }
 
-// Shell escape handles TeX commands. Seatbelt additionally confines file contents and network access.
 private let texSandboxProfile = #"""
 (version 1)
 (allow default)

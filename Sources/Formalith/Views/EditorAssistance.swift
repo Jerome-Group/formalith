@@ -137,4 +137,3 @@ struct InsertionBar: View {
         }
     }
 }
-

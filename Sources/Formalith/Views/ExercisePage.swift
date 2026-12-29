@@ -198,4 +198,3 @@ struct ExercisePage: View {
         }
     }
 }
-

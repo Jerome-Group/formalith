@@ -183,7 +183,6 @@ public final class Vault: @unchecked Sendable {
 
         let found = try remote.identity()
         guard found == id else { throw VaultError.differentWorkspace(expected: id, found: found) }
-        // Immutable source files can arrive during the scan. A later merge can pick them up.
         let incoming = try remote.inventory(workspace: id)
         let objects = try remote.objectInventory()
         return try files.locked {

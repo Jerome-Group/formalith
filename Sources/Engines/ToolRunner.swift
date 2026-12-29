@@ -9,7 +9,6 @@ struct ToolCommand: Sendable {
 }
 
 protocol ToolExchange: AnyObject, Sendable {
-    /// Called only on the runner's worker queue.
     func receive(_ bytes: Data)
     func takeInput() -> Data
     var inputClosed: Bool { get }

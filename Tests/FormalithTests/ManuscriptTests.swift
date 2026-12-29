@@ -54,4 +54,3 @@ final class ManuscriptTests: XCTestCase {
         XCTAssertEqual(try lib.get(broken.id), broken)
     }
 }
-

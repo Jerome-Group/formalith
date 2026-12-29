@@ -1,6 +1,5 @@
 import Foundation
 
-/// Only source files travel into a job. A project cannot supply compiled modules or a replacement Lake environment.
 struct LeanSnapshot {
     let scratch: Scratch
     let entry: String

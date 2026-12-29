@@ -159,4 +159,3 @@ struct RequestPanel: View {
         return String(decoding: data, as: UTF8.self)
     }
 }
-

@@ -89,7 +89,6 @@ final class CodexWire: @unchecked Sendable {
             for path in [workspace, isolatedHome, cliHome] {
                 try machine.createDirectory(at: path, withIntermediateDirectories: false)
             }
-            // Codex owns authentication. The adapter does not open or copy the credential file.
             try machine.createSymbolicLink(at: cliHome.appendingPathComponent("auth.json"),
                                            withDestinationURL: accountFile)
             let config = """

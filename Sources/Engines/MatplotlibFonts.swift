@@ -78,7 +78,6 @@ def _formalith_prepare_font_inventory():
         private_directory(cache)
         cached = inventory(cache, max_age=7 * 24 * 60 * 60)
         if cached is None:
-            # Scan in a clean interpreter and directory. The user script never publishes cache entries.
             with tempfile.TemporaryDirectory(dir=scratch.parent) as warmup:
                 subprocess.run(
                     [sys.executable, "-I", "-c", "import matplotlib.font_manager"],

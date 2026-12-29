@@ -227,4 +227,3 @@ extension CommandService {
         return try .success(RecordSummary(check.apply(in: library, operation: request.operation), full: true))
     }
 }
-

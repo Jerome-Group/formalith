@@ -108,4 +108,3 @@ struct TranscriptionPanel: View {
         dismiss()
     }
 }
-
