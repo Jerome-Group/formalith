@@ -326,6 +326,15 @@ final class VaultFiles {
         return revision
     }
 
+    private func verifiedCopy(_ name: String, in folder: URL, suffix: String = "") -> Bool {
+        let id = String(name.prefix(64))
+        guard Self.isDigest(id),
+              name.dropFirst(64).range(of: #"^( \([1-9][0-9]*\))+\z"#, options: .regularExpression) != nil else { return false }
+        let copy = folder.appendingPathComponent(name + suffix)
+        let original = folder.appendingPathComponent(id + suffix)
+        return (try? hash(original).0) == id && (try? hash(copy).0) == id
+    }
+
     func inventory(workspace: UUID, verify: Bool = false) throws -> (records: [UUID: [Revision]], issues: [UUID: [String]]) {
         let records = try directory(["records"])
         var found: [UUID: [Revision]] = [:]
@@ -334,11 +343,18 @@ final class VaultFiles {
             guard let record = UUID(uuidString: name), name == record.uuidString.lowercased() else { continue }
             let folder = records.appendingPathComponent(name, isDirectory: true)
             do {
-                for file in try entries(folder) where file.hasSuffix(".json") && !file.hasPrefix(".") {
+                let files = try entries(folder).filter { $0.hasSuffix(".json") && !$0.hasPrefix(".") }
+                if files.isEmpty {
+                    issues[record] = ["Waiting for the first revision of \(name)."]
+                }
+                for file in files {
                     let url = folder.appendingPathComponent(file)
                     let id = String(file.dropLast(5))
                     do {
-                        guard Self.isDigest(id) else { throw VaultError.invalidPath(url.path) }
+                        if !Self.isDigest(id) {
+                            if verifiedCopy(id, in: folder, suffix: ".json") { continue }
+                            throw VaultError.invalidPath(url.path)
+                        }
                         try found[record, default: []].append(
                             loadRevision(url, id: id, record: record, workspace: workspace, verify: verify)
                         )
@@ -370,11 +386,12 @@ final class VaultFiles {
         var issues: [String] = []
         for prefix in try entries(folder) where prefix.utf8.count == 2 && prefix.utf8.allSatisfy(Self.digestCharacters.contains) {
             do {
-                for name in try entries(folder.appendingPathComponent(prefix, isDirectory: true)) where !name.hasPrefix(".") {
+                let bucket = folder.appendingPathComponent(prefix, isDirectory: true)
+                for name in try entries(bucket) where !name.hasPrefix(".") {
                     if Self.isDigest(name), name.hasPrefix(prefix) {
                         digests.append(name)
-                    } else {
-                        let path = folder.appendingPathComponent(prefix).appendingPathComponent(name)
+                    } else if !name.hasPrefix(prefix) || !verifiedCopy(name, in: bucket) {
+                        let path = bucket.appendingPathComponent(name)
                         issues.append(VaultError.invalidPath(path.path).localizedDescription)
                     }
                 }

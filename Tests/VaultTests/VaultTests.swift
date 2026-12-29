@@ -52,6 +52,29 @@ final class VaultTests: XCTestCase {
         XCTAssertEqual(try reopened.verifyIntegrity(), [])
     }
 
+    func testDriveCopiesAreIgnoredOnlyWhileBothFilesMatchTheDigest() throws {
+        let vault = try Vault(at: folder(), create: true)
+        let id = UUID()
+        let asset = try vault.put(Data("PDF".utf8))
+        let revision = try vault.save(record: id, payload: Data("1".utf8), base: nil, assets: [asset])
+        let original = revisionURL(revision, in: vault)
+        let object = objectURL(asset, in: vault)
+        let duplicate = original.deletingLastPathComponent().appendingPathComponent(revision.id + " (1).json")
+        let second = object.deletingLastPathComponent().appendingPathComponent(asset + " (2) (1)")
+        try FileManager.default.copyItem(at: original, to: duplicate)
+        try FileManager.default.copyItem(at: object, to: second)
+        XCTAssertEqual(try vault.verifyIntegrity(), [])
+        XCTAssertEqual(try vault.history(id), [revision])
+        try Data("2".utf8).write(to: duplicate, options: .atomic)
+        try Data("other".utf8).write(to: second, options: .atomic)
+        XCTAssertEqual(try vault.verifyIntegrity().count, 2)
+        try FileManager.default.removeItem(at: duplicate)
+        try FileManager.default.moveItem(at: original, to: duplicate)
+        XCTAssertNotNil(try vault.snapshot().waiting[id])
+        try FileManager.default.removeItem(at: duplicate)
+        XCTAssertNotNil(try vault.snapshot().waiting[id])
+    }
+
     func testMissingAncestorAndAssetPreserveTheLastCompleteRevision() throws {
         let local = try Vault(at: folder(), create: true)
         let record = UUID()

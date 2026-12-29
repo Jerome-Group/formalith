@@ -375,7 +375,7 @@ final class Desk: ObservableObject {
                 guard let self, !self.quitting, self.library === library else { throw CancellationError() }
                 try self.flush()
             })
-            if ["doctor", "observe", "validate", "receipt", "list", "show", "history", "context", "models"].contains(request.command) {
+            if ["doctor", "observe", "validate", "receipt", "list", "show", "versions", "history", "context", "models"].contains(request.command) {
                 return await service.handle(request)
             }
             if request.command != "search" { try flush() }

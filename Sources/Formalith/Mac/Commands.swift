@@ -172,6 +172,30 @@ struct CommandService: Sendable {
             let record = try Codec.decode(Record.self, Data(contentsOf: args.url(args.required("from"))))
             guard record.id == id, record.kind == (try item()).kind else { throw Problem.message("Record ID or kind changed.") }
             return try saved(record, args.required("base"))
+        case "versions":
+            let id = try args.id(args.argument(1))
+            return try .success((state.conflicts[id] ?? []).map { RecordSummary($0, full: true) })
+        case "resolve":
+            let id = try args.id(args.argument(1))
+            let heads = try args.required("heads").split(separator: ",").map(String.init)
+            guard heads.count >= 2, Set(heads).count == heads.count else {
+                throw Problem.message("Provide each conflicting revision once.")
+            }
+            let versions = try heads.map { try library.dereference(Reference(record: id, revision: $0)) }
+            let resolution: Record
+            if let text = args.option("text"), let conflict = TextConflict(versions), let first = versions.first {
+                resolution = try conflict.resolve(first, replacement: text, author: "CLI")
+            } else {
+                guard let file = args.option("from"), args.option("text") == nil else {
+                    throw Problem.message("This change requires the complete record. Provide --from JSON.")
+                }
+                resolution = try Codec.decode(Record.self, Data(contentsOf: args.url(file)))
+                guard resolution.id == id, versions.allSatisfy({ $0.kind == resolution.kind }) else {
+                    throw Problem.message("Keep the original record identity and type.")
+                }
+            }
+            let resolved = try library.resolve(resolution, heads: heads, author: "CLI", operation: op)
+            return try .success(RecordSummary(resolved, full: true))
         case "history":
             return try .success(library.history(args.id(args.argument(1))).map { RecordSummary($0) })
         case "receipt":

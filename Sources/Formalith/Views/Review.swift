@@ -215,6 +215,12 @@ struct MergePanel: View {
                 }
                 Toggle("Full JSON", isOn: $structured).disabled(requiresJSON)
             }
+            if let field = conflict, !structured {
+                if let file = field.file { Label(file, systemImage: "doc.text").font(.callout.monospaced()) }
+                if let block = field.block { Text("Section · " + block.uuidString.prefix(8)).subhead() }
+            } else if requiresJSON {
+                Text("Changes affect multiple fields or attachments. Compare the complete records before saving.").foregroundStyle(.secondary)
+            }
             HSplitView {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
@@ -248,14 +254,12 @@ struct MergePanel: View {
             .onChange(of: structured) { _, _ in reset() }
     }
 
-    private var requiresJSON: Bool {
-        guard let source else { return true }
-        return !(source.record.content.project != nil || source.record.content.note?.blocks.count == 1 || [.subject, .goal, .exercise].contains(source.kind))
-    }
+    private var conflict: TextConflict? { TextConflict(versions) }
+    private var requiresJSON: Bool { conflict == nil }
 
     private func present(_ item: Saved) -> String {
         if structured, let bytes = try? Codec.encode(item.record, pretty: true) { return String(decoding: bytes, as: UTF8.self) }
-        return item.record.content.note?.blocks.first?.text ?? item.record.text
+        return conflict?.value(item) ?? ""
     }
     private func reset() { combined = source.map(present) ?? "" }
 
@@ -266,7 +270,8 @@ struct MergePanel: View {
             if structured {
                 record = try Codec.decode(Record.self, combined.utf8Data)
                 guard record.id == source.id, record.kind == source.kind else { throw Problem.message("Keep the original ID and record type.") }
-            } else { try record.edit(text: combined) }
+            } else if let conflict { record = try conflict.resolve(source, replacement: combined) }
+            else { throw Problem.message("Reopen the comparison to inspect the changes.") }
             let lib = try desk.store()
             let saved = try lib.resolve(record, heads: versions.map(\.revision))
             desk.adopt(try lib.read())
@@ -276,7 +281,7 @@ struct MergePanel: View {
     }
 
     private func propose() {
-        guard let source, allowAssistance, !structured else { return }
+        guard let source, let conflict, allowAssistance, !structured else { return }
         let variants = versions
         let text = variants.map { "Version \($0.revision):\n" + present($0) }.joined(separator: "\n\n")
         guard text.count < 54_000 else { desk.report(Problem.message("Compare these lengthy versions manually.")); return }
@@ -291,8 +296,7 @@ struct MergePanel: View {
                 guard case .completed(let result) = event else { continue }
                 try Task.checkCancellation()
                 guard allowAssistance, !result.text.isEmpty else { return }
-                var candidate = source.record
-                try candidate.edit(text: result.text, author: "Agent")
+                let candidate = try conflict.resolve(source, replacement: result.text, author: "Agent")
                 let heads = variants.map(\.revision)
                 if settings.reviewChanges || AgentOptions.load().reviewChanges {
                     let proposal = try Proposal(candidate: candidate, target: source.ref, why: "Suggested merge of \(heads.count) versions",

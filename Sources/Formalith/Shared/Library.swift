@@ -126,11 +126,11 @@ final class Library: Sendable {
     }
 
     @discardableResult
-    func resolve(_ record: Record, heads: [String], author: String = "You") throws -> Saved {
+    func resolve(_ record: Record, heads: [String], author: String = "You", operation: UUID = UUID()) throws -> Saved {
         try record.validate()
         try read().validateParent(of: record)
         return try Saved(vault.resolve(record: record.id, heads: heads, payload: Codec.encode(record),
-                                       assets: record.assets, author: author))
+                                       assets: record.assets, author: author, operation: operation))
     }
 
     func data(_ value: FileValue) throws -> Data {
