@@ -9,6 +9,7 @@ enum CLI {
       formalith --workspace <folder> [--operation <UUID>] [--instance <UUID>] <command>
 
     init | doctor | observe | validate | refresh | merge <other-copy>
+    storage | clear-cache | backup NEW_DIRECTORY [--referenced-only]
     list [--kind KIND] [--goal ID] | show ID [--revision HASH] | history ID
     new goal|subject|note|conversation|exercise|manuscript|python|sage|notebook|lean TITLE [--goal ID] [--text TEXT]
     edit ID --base HASH (--text TEXT | --from PATH) [--file NAME | --block ID]
@@ -71,7 +72,7 @@ enum CLI {
                 }
                 return await CommandService(library: library, instance: UUID(), owner: "reader").handle(request)
             }
-            let reads = ["show", "list", "context", "validate", "receipt", "history", "search", "discover", "models", "trace"]
+            let reads = ["show", "list", "context", "validate", "storage", "receipt", "history", "search", "discover", "models", "trace"]
             if reads.contains(request.command) {
                 return await CommandService(library: library, instance: UUID(), owner: "reader").handle(request)
             }

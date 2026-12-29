@@ -188,6 +188,7 @@ struct WorkspaceDetails: View {
                         Text("Writer instance").subhead()
                         Text(id.uuidString).textSelection(.enabled).font(.caption.monospaced())
                     }
+                    WorkspaceStorageView(library: library).id(library.root)
                     Button("Merge another copy…") {
                         let panel = NSOpenPanel()
                         panel.canChooseFiles = false
@@ -342,6 +343,68 @@ struct EarlierPanel: View {
                 Text(verbatim: text ?? "").textSelection(.enabled).font(.system(size: 12, design: .monospaced))
                     .frame(maxWidth: .infinity, alignment: .leading)
             }.tableSurface()
+        }
+    }
+}
+
+private struct WorkspaceStorageView: View {
+    @EnvironmentObject var desk: Desk
+    let library: Library
+    @State private var usage: StorageReport?
+    @State private var message = ""
+    @State private var compact = false
+    @State private var busy = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Local storage").subhead()
+            if let usage {
+                Text("\(usage.saved.revisions) revisions · \(size(usage.saved.objectBytes + usage.saved.revisionBytes))")
+                Text("\(size(usage.searchCacheBytes)) of local search data").foregroundStyle(.secondary)
+                HStack {
+                    Button("Refresh") { Task { await refresh() } }
+                    Button("Clear cache") {
+                        desk.attempt { try SearchCache(library).trim(all: true); Task { await refresh() } }
+                    }.disabled(usage.searchCacheBytes == 0)
+                }
+                if usage.saved.unreferenced > 0 {
+                    Toggle("Leave unattached files out of the copy (\(size(usage.saved.unreferenced)))", isOn: $compact)
+                }
+                Text("Copies all revisions and attached files to a new workspace folder. Keep private copies in a location you control.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Button("Save verified copy…") { backup() }.disabled(!usage.saved.pending.isEmpty)
+                if !usage.saved.pending.isEmpty { Text("Waiting for complete files.").foregroundStyle(Color.rust) }
+            }
+            if !message.isEmpty { Text(message).font(.callout).textSelection(.enabled) }
+            if busy { ProgressView().controlSize(.small) }
+        }.disabled(busy).task { await refresh() }
+    }
+
+    private func size(_ bytes: Int64) -> String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
+
+    private func refresh() async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let lib = library
+            usage = try await Task.detached(priority: .utility) { try StorageReport(lib) }.value
+        } catch { message = error.localizedDescription }
+    }
+
+    private func backup() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = desk.title + " copy"
+        panel.canCreateDirectories = true
+        panel.prompt = "Save copy"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        busy = true
+        let referencedOnly = compact
+        desk.perform("Save workspace copy", finish: { busy = false }) { source in
+            let task = Task.detached(priority: .utility) { try source.vault.copy(to: url, referencedOnly: referencedOnly) }
+            let report = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
+            message = "Verified \(report.revisions) revisions and \(report.objects) attached files at \(url.path)"
+            desk.tell("Saved a verified workspace copy")
         }
     }
 }

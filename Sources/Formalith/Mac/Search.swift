@@ -27,8 +27,14 @@ enum PassageSearch {
     static func run(_ query: String, library: Library, entries: [Saved], literal: Bool,
                     progress: @Sendable (String) -> Void = { _ in }) throws -> SearchResults {
         guard !query.trimmed.isEmpty else { return SearchResults(engine: "Titles") }
+        return try SearchCache(library).withIndex { folder in
+            try search(query, library: library, entries: entries, literal: literal, folder: folder, progress: progress)
+        }
+    }
+
+    private static func search(_ query: String, library: Library, entries: [Saved], literal: Bool, folder: URL,
+                               progress: @Sendable (String) -> Void) throws -> SearchResults {
         var result = SearchResults(engine: literal ? "Literal scan" : "Tantivy")
-        let folder = Device.cache.appendingPathComponent(library.id.uuidString)
         let cache = folder.appendingPathComponent("search-v1")
         var batch: [Passage] = []
         for entry in entries.sorted(by: { $0.id.uuidString < $1.id.uuidString }) {
@@ -67,6 +73,7 @@ enum PassageSearch {
                       response.hits.allSatisfy({ batch.indices.contains($0.position) }) else {
                     throw Problem.message("Search returned a mismatched revision.")
                 }
+                try? manager.setAttributes([.modificationDate: Date()], ofItemAtPath: location.path)
                 result.passages = response.hits.map { snippet(batch[$0.position], query: query) }
                 return result
             } catch {

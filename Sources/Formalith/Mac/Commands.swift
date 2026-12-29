@@ -114,6 +114,13 @@ struct CommandService: Sendable {
             return try .success(Observation(workspace: library.id, instance: instance, owner: owner, root: library.root.path,
                                            records: state.current.count, pending: state.pending, conflicts: Array(state.conflicts.keys),
                                            review: state.reviewSteps.count, tools: Device.installed, selection: selection, jobs: jobs))
+        case "backup":
+            let directory = try args.url(args.argument(1))
+            return try .success(library.vault.copy(to: directory, referencedOnly: args.values.contains("--referenced-only")))
+        case "storage": return try .success(StorageReport(library))
+        case "clear-cache":
+            try SearchCache(library).trim(all: true)
+            return try .success(StorageReport(library))
         case "validate":
             let issues = try Set(library.vault.verifyIntegrity() + state.pending)
             guard issues.isEmpty else { throw Problem.message(issues.sorted().joined(separator: "\n")) }
