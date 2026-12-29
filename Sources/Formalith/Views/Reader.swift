@@ -133,6 +133,7 @@ struct ReaderPage: View {
                 Button("Source details") { desk.inspector = .details; desk.inspect = true }
             } label: { Image(systemName: "ellipsis.circle").frame(width: 22) }
                 .fixedSize().menuStyle(.borderlessButton).menuIndicator(.hidden)
+                .accessibilityLabel("Page actions").help("Page actions and other readings")
                 .popover(isPresented: $addingUnit) { unitEditor }
         }.padding(.horizontal, 8).frame(height: 38).background(Color.margin.opacity(0.65))
     }

@@ -34,7 +34,13 @@ struct AgentPane: View {
             }.padding(.horizontal, 13).padding(.vertical, 7)
             Divider()
             messages
-            if !desk.extraContext.isEmpty || desk.attachment != nil { attached }
+            if !desk.extraContext.isEmpty || desk.attachment != nil {
+                ViewThatFits(in: .vertical) {
+                    attached.fixedSize(horizontal: false, vertical: true)
+                    ScrollView { attached }
+                }.frame(maxHeight: min(235, desk.viewport.height * 0.25))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             composer
         }.background(expanded ? Color.parchment : Color(nsColor: .textBackgroundColor).opacity(0.65))
             .onChange(of: desk.attachment) { _, updated in
@@ -147,7 +153,7 @@ struct AgentPane: View {
                 if !ref.quote.isEmpty { Text(ref.quote).lineLimit(3).font(.caption).foregroundStyle(.secondary) }
                 if original { Toggle(desk.replyingTo == nil ? "Keep the answer on this passage" : "Update this annotation with the reply", isOn: $annotate).font(.caption) }
             }
-            ForEach(desk.readAlong, id: \.self) { link in
+            ForEach(desk.visibleReadings, id: \.self) { link in
                 HStack {
                     Image(systemName: "book.closed")
                     ReferenceButton(ref: link)
@@ -335,10 +341,8 @@ struct ContextPanel: View {
     @State private var inspecting = false
     @State private var preview: ContextManifest?
     @State private var failure: String?
-    private var request: ContextRequest {
-        .init(goal: desk.goal, selection: desk.attachment, chat: desk.activeChat,
-              additional: desk.extraContext, excluded: desk.excludedContext, companions: desk.readAlong)
-    }
+    @State private var automatic = Set<UUID>()
+    private var request: ContextRequest { desk.nextContext }
     private struct PreviewKey: Equatable {
         var request: ContextRequest
         var heads: [UUID: String]
@@ -352,7 +356,8 @@ struct ContextPanel: View {
                 Badge(desk.state.name(desk.goal))
                 if let preview {
                     let pages = preview.passages?.count ?? 0
-                    Text("\(preview.excerpts.count) records · \(pages) passages · \(preview.omitted) beyond limit").font(.caption)
+                    let count = preview.excerpts.count
+                    Text("\(count) \(count == 1 ? "record" : "records") · \(pages) \(pages == 1 ? "passage" : "passages") · \(preview.omitted) beyond limit").font(.caption)
                 } else if failure == nil { ProgressView().controlSize(.small) }
                 Spacer()
                 Toggle("Preview text", isOn: $inspecting)
@@ -388,7 +393,7 @@ struct ContextPanel: View {
             Text("Your message, recent chat and these excerpts go to the selected provider. Uncheck a record to omit it from this request. This keeps previous discussion and quotations in other records intact. Inspect the sent request on the reply.")
                 .font(.caption).foregroundStyle(.secondary)
             HStack {
-                Button("Reset context") { desk.extraContext = []; desk.excludedContext = []; desk.attachment = nil }
+                Button("Reset context") { automatic = []; desk.extraContext = []; desk.excludedContext = []; desk.attachment = nil }
                 Spacer()
                 Button("Done") { desk.panel = nil }.keyboardShortcut(.defaultAction)
             }
@@ -425,10 +430,11 @@ struct ContextPanel: View {
                             Toggle(item.title, isOn: Binding(get: { included[item.id] != nil }, set: { on in
                                 if on {
                                     desk.excludedContext.remove(item.id)
-                                    desk.extraContext.insert(item.id)
+                                    if automatic.remove(item.id) == nil && !desk.readAlong.contains(where: { $0.record == item.id }) {
+                                        desk.extraContext.insert(item.id)
+                                    }
                                 } else {
-                                    desk.readAlong.removeAll { $0.record == item.id }
-                                    desk.extraContext.remove(item.id)
+                                    if desk.extraContext.remove(item.id) == nil { automatic.insert(item.id) }
                                     desk.excludedContext.insert(item.id)
                                 }
                             })).lineLimit(1).disabled(desk.attachment?.record == item.id || preview == nil)

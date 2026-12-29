@@ -41,6 +41,14 @@ final class Desk: ObservableObject {
         didSet { if let ref = replyingTo, !extraContext.contains(ref.record) { replyingTo = nil } }
     }
     @Published var excludedContext: Set<UUID> = []
+    var nextContext: ContextRequest {
+        ContextRequest(goal: goal, selection: attachment, chat: activeChat,
+                       additional: extraContext, excluded: excludedContext, companions: readAlong)
+    }
+    var visibleReadings: [Reference] {
+        let request = nextContext
+        return readAlong.filter { !request.excludes($0.record) }
+    }
     @Published var composer = ""
     @Published var mode: TutorMode = .discuss
     @Published var additions: [Addition] = []
