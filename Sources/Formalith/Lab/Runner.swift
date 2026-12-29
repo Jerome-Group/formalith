@@ -83,7 +83,8 @@ struct Runner: Sendable {
                               goals: tasks, title: title, input: input)
         case .lean:
             let checked = try await engines.checkLean(source: text, project: leanProject, declaration: project.declaration.nonempty,
-                                                      path: project.root, limits: .init(timeout: 180))
+                                                      target: project.proofTarget?.nonempty, path: project.root, files: files,
+                                                      limits: .init(timeout: 300))
             var details = [String]()
             let verified = checked.fileChecked && !checked.containsHoles
             var trusted = verified
@@ -97,12 +98,21 @@ struct Runner: Sendable {
                 case .notATheorem: details.append("This declaration is not a theorem.")
                 }
                 trusted = verified && theorem.status == .kernelChecked
+                if let target = project.proofTarget?.nonempty {
+                    details.append("Requested type: " + target)
+                    let matches = theorem.matchesTarget == true
+                    details.append(matches ? "The types are definitionally equal." : "Target not established. Check the actual theorem type.")
+                    trusted = trusted && matches
+                } else {
+                    details.append("No separate target was supplied. Compare the type with your intended claim.")
+                }
             } else if project.declaration.nonempty != nil {
                 trusted = false
                 details.append("The named theorem could not be verified.")
             } else {
                 details.append(checked.fileChecked ? "File elaborated. Select a theorem to inspect axioms." : "Elaboration failed.")
             }
+            if !checked.dependencies.isEmpty { details.append("Local imports: " + checked.dependencies.joined(separator: ", ")) }
             if checked.containsHoles { details.append("The file contains unresolved proof holes.") }
             let versions = ["Lean": checked.leanVersion, "Mathlib manifest": checked.mathlibManifestRevision,
                             "Mathlib checkout": checked.mathlibCheckoutRevision].compactMapValues { $0 }
@@ -114,10 +124,16 @@ struct Runner: Sendable {
             if let audit = checked.auditRun {
                 files["declaration.log"] = audit.stdout + audit.stderr
             }
-            return try output(action: "Lean check", source: text, run: checked.run, success: trusted,
+            var result = try output(action: "Lean check", source: text, run: checked.run, success: trusted,
                               diagnostics: checked.diagnostics, value: details.joined(separator: "\n"),
                               versions: versions, files: files, goals: tasks, title: title, input: input,
                               incomplete: checked.fileChecked && !trusted)
+            if let audit = checked.auditRun, case .result(var saved) = result.record.content {
+                saved.finished = audit.finishedAt
+                if audit.outcome == .cancelled { saved.state = .cancelled }
+                result.record.content = .result(saved)
+            }
+            return result
         }
     }
 

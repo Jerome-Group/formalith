@@ -226,6 +226,14 @@ final class EnginesTests: XCTestCase {
         XCTAssertEqual(hole.declaration?.status, .containsHoles, hole.diagnostics.map(\.message).joined(separator: "\n"))
     }
 
+    func testLeanChecksTheActualTargetInsteadOfCertifyingAWeakerResult() async throws {
+        let (engine, project) = try lean()
+        let weaker = try await engine.checkLean(source: "theorem reflexive : (2 : Nat) = 2 := rfl", project: project,
+                                               declaration: "reflexive", target: "∀ n : Nat, n = n")
+        XCTAssertEqual(weaker.declaration?.status, .kernelChecked)
+        XCTAssertEqual(weaker.declaration?.matchesTarget, false)
+    }
+
     func testLeanAuditFlagsExtraAxiomAndCompilerErrorHasSourceLocation() async throws {
         let (engine, project) = try lean()
         let axiom = try await engine.checkLean(source: """
@@ -238,6 +246,26 @@ final class EnginesTests: XCTestCase {
                                               path: "work/Draft.lean")
         XCTAssertFalse(bad.fileChecked)
         XCTAssertEqual(bad.diagnostics.first(where: { $0.severity == .error })?.location?.path, "work/Draft.lean")
+    }
+
+    func testLeanBuildsOnlyImportedSnapshotsAndLocatesDependencyFailures() async throws {
+        let (engine, project) = try lean()
+        var files = [
+            "Example/Constants.lean": Data("def two : Nat := 2\n".utf8),
+            "Example/Lemmas.lean": Data("import Example.Constants\ntheorem two_eq : two = 2 := rfl\n".utf8),
+            "Other.lean": Data("this draft is not ready".utf8)
+        ]
+        let source = "import Example.Lemmas\ntheorem finalResult : two = 2 := by\n  exact two_eq\n"
+        let check = try await engine.checkLean(source: source, project: project, declaration: "finalResult", target: "two = 2", files: files)
+        XCTAssertEqual(check.declaration?.status, .kernelChecked, check.diagnostics.map(\.message).joined(separator: "\n"))
+        XCTAssertEqual(check.declaration?.matchesTarget, true)
+        XCTAssertEqual(check.dependencies, ["Example/Constants.lean", "Example/Lemmas.lean"])
+        let cursor = try await engine.inspectLean(source: source, project: project, line: 3, column: 3, files: files)
+        XCTAssertTrue(cursor.goals?.first?.contains("two = 2") == true, cursor.diagnostics.map(\.message).joined(separator: "\n"))
+        files["Example/Constants.lean"] = Data("def two : Nat := 3\n".utf8)
+        let failed = try await engine.checkLean(source: source, project: project, declaration: "finalResult", target: "two = 2", files: files)
+        XCTAssertFalse(failed.fileChecked)
+        XCTAssertEqual(failed.diagnostics.first { $0.severity == .error }?.location?.path, "Example/Lemmas.lean")
     }
 
     func testLeanLanguageServerReturnsGoalsAtCursor() async throws {

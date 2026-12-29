@@ -95,6 +95,18 @@ struct CommandService: Sendable {
             let value = try library.save(record, base: base, author: author, operation: op)
             return try .success(RecordSummary(value, full: true))
         }
+        func bindProof(_ record: inout Record, customSource: Bool = false) throws {
+            let declaration = args.option("declaration")
+            let target = args.option("target")
+            if declaration == nil && target == nil && !customSource { return }
+            guard case .project(var project) = record.content, project.language == .lean else {
+                throw Problem.message("Choose a Lean project to set a target.")
+            }
+            if customSource { project.declaration = ""; project.proofTarget = nil }
+            if let declaration { project.declaration = declaration.trimmed }
+            if let target { project.proofTarget = target.nonempty }
+            record.content = .project(project)
+        }
         let goal = try args.option("goal").map(args.id)
         if let goal, state.current[goal]?.kind != .goal { throw Problem.message("Unknown work goal.") }
         switch request.command {
@@ -116,6 +128,7 @@ struct CommandService: Sendable {
             record.id = op
             if kind == .note { record.content = .note(Note(originGoal: goal, blocks: [Block(id: op)])) }
             if let text = args.option("text") { try record.edit(text: text) }
+            try bindProof(&record, customSource: kind == .lean && args.option("text") != nil)
             return try saved(record)
         case "show":
             let current = try item()
@@ -129,8 +142,12 @@ struct CommandService: Sendable {
             var edited = try library.dereference(Reference(record: current.id, revision: base)).record
             let text: String
             if let file = args.option("from") { text = try String(contentsOf: args.url(file), encoding: .utf8) }
-            else { text = try args.required("text") }
+            else if args.option("text") == nil && (args.option("declaration") != nil || args.option("target") != nil) {
+                try bindProof(&edited)
+                return try saved(edited, base)
+            } else { text = try args.required("text") }
             try edited.edit(text: text, file: args.option("file"), block: args.option("block").map(args.id), author: "CLI")
+            try bindProof(&edited)
             return try saved(edited, base)
         case "replace":
             let id = try args.id(args.argument(1))
@@ -182,11 +199,14 @@ struct CommandService: Sendable {
         case "lean-goals":
             let source = try item()
             guard case .project(let project) = source.record.content, project.language == .lean else { throw Problem.message("Open a Lean file.") }
-            let line = Int(try args.required("line")) ?? 1
-            let column = Int(try args.required("column")) ?? 1
-            let details = try await Device.engines.inspectLean(source: source.record.text, project: Device.leanProject,
-                                                              line: line, column: column, path: project.root)
-            return try .success(["goals": details.goals ?? [], "diagnostics": details.diagnostics.map(\.description),
+            guard source.revision == (try args.required("base")) else { throw Problem.message("The requested revision has changed.") }
+            let path = args.option("file") ?? project.root
+            guard let contents = project.files[path]?.text, path.hasSuffix(".lean") else { throw Problem.message("Choose a Lean source file.") }
+            let line = Int(try args.required("line")) ?? 0
+            let column = Int(try args.required("column")) ?? 0
+            let details = try await Device.engines.inspectLean(source: contents, project: Device.leanProject,
+                                                              line: line, column: column, path: path, files: library.files(project))
+            return try .success(["goals": details.goals ?? [], "state": [details.goals == nil ? "unavailable" : "reported"], "diagnostics": details.diagnostics.map(\.description),
                                  "completions": details.completions.map(\.label), "expectedType": [details.expectedType ?? ""]])
         case "merge", "refresh":
             let after = try request.command == "merge" ? library.merge(args.url(args.argument(1))) : library.reconcile()

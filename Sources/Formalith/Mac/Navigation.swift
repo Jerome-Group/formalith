@@ -183,6 +183,7 @@ extension Desk {
     }
 
     func close(_ screen: Screen) {
+        endSession(screen)
         tabs.removeAll { $0 == screen }
         if screen == location.screen { visit(tabs.last ?? .home) }
     }
@@ -196,7 +197,7 @@ extension Desk {
         location = next
         attachment = next.anchor
         if case .item = next.screen, !tabs.contains(next.screen) { tabs.append(next.screen) }
-        if tabs.count > 16 { tabs.removeFirst() }
+        if tabs.count > 16 { endSession(tabs.removeFirst()) }
         remember()
     }
 

@@ -10,6 +10,7 @@ public struct LeanDeclaration: Sendable {
 
     public let name: String
     public let statement: String
+    public let matchesTarget: Bool?
     public let axioms: [String]
     public let status: Status
 }
@@ -17,6 +18,7 @@ public struct LeanDeclaration: Sendable {
 public struct LeanCheck: Sendable {
     public let path: String
     public let leanVersion: String?
+    public let dependencies: [String]
     public let mathlibManifestRevision: String?
     public let mathlibCheckoutRevision: String?
     public let diagnostics: [EngineDiagnostic]
@@ -45,6 +47,7 @@ private struct LeanCompilerMessage: Decodable {
 
 private struct LeanAudit: Decodable {
     let theorem: Bool
+    let matchesTarget: Bool?
     let type: String
     let unsafe: Bool
     let axioms: [String]
@@ -55,10 +58,15 @@ extension Engines {
         source: String,
         project: URL,
         declaration: String? = nil,
+        target: String? = nil,
         path: String = "Main.lean",
-        limits: RunLimits = .init(timeout: 120)
+        files: [String: Data] = [:],
+        limits: RunLimits = .init(timeout: 180)
     ) async throws -> LeanCheck {
         try Scratch.validate(path)
+        if let target, declaration == nil || target.utf8.count > 8192 || target.contains("\0") {
+            throw EngineError.invalidInput("A target needs a named declaration and a type of at most 8192 bytes.")
+        }
         if let declaration {
             guard declaration.utf8.count <= 512, declaration.split(separator: ".", omittingEmptySubsequences: false).allSatisfy({
                 guard let first = $0.first, first.isLetter || first == "_" else { return false }
@@ -68,50 +76,28 @@ extension Engines {
             }
         }
         let project = try LeanProject(project, configuration: configuration)
-        let scratch = try Scratch(files: ["FormalithSnapshot.lean": Data(source.utf8)])
-        defer { scratch.remove() }
-        let file = try scratch.file("FormalithSnapshot.lean")
-        let olean = try scratch.file("FormalithSnapshot.olean")
-        let elapsed = ContinuousClock()
-        let start = elapsed.now
-        let arguments = ["--json", "--root=\(scratch.root.path)"]
-            + (declaration == nil ? [] : ["-o", olean.path]) + [file.path]
-        let run = try await project.run(
-            ["/bin/sh", "-c", #"lean --version && exec lean "$@""#, "formalith"] + arguments,
-            limits: limits
-        )
-        var diagnostics = compilerMessages(run).map { message in
-            EngineDiagnostic(
-                .init(rawValue: message.severity) ?? .information,
-                message.data,
-                location: message.pos.line > 0
-                    ? SourceLocation(path: path, line: message.pos.line, column: message.pos.column + 1)
-                    : nil
-            )
-        }
+        let snapshot = try LeanSnapshot(source: source, path: path, files: files, limits: limits)
+        defer { snapshot.scratch.remove() }
+        let dependencies = try await snapshot.dependencies(in: project)
+        let run = try await snapshot.compile(dependencies, in: project, includeMain: true, audit: declaration != nil)
+        var diagnostics = leanDiagnostics(run, snapshot)
         diagnostics += runDiagnostic(run, operation: "Lean compilation", existing: diagnostics)
         let version = run.standardOutput.components(separatedBy: .newlines).first { $0.hasPrefix("Lean (version ") }
 
         var checked: LeanDeclaration?
         var auditRun: ToolRun?
         if run.succeeded, let declaration {
-            let code = leanAuditSource(target: declaration)
-            let audit = try scratch.file("FormalithAudit.lean")
+            let code = leanAuditSource(target: declaration, expected: target)
+            let audit = try snapshot.scratch.file(LeanSnapshot.audit)
             try Data(code.utf8).write(to: audit, options: [.withoutOverwriting])
-            let time = start.duration(to: elapsed.now).components
-            let remaining = limits.timeout - Double(time.seconds) - Double(time.attoseconds) / 1e18
-            if remaining <= 0 {
+            if snapshot.remaining.timeout <= 0 {
                 diagnostics.append(.init(.error, "Lean declaration audit exceeded its time limit."))
             } else {
-                let run = try await project.run(
-                    [
-                        "/bin/sh", "-c",
-                        #"LEAN_PATH="$1${LEAN_PATH:+:$LEAN_PATH}"; export LEAN_PATH; shift; leanchecker --silent FormalithSnapshot && exec lean "$@""#,
-                        "formalith", scratch.root.path, "--json", "--root=\(scratch.root.path)", audit.path,
-                    ],
-                    limits: .init(timeout: remaining, maximumOutputBytes: limits.maximumOutputBytes,
-                                  maximumArtifactBytes: limits.maximumArtifactBytes)
-                )
+                let modules = dependencies.map { String($0.dropLast(5)).replacingOccurrences(of: "/", with: ".") }
+                let run = try await snapshot.run(project, script: #"""
+                    leanchecker --silent "$@" FormalithSnapshot
+                    exec lean --json --root="$root" "$root/FormalithAudit.lean"
+                    """#, arguments: modules)
                 auditRun = run
                 let messages = compilerMessages(run)
                 if run.succeeded, let receipt = messages.lazy.compactMap({
@@ -127,7 +113,7 @@ extension Engines {
                     } else {
                         status = .kernelChecked
                     }
-                    checked = LeanDeclaration(name: declaration, statement: receipt.type, axioms: receipt.axioms, status: status)
+                    checked = LeanDeclaration(name: declaration, statement: receipt.type, matchesTarget: receipt.matchesTarget, axioms: receipt.axioms, status: status)
                 } else {
                     diagnostics += messages.filter { $0.severity == "error" }.map {
                         .init(.error, "Declaration audit: \($0.data)")
@@ -143,7 +129,7 @@ extension Engines {
 
         let mathlib = project.mathlibPackage
         return LeanCheck(
-            path: path, leanVersion: version, mathlibManifestRevision: mathlib?.revision,
+            path: path, leanVersion: version, dependencies: dependencies, mathlibManifestRevision: mathlib?.revision,
             mathlibCheckoutRevision: await project.checkoutRevision(of: mathlib),
             diagnostics: diagnostics, declaration: checked, run: run, auditRun: auditRun
         )
@@ -199,6 +185,18 @@ struct LeanProject {
     }
 }
 
+func leanDiagnostics(_ run: ToolRun, _ snapshot: LeanSnapshot) -> [EngineDiagnostic] {
+    compilerMessages(run).map { message in
+        EngineDiagnostic(
+            .init(rawValue: message.severity) ?? .information,
+            message.data,
+            location: message.pos.line > 0
+                ? SourceLocation(path: snapshot.displayPath(message.fileName), line: message.pos.line, column: message.pos.column + 1)
+                : nil
+        )
+    }
+}
+
 private func compilerMessages(_ run: ToolRun) -> [LeanCompilerMessage] {
     let decoder = JSONDecoder()
     return run.standardOutput.split(separator: "\n").compactMap {
@@ -206,8 +204,11 @@ private func compilerMessages(_ run: ToolRun) -> [LeanCompilerMessage] {
     }
 }
 
-private func leanAuditSource(target: String) -> String {
-    """
+private func leanAuditSource(target: String, expected: String?) -> String {
+    let escaped = (expected ?? "").replacingOccurrences(of: "\\", with: "\\\\")
+        .replacingOccurrences(of: "\"", with: "\\\"").replacingOccurrences(of: "\n", with: "\\n")
+        .replacingOccurrences(of: "\r", with: "\\r").replacingOccurrences(of: "\t", with: "\\t")
+    return """
     import Lean
     import FormalithSnapshot
 
@@ -220,10 +221,20 @@ private func leanAuditSource(target: String) -> String {
       let owner := env.getModuleIdxFor? target |>.bind (env.header.moduleNames[·]!)
       unless owner == some `FormalithSnapshot do
         throwError "The declaration comes from a dependency."
+      let asked := "\(escaped)"
+      let matched ← if asked.isEmpty then pure none else do
+        let .ok stx := Parser.runParserCategory env \u{60}term asked
+          | throwError "Cannot parse the target. Enter the whole type with qualified names."
+        let expected ← Elab.Term.elabType stx
+        Elab.Term.synthesizeSyntheticMVarsNoPostponing
+        let expected ← instantiateMVars expected
+        if expected.hasMVar || expected.hasSorry then throwError "The target contains unresolved placeholders."
+        pure (some (← Meta.isDefEq info.type expected))
       let type ← Meta.ppExpr info.type
       let axioms ← collectAxioms target
       logInfo <| toString <| Json.mkObj [
         ("theorem", toJson info.isTheorem),
+        ("matchesTarget", toJson matched),
         ("type", toJson (toString type)),
         ("unsafe", toJson info.isUnsafe),
         ("axioms", toJson (axioms.map Name.toString))]

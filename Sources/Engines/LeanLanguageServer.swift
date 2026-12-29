@@ -23,7 +23,8 @@ extension Engines {
         line: Int,
         column: Int,
         path: String = "Main.lean",
-        limits: RunLimits = .init(timeout: 40)
+        files: [String: Data] = [:],
+        limits: RunLimits = .init(timeout: 135)
     ) async throws -> LeanInspection {
         try Scratch.validate(path)
         let lines = source.components(separatedBy: "\n")
@@ -31,13 +32,22 @@ extension Engines {
             throw EngineError.invalidInput("Select a location inside the Lean source.")
         }
         let project = try LeanProject(project, configuration: configuration)
-        let scratch = try Scratch(files: ["FormalithSnapshot.lean": Data(source.utf8)])
-        defer { scratch.remove() }
+        let snapshot = try LeanSnapshot(source: source, path: path, files: files, limits: limits)
+        defer { snapshot.scratch.remove() }
+        let dependencies = try await snapshot.dependencies(in: project)
+        if !dependencies.isEmpty {
+            let build = try await snapshot.compile(dependencies, in: project, includeMain: false, audit: false)
+            if !build.succeeded {
+                var problems = leanDiagnostics(build, snapshot)
+                problems += runDiagnostic(build, operation: "Building imports", existing: problems)
+                return LeanInspection(goals: nil, expectedType: nil, completions: [], diagnostics: problems, run: build)
+            }
+        }
         let exchange = LeanLanguageExchange(
-            directory: project.directory, document: try scratch.file("FormalithSnapshot.lean"), path: path,
+            directory: project.directory, document: try snapshot.scratch.file(LeanSnapshot.main), path: path,
             source: source, line: line - 1, column: column - 1
         )
-        let run = try await project.run(["lean", "--server"], limits: limits, exchange: exchange)
+        let run = try await snapshot.run(project, script: "exec lean --server", arguments: [], exchange: exchange)
         let diagnostics = exchange.diagnostics + runDiagnostic(run, operation: "Lean language server", existing: exchange.diagnostics)
         return LeanInspection(goals: exchange.goals, expectedType: exchange.expectedType,
                               completions: exchange.completions, diagnostics: diagnostics, run: run)

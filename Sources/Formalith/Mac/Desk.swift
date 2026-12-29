@@ -34,10 +34,14 @@ final class Desk: ObservableObject {
     @Published var clip: Reference?
     @Published var showWelcome = false
     private var projectSessions: [UUID: ProjectSession] = [:]
+    func endSession(_ screen: Screen) {
+        if let id = screen.record, let session = projectSessions.removeValue(forKey: id) { session.end() }
+    }
+
     func session(_ id: UUID) -> ProjectSession {
         if let value = projectSessions[id] { return value }
         if projectSessions.count >= 8, let old = projectSessions.first(where: { $0.value.job == nil && $0.key != id }) {
-            old.value.pause()
+            old.value.end()
             projectSessions.removeValue(forKey: old.key)
         }
         let value = ProjectSession()
@@ -132,6 +136,7 @@ final class Desk: ObservableObject {
                 activeBlock = nil
                 activeChat = defaultChat(nil)?.id
                 trust = []
+                for session in projectSessions.values { session.end() }
                 projectSessions.removeAll()
                 showWelcome = false
                 lastSync = Date()

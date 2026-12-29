@@ -12,6 +12,7 @@ struct ProjectPage: View {
     @AppStorage("editor.preview") var suggestions = false
     @State private var panel: EditorPanel?
     @State private var pending: Execution?
+    @State private var reviewCopy: Project?
     @State private var returning: ProjectReturn?
     @State private var manuscriptAction = false
     @State private var trustedSuggestions = false
@@ -26,6 +27,7 @@ struct ProjectPage: View {
         let selected = path
         return Binding(get: { project.files[selected]?.text ?? "" }, set: { value in
             guard project.files[selected]?.text != nil else { return }
+            session.typing(in: project, path: selected, text: value)
             project.files[selected] = .text(value)
         })
     }
@@ -63,19 +65,25 @@ struct ProjectPage: View {
             }
         }
         .sheet(item: $pending) { choice in
-            ExecutionConsent(project: project, request: choice) {
-                session.trusted = true
+            ExecutionConsent(project: reviewCopy ?? project) {
                 pending = nil
+                guard let reviewCopy, project == reviewCopy else {
+                    desk.tell("Project changed. Review the current version first.")
+                    return
+                }
+                session.trust(reviewCopy)
                 execute(choice)
             }
         }
         .onAppear {
+            session.invalidateIfNeeded(project)
             session.setup(item, anchor: desk.location.anchor)
             if session.job == nil, latest != nil && !manuscript { session.footer = !notebook }
         }
         .onChange(of: desk.location.anchor) { _, next in session.setup(item, anchor: next) }
         .onChange(of: session.path) { _, _ in session.dismissSuggestion(); session.cancelInspection(); session.insight = nil }
         .onChange(of: project.files) { before, after in
+            session.invalidateIfNeeded(project)
             session.dismissSuggestion()
             if after[path] == nil { session.path = project.root }
             if manuscript && auto && before != after { session.queueBuild(item.id, desk: desk) }
@@ -170,7 +178,14 @@ struct ProjectPage: View {
                     Toggle("Live", isOn: Binding(get: { session.live }, set: { enabled in
                         if enabled { execute(.live) } else { session.live = false; session.cancelInspection() }
                     }))
-                }.padding(8)
+                }.padding(.horizontal, 8).padding(.top, 8)
+                HStack {
+                    Text("Target").subhead()
+                    TextField("Optional type, e.g. ∀ x : ℝ, x + 0 = x", text: Binding(
+                        get: { project.proofTarget ?? "" }, set: { project.proofTarget = $0.isEmpty ? nil : $0 }
+                    ), axis: .vertical).lineLimit(1...4).textFieldStyle(.roundedBorder)
+                    Image(systemName: "info.circle").help("Lean compares the whole theorem type against this closed proposition. Use qualified names and explicit binders.")
+                }.padding(.horizontal, 8).padding(.bottom, 8)
             }
             if file?.text != nil {
                 EditorSurface(value: text, cursor: session.cursor, language: (path as NSString).pathExtension.lowercased(),
@@ -215,7 +230,7 @@ struct ProjectPage: View {
     }
 
     private func execute(_ request: Execution) {
-        if !manuscript && !session.trusted { pending = request; return }
+        if !manuscript && !session.permits(project) { reviewCopy = project; pending = request; return }
         switch request {
         case .run(let cell, let kernel): session.run(item.id, desk: desk, through: cell, kernel: kernel)
         case .inspect: session.inspect(item, wait: false)
@@ -288,7 +303,6 @@ struct ProjectPage: View {
 
 private struct ExecutionConsent: View {
     let project: Project
-    let request: ProjectPage.Execution
     var allow: () -> Void
     @Environment(\.dismiss) private var dismiss
     var body: some View {
@@ -296,7 +310,7 @@ private struct ExecutionConsent: View {
             SheetTop("Run \(project.language.rawValue) on this Mac?")
             Text("The selected project and its dependencies can access files and the network with your Mac account permissions. Only run code you trust.")
             Text("\(project.root) · \(project.files.count) files").font(.callout.monospaced())
-            Text("This enables manual runs and any live checks you request for this project until you close its session.")
+            Text("Trust continues as you type. Closing the document or changing its files elsewhere requires a new review.")
                 .font(.callout).foregroundStyle(.secondary)
             HStack {
                 Button("Cancel") { dismiss() }

@@ -316,6 +316,7 @@ struct Project: Codable, Hashable, Sendable {
     var files: [String: FileValue]
     var citations: [Citation] = []
     var declaration = ""
+    var proofTarget: String?
     var remarks: [Remark] = []
 
     struct Citation: Codable, Identifiable, Hashable, Sendable {

@@ -18,12 +18,12 @@ enum CLI {
     export ID NEW_DIRECTORY [--format original|json|bib|ris|pdf|reviewPDF|overleaf]
     annotate SOURCE_ID --page N --quote TEXT --text IDEA [--goal ID]
     calculate EXPRESSION [--goal ID] | run PROJECT_ID --base HASH [--kernel NAME]
-    lean-goals ID --line N --column N | ask CHAT_ID QUESTION [--source ID --page N]
+    For Lean new/edit, set --declaration NAME and optionally --target TYPE\n    lean-goals ID --base HASH --line N --column N [--file NAME] | ask CHAT_ID QUESTION [--source ID --page N]
     ask options: --mode MODE --annotate --review --full --goal ID
     trace CHAT_ID TURN_ID | review PROPOSAL_ID accept|decline --base HASH
     select ID | jobs | cancel JOB_ID | models
 
-    Keep the operation ID for retry or receipt lookup. An explicit run executes the
+    Keep the operation ID for retry or receipt lookup. Both run and lean-goals execute the
     selected code on this Mac. Inspect the saved result state and diagnostics.
     """
 
@@ -62,7 +62,7 @@ enum CLI {
                 }
                 return await CommandService(library: library, instance: UUID(), owner: "reader").handle(request)
             }
-            let reads = ["show", "list", "context", "validate", "receipt", "history", "search", "discover", "models", "lean-goals", "trace"]
+            let reads = ["show", "list", "context", "validate", "receipt", "history", "search", "discover", "models", "trace"]
             if reads.contains(request.command) {
                 return await CommandService(library: library, instance: UUID(), owner: "reader").handle(request)
             }
