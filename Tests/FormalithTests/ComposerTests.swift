@@ -135,6 +135,19 @@ final class ComposerTests: XCTestCase {
         XCTAssertEqual(desk.composer, "Keep this")
     }
 
+    func testOpenAtAQuestionThenFollowAfterScrollingToTheEnd() {
+        let id = UUID()
+        var view = ChatPosition(turn: id)
+        XCTAssertFalse(view.following)
+        view.moved(to: 0, range: 0)
+        XCTAssertEqual(view.turn, id)
+        view.moved(to: 37, range: 90)
+        XCTAssertNil(view.turn)
+        XCTAssertEqual(view.offset, 37)
+        view.moved(to: 90, range: 90)
+        XCTAssertTrue(view.following)
+    }
+
     func testReadingAwayPausesFollowAndManualPauseSurvivesAtTail() {
         var view = ChatPosition()
         view.moved(to: 80, range: 100)

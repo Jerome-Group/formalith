@@ -12,10 +12,12 @@ struct TranscriptState: Codable, Equatable {
 struct ChatPosition {
     var offset: CGFloat?
     var paused = false
-    var following: Bool { offset == nil && !paused }
+    var turn: UUID?
+    var following: Bool { offset == nil && !paused && turn == nil }
 
     mutating func moved(to y: CGFloat, range: CGFloat) {
         guard range > 0 else { return }
+        turn = nil
         let value = min(range, max(0, y))
         offset = !paused && value >= range - 3 ? nil : value
     }
@@ -25,7 +27,6 @@ struct ChatScroll: NSViewRepresentable {
     let desk: Desk
     let chat: UUID
     @Binding var follow: Bool
-    let anchor: UUID?
     let jump: (UUID) -> Void
 
     func makeNSView(context: Context) -> Probe { Probe(self) }
@@ -42,7 +43,6 @@ struct ChatScroll: NSViewRepresentable {
         var live = false
         var aligning = false
         var queued = false
-        var target: UUID?
         var position: ChatPosition {
             get { owner.desk.chatPositions[owner.chat] ?? ChatPosition() }
             set { owner.desk.chatPositions[owner.chat] = newValue }
@@ -50,7 +50,6 @@ struct ChatScroll: NSViewRepresentable {
 
         init(_ owner: ChatScroll) {
             self.owner = owner
-            target = owner.anchor
             super.init(frame: .zero)
         }
 
@@ -80,10 +79,7 @@ struct ChatScroll: NSViewRepresentable {
         }
 
         func update(_ current: ChatScroll) {
-            let different = owner.chat != current.chat || owner.anchor != current.anchor
             owner = current
-            if different { target = owner.anchor }
-            if position.following && owner.follow { target = nil }
             align()
         }
 
@@ -94,8 +90,9 @@ struct ChatScroll: NSViewRepresentable {
 
         func pause() {
             position = ChatPosition(offset: offset, paused: true)
-            target = nil
         }
+
+        func revealTurn() { align() }
 
         private var range: CGFloat {
             guard let scroll else { return 0 }
@@ -108,7 +105,7 @@ struct ChatScroll: NSViewRepresentable {
             return scroll.documentView?.isFlipped == false ? range - y : y
         }
 
-        @objc private func begin() { live = true; target = nil }
+        @objc private func begin() { live = true }
         @objc private func end() { moved(); live = false }
         @objc private func resized() { align() }
 
@@ -120,7 +117,6 @@ struct ChatScroll: NSViewRepresentable {
 
         @objc private func moved() {
             guard !aligning, let scroll, scroll.window != nil else { return }
-            target = nil
             position.moved(to: offset, range: range)
             if owner.follow != position.following { owner.follow = position.following }
         }
@@ -134,7 +130,7 @@ struct ChatScroll: NSViewRepresentable {
                 guard !self.live, let scroll = self.scroll, scroll.window != nil, self.owner.chat == self.owner.desk.activeChat else { return }
                 self.aligning = true
                 defer { self.aligning = false }
-                if let target = self.target {
+                if let target = self.position.turn {
                     self.owner.jump(target)
                 } else {
                     let y = min(self.range, self.position.offset ?? self.range)

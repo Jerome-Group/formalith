@@ -6,9 +6,10 @@ html, body { margin: 0; padding: 0; background: transparent; overflow-y: hidden 
 main { display: flow-root; padding: 1px 1px 3px; font: 14px/1.54 -apple-system, sans-serif;
   overflow-wrap: anywhere; color: var(--ink); -webkit-text-size-adjust: none }
 main.reading { font-family: "New York", "Iowan Old Style", Palatino, Georgia, serif; line-height: 1.58 }
-p, ol, ul, blockquote, pre, hr, table, .formula { margin: .58em 0 }
+p, ol, ul, blockquote, pre, hr, table { margin: .58em 0 }
 section { position: relative; padding: 3px 5px; margin: 0 0 .6em; border-radius: 5px }
-section[data-id]:hover, section.current { background-color: var(--tint); box-shadow: inset 2px 0 0 var(--accent) }
+section[data-id]:hover { background-color: var(--tint) }
+section.current { box-shadow: inset 2px 0 0 var(--accent) }
 :is(section,main,blockquote) > :first-child { margin-top: 0 }
 :is(section,main,blockquote) > :last-child { margin-bottom: 0 }
 h1, h2, h3, h4, h5, h6 { margin: 1.15em 0 .3em; line-height: 1.23; letter-spacing: -.018em; font-weight: 600 }
@@ -29,7 +30,10 @@ hr { border: 0; border-top: 1px solid var(--rule) }
 table { display: block; overflow: auto; border-collapse: collapse; font-size: .96em }
 th,td { border: 1px solid var(--rule); padding: .24em .58em; overflow-wrap: normal; hyphens: auto }
 .katex { font-size: 1.09em; overflow-wrap: normal }
-.katex-display { margin: 0; padding: .35em 0; overflow-x: auto; overflow-y: hidden }
+.katex-display { margin: .4em 0; padding: .35em 0; overflow-x: auto; overflow-y: hidden }
 .katex-display > .katex { min-width: max-content; padding: 2px }
 .katex-error { white-space: pre-wrap; font-family: Menlo, monospace; font-size: .9em }
 ::selection { background: #38a98945 }
+
+.math-inline { display: inline-block; vertical-align: middle; max-width: 100%; overflow: auto hidden; }
+.math-inline > .katex { white-space: nowrap; }

@@ -59,6 +59,13 @@ struct AgentPane: View {
             HStack(spacing: 5) {
                 Menu {
                     Button("New chat") { desk.newChat(expanded: expanded) }
+                    if !turns.isEmpty {
+                        Menu("Jump to question") {
+                            ForEach(Array(turns.enumerated()), id: \.element.id) { index, turn in
+                                Button("\(index + 1). " + turn.question.clipped(70)) { read(from: turn.id) }
+                            }
+                        }
+                    }
                     Divider()
                     ForEach(desk.state.records(.conversation, goal: desk.goal)) { chat in
                         Button(chat.title) { desk.chooseChat(chat, expanded: expanded) }
@@ -67,6 +74,14 @@ struct AgentPane: View {
                     Label(desk.chat?.title ?? "New chat", systemImage: "bubble.left").lineLimit(1)
                 }.menuStyle(.borderlessButton)
                 Spacer()
+                if !turns.isEmpty {
+                    Glyph(follow ? "Pause follow" : "Follow latest", follow ? "pause.circle" : "arrow.down.circle") {
+                        follow.toggle()
+                        if follow {
+                            if let id = desk.activeChat { desk.chatPositions[id] = nil }
+                        } else { desk.transcript?.pause() }
+                    }
+                }
                 studyMenu
                 if !expanded, let id = desk.activeChat { Glyph("Expand chat", "arrow.up.left.and.arrow.down.right") { desk.visit(.item(id)) } }
                 Glyph("New chat", "square.and.pencil") { desk.newChat(expanded: expanded) }
@@ -139,6 +154,14 @@ struct AgentPane: View {
             .id(turn.id)
     }
 
+    private func read(from turn: UUID) {
+        guard let chat = desk.activeChat, let offset = turns.firstIndex(where: { $0.id == turn }) else { return }
+        preload = max(preload, turns.count - offset)
+        follow = false
+        desk.chatPositions[chat] = ChatPosition(turn: turn)
+        if let transcript = desk.transcript, transcript.owner.chat == chat { transcript.revealTurn() }
+    }
+
     private var messages: some View {
         ScrollViewReader { reader in
             ScrollView {
@@ -162,7 +185,7 @@ struct AgentPane: View {
                 }.padding(15).frame(maxWidth: 830, alignment: .leading).frame(maxWidth: .infinity)
                     .background {
                         if let id = desk.activeChat {
-                            ChatScroll(desk: desk, chat: id, follow: $follow, anchor: desk.location.anchor?.record == id ? desk.location.anchor?.block : nil) {
+                            ChatScroll(desk: desk, chat: id, follow: $follow) {
                                 reader.scrollTo($0, anchor: .top)
                             }.id(id)
                         }
@@ -170,29 +193,21 @@ struct AgentPane: View {
             }
             .onChange(of: desk.activeChat, initial: true) { _, _ in
                 preload = 12
-                follow = desk.activeChat.flatMap { desk.chatPositions[$0]?.following } ?? true
-                if follow, desk.location.anchor?.block == nil { DispatchQueue.main.async { reader.scrollTo("tail", anchor: .bottom) } }
+                guard let id = desk.activeChat else { follow = true; return }
+                if let position = desk.chatPositions[id] {
+                    if let turn = position.turn { read(from: turn) }
+                    else { follow = position.following }
+                } else if !running, let last = turns.last, last.status == .finished {
+                    read(from: last.id)
+                } else { follow = true }
             }
             .onChange(of: desk.location.anchor, initial: true) { _, anchor in
                 guard let anchor, anchor.record == desk.activeChat, let turn = anchor.block else { return }
-                if let offset = turns.firstIndex(where: { $0.id == turn }) { preload = max(preload, turns.count - offset) }
-                follow = false
-                desk.chatPositions[anchor.record] = ChatPosition(paused: true)
-                DispatchQueue.main.async { reader.scrollTo(turn, anchor: .top) }
+                read(from: turn)
             }
             .onChange(of: turns.last?.id) { _, _ in if follow { reader.scrollTo("tail", anchor: .bottom) } }
             .onChange(of: stream.count) { _, _ in if follow { reader.scrollTo("tail", anchor: .bottom) } }
-            .overlay(alignment: .bottomTrailing) {
-                if !turns.isEmpty {
-                    Glyph(follow ? "Pause follow" : "Follow latest", follow ? "pause.circle" : "arrow.down.circle") {
-                        follow.toggle()
-                        if follow {
-                            if let id = desk.activeChat { desk.chatPositions[id] = nil }
-                            reader.scrollTo("tail", anchor: .bottom)
-                        } else { desk.transcript?.pause() }
-                    }.background(.thinMaterial, in: Circle()).padding(7)
-                }
-            }
+            .onChange(of: follow) { _, value in if value { reader.scrollTo("tail", anchor: .bottom) } }
         }
     }
 
@@ -346,7 +361,11 @@ private struct TurnView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     if let passage = turn.passage { ReferenceButton(ref: passage) }
                     ForEach(turn.companions ?? [], id: \.self) { link in ReferenceButton(ref: link) }
-                    Text(verbatim: turn.question).font(.system(size: chatSize)).textSelection(.enabled).lineSpacing(3)
+                    if turn.question.contains("$") || turn.question.contains("\\(") || turn.question.contains("\\[") {
+                        MathPaper(turn.question, size: chatSize)
+                    } else {
+                        Text(verbatim: turn.question).font(.system(size: chatSize)).textSelection(.enabled).lineSpacing(3)
+                    }
                 }.padding(.horizontal, 12).padding(.vertical, 9).background(Color.chalk, in: RoundedRectangle(cornerRadius: 10))
             }
             HStack(spacing: 6) {
@@ -369,13 +388,12 @@ private struct TurnView: View {
                     Text(detail).font(.callout).foregroundStyle(Color.rust).textSelection(.enabled)
                 }
                 if let changes = turn.changes {
-                    ForEach(changes, id: \.saved) { change in
-                        Button { openChange(change) } label: {
-                            let edited = change.original != nil
-                            let prefix = change.destination(in: desk.state).action
-                            Label(prefix + " · " + change.title, systemImage: edited ? "arrow.left.arrow.right" : "arrow.up.right.square")
-                                .lineLimit(2).multilineTextAlignment(.leading)
-                        }.buttonStyle(.link).help(change.reason)
+                    let groups = changes.readingGroups(in: desk.state)
+                    changeLinks(groups.visible)
+                    if !groups.more.isEmpty {
+                        DisclosureGroup("Saved work (\(groups.more.count))") {
+                            changeLinks(groups.more)
+                        }.font(.callout)
                     }
                 }
                 if !turn.tools.isEmpty {
@@ -423,6 +441,17 @@ private struct TurnView: View {
                     UsageLine(value: UsageTotals(receipt), scope: receipt.chat ?? desk.activeChat, request: receipt.id)
                 }
             }
+        }
+    }
+
+    private func changeLinks(_ changes: [Turn.Change]) -> some View {
+        ForEach(changes, id: \.saved) { change in
+            Button { openChange(change) } label: {
+                let edited = change.original != nil
+                let prefix = change.destination(in: desk.state).action
+                Label(prefix + " · " + change.title, systemImage: edited ? "arrow.left.arrow.right" : "arrow.up.right.square")
+                    .lineLimit(2).multilineTextAlignment(.leading)
+            }.buttonStyle(.link).help(change.reason)
         }
     }
 

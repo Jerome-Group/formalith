@@ -63,9 +63,7 @@ struct StudyReader: View {
     private var article: StudyArticle {
         let title: String? = saved.kind == .conversation ? nil : saved.title
         let version = isHistory ? "Saved version · " + saved.date.formatted(date: .abbreviated, time: .shortened) : nil
-        let summary = saved.kind == .conversation ? workspace.usage?.group(saved.id)?.totals.summary : nil
-        let caption = summary.map { "Chat · " + $0 }
-        return StudyArticle(heading: title, subtitle: version ?? caption, record: saved.id, revision: saved.revision)
+        return StudyArticle(heading: title, subtitle: version, record: saved.id, revision: saved.revision)
     }
 
     private var parts: [MathPart] {
@@ -76,12 +74,16 @@ struct StudyReader: View {
             return blocks.map { MathPart($0).linking($0.inlineLinks, in: workspace.state) }
         case .conversation(let chat):
             if chat.turns.isEmpty { return [MathPart("Use Edit to save a question, or merge a copy from your Mac.")] }
+            let totals = isHistory ? nil : workspace.usage?.group(saved.id)?.totals
             return chat.turns.enumerated().map { index, turn in
                 var part = MathPart(turn.answer, label: "Question \(index + 1)", id: turn.id)
                 part.question = turn.question
                 if let entry = turn.recordedUsage {
                     let value = UsageTotals(entry)
                     part.usage = value.summary + " · " + value.splitLabel
+                }
+                if index == chat.turns.count - 1, let totals, totals.requests > 1 || part.usage == nil {
+                    part.total = "Chat · " + totals.summary + " · " + totals.splitLabel
                 }
                 part.stamp = turn.mode.rawValue + " · " + turn.date.formatted(date: .abbreviated, time: .shortened)
                 if turn.status != .finished || turn.answer.nonempty == nil {

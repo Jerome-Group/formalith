@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="katex.min.css">
 <script src="markdown-it.min.js"></script>
 <script src="katex.min.js"></script>
+<script src="typeset.js" defer></script>
 <script src="citations.js" defer></script>
 <script src="reader.js" defer></script>
 <style>
@@ -29,7 +30,7 @@ a { color: #09676a; }
 blockquote { margin-inline: 0; padding-inline-start: .8em; border-inline-start: 2px solid #3e888b; }
 code { font-family: ui-monospace, monospace; font-size: .83em; }
 pre { padding: .7em; border-radius: .4em; background: #edeae0; white-space: pre-wrap; }
-.entry { scroll-margin-top: 12px; margin: 0 0 1.15em; }
+.entry { scroll-margin-top: 12px; margin: 0 0 .74em; }
 .entry:last-child { margin-bottom: 0; }
 .citation {
   color: #09676a; background: transparent; font: inherit; line-height: 1.32;
@@ -66,11 +67,11 @@ table .katex { white-space: nowrap; }
   pre { background: #22363b; }
 }
 .reading {
-  box-sizing: border-box; margin: auto; max-width: min(47em, 900px);
+  box-sizing: border-box; margin: auto; max-width: min(44em, 840px);
   padding: 14px clamp(16px, 4.25vw, 38px) max(64px, 22vh);
 }
 @media (min-width: 740px) {
-  .reading { font-size: calc(var(--reading-size) + 2px); padding-top: 26px; }
+  .reading { font-size: calc(var(--reading-size) + 1px); padding-top: 26px; }
 }
 .reading h1, .reading h2, .reading h3 { text-wrap: balance; letter-spacing: -.018em; }
 .reading > h1 { font-size: 1.6em; font-weight: normal; margin-bottom: .8em; }
@@ -93,6 +94,7 @@ table .katex { white-space: nowrap; }
 }
 .entry + .entry:has(.question) { padding-top: 1.2em; margin-top: 1.8em; border-top: 1px solid #3e888b66; }
 .outcomes { margin-top: 1em; border-top: 1px solid #3e888b42; }
+.outcomes summary { padding: .85em 0; font: 550 max(.82em, 14px)/1.35 system-ui; cursor: pointer; }
 .outcomes button {
   display: flex; align-items: center; gap: 1em; min-height: 44px; width: 100%; max-width: 100%;
   border-bottom: 1px solid #3e888b42; padding: .55em 0; text-align: left; font: 550 max(.82em, 14px)/1.35 system-ui;
@@ -112,6 +114,7 @@ table .katex { white-space: nowrap; }
   .reading .status { color: #ffbd83; }
 }
 </style>
+<link rel="stylesheet" href="reading.css">
 </head>
 <body><main id="document"></main></body>
 </html>
