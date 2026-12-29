@@ -139,7 +139,17 @@ private struct MathWeb: UIViewRepresentable {
               values["font"] as? Bool == true else {
             throw Problem.message("Local math HTML did not render safe Markdown and bundled KaTeX fonts: \(String(describing: result)).")
         }
-        return "KaTeX fraction, inline math and bundled fonts"
+        let citations = try await web.callAsyncJavaScript("""
+        formalithRender([{text: "See [[R1]] and [[R2]]", links: [
+            {text: "[[R1]]", label: "Example · p. 2"},
+            {text: "[[R2]]", label: "Theorem", status: "Unavailable"}
+        ]}], 18, null);
+        return [...document.querySelectorAll('button.citation')].map(button => button.textContent);
+        """, contentWorld: .page)
+        guard citations as? [String] == ["Example · p. 2", "Theorem · Unavailable"] else {
+            throw Problem.message("Offline references did not render their destinations and missing state.")
+        }
+        return "KaTeX fraction, inline math, bundled fonts and citations"
     }
     #endif
 
