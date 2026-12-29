@@ -8,7 +8,7 @@ struct NotePage: View {
     @State private var active: UUID?
     @State private var showEvidence = true
     @StateObject private var cursor = EditorCursor()
-    @AppStorage("note.font") var size = 17.0
+    @AppStorage("note.font") var size = TextSize.note
     private var focusKey: String { desk.viewKey("section." + item.id.uuidString, goalID: desk.goal) }
     private var block: Block? { note.blocks.first(where: { $0.id == active }) ?? note.blocks.first }
     private var reviews: [ReviewStep] { desk.state.reviewSteps.filter { $0.note == item.id } }

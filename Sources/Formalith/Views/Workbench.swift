@@ -2,6 +2,7 @@ import SwiftUI
 
 struct Workbench: View {
     @EnvironmentObject private var desk: Desk
+    @AppStorage("interface.font") private var interfaceSize = TextSize.interface
     @State private var dropTarget = false
 
     var body: some View {
@@ -21,6 +22,7 @@ struct Workbench: View {
                 StatusLine()
             }
         }
+        .font(.system(size: interfaceSize))
         .background(Color.parchment)
         .background {
             GeometryReader { geometry in
@@ -205,7 +207,7 @@ private struct WorkspaceBar: View {
             if desk.focusMode { Button("Exit focus") { desk.focusMode = false }.buttonStyle(.link) }
             ArrangementMenu()
             if desk.selected?.kind != .conversation { Glyph("Toggle inspector", "sidebar.right", active: desk.inspect) { desk.inspect.toggle() } }
-        }.padding(.horizontal, 12).frame(height: 41).background(Color.margin)
+        }.padding(.horizontal, 12).frame(height: 37).background(Color.margin)
     }
 }
 

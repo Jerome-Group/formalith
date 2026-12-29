@@ -91,7 +91,7 @@ struct NotebookPage: View {
                     .frame(height: CGFloat(max(115, min(420, (source.components(separatedBy: "\n").count + 3) * 20))))
                     .background(Color.margin).id(index)
             } else if type == .markdown {
-                MathPaper(source.nonempty ?? "_Empty Markdown cell_", size: 16, reading: true).onTapGesture(count: 2) { editor = index }
+                MathPaper(source.nonempty ?? "_Empty Markdown cell_", size: 14, reading: true).onTapGesture(count: 2) { editor = index }
             } else {
                 Text(verbatim: source.nonempty ?? "Double-click to edit").font(.system(size: 13, design: .monospaced)).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(10).background(Color.margin, in: RoundedRectangle(cornerRadius: 5))

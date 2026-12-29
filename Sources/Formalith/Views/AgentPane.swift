@@ -4,6 +4,7 @@ import Providers
 struct AgentPane: View {
     @EnvironmentObject var desk: Desk
     var expanded = false
+    @AppStorage("agent.font") private var chatSize = TextSize.conversation
     @State private var annotate = true
     @State private var preload = 12
     @State private var follow = true
@@ -158,7 +159,7 @@ struct AgentPane: View {
     private var composer: some View {
         VStack(alignment: .leading, spacing: 8) {
             TextField("Ask about the mathematics…", text: $desk.composer, axis: .vertical)
-                .lineLimit(3...12).focused($typing).textFieldStyle(.plain).font(.system(size: 14))
+                .lineLimit(3...12).focused($typing).textFieldStyle(.plain).font(.system(size: chatSize))
                 .accessibilityLabel("Message").padding(.horizontal, 4)
             HStack(spacing: 5) {
                 Menu {
@@ -205,6 +206,7 @@ struct AgentPane: View {
 }
 
 private struct TurnView: View {
+    @AppStorage("agent.font") private var chatSize = TextSize.conversation
     @EnvironmentObject var desk: Desk
     let turn: Turn
     let current: Bool
@@ -216,7 +218,7 @@ private struct TurnView: View {
                 Spacer(minLength: 10)
                 VStack(alignment: .leading, spacing: 6) {
                     if let passage = turn.passage { ReferenceButton(ref: passage) }
-                    Text(verbatim: turn.question).textSelection(.enabled).lineSpacing(3)
+                    Text(verbatim: turn.question).font(.system(size: chatSize)).textSelection(.enabled).lineSpacing(3)
                 }.padding(.horizontal, 12).padding(.vertical, 9).background(Color.chalk, in: RoundedRectangle(cornerRadius: 10))
             }
             HStack(spacing: 6) {
@@ -227,9 +229,9 @@ private struct TurnView: View {
                 Spacer()
             }
             if current {
-                if !delta.isEmpty { MathPaper(delta) }
+                if !delta.isEmpty { MathPaper(delta, size: chatSize) }
             } else {
-                if !turn.answer.isEmpty { MathPaper(turn.answer) }
+                if !turn.answer.isEmpty { MathPaper(turn.answer, size: chatSize) }
                 if turn.status != .finished {
                     Text(detail).font(.callout).foregroundStyle(Color.rust).textSelection(.enabled)
                 }

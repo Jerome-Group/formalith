@@ -7,7 +7,7 @@ struct ProjectPage: View {
     @Binding var project: Project
     @Environment(\.documentSize) private var space
     @ObservedObject var session: ProjectSession
-    @AppStorage("editor.font") var fontSize = 14.0
+    @AppStorage("editor.font") var fontSize = TextSize.editor
     @AppStorage("editor.wrap") var wrap = true
     @AppStorage("tex.auto") var auto = true
     @AppStorage("editor.preview") var suggestions = false

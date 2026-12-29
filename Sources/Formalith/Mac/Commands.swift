@@ -68,6 +68,7 @@ struct Observation: Codable {
     var tools: [String: String]
     var selection: UUID?
     var layout: WorkspaceLayout?
+    var fullScreen: Bool?
     var jobs: [String] = []
 }
 
@@ -77,6 +78,7 @@ struct CommandService: Sendable {
     var owner = "headless"
     var selection: UUID?
     var layout: WorkspaceLayout?
+    var fullScreen: Bool?
     var jobs: [String] = []
     var prepare: @MainActor @Sendable () throws -> Void = {}
 
@@ -116,7 +118,7 @@ struct CommandService: Sendable {
         case "init", "observe", "doctor":
             return try .success(Observation(workspace: library.id, instance: instance, owner: owner, root: library.root.path,
                                            records: state.current.count, pending: state.pending, conflicts: Array(state.conflicts.keys),
-                                           review: state.reviewSteps.count, tools: Device.installed, selection: selection, layout: layout, jobs: jobs))
+                                           review: state.reviewSteps.count, tools: Device.installed, selection: selection, layout: layout, fullScreen: fullScreen, jobs: jobs))
         case "backup":
             let directory = try args.url(args.argument(1))
             return try .success(library.vault.copy(to: directory, referencedOnly: args.values.contains("--referenced-only")))

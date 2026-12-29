@@ -9,8 +9,10 @@ struct Preferences: View {
     @AppStorage("agent.drafts") private var drafts = false
     @AppStorage("agent.merge") private var merge = false
     @AppStorage("agent.instructions") private var instructions = ""
-    @AppStorage("note.font") private var size = 17.0
-    @AppStorage("editor.font") private var codeSize = 14.0
+    @AppStorage("note.font") private var size = TextSize.note
+    @AppStorage("agent.font") private var chatSize = TextSize.conversation
+    @AppStorage("interface.font") private var interfaceSize = TextSize.interface
+    @AppStorage("editor.font") private var codeSize = TextSize.editor
     @AppStorage("editor.wrap") private var wrap = true
     @AppStorage("citation.alerts") private var alerts = "Review only"
     @AppStorage("tex.auto") private var auto = true
@@ -58,6 +60,20 @@ struct Preferences: View {
 
     private var editor: some View {
         Group {
+            HStack {
+                SectionTitle("Text on this Mac")
+                Spacer()
+                Button("Restore sizes") {
+                    interfaceSize = TextSize.interface
+                    chatSize = TextSize.conversation
+                    codeSize = TextSize.editor
+                    size = TextSize.note
+                }
+            }
+            HStack { Text("Interface"); Slider(value: $interfaceSize, in: 11...16, step: 1); Text("\(Int(interfaceSize)) pt").monospacedDigit() }
+            HStack { Text("Conversation"); Slider(value: $chatSize, in: 11...22, step: 1); Text("\(Int(chatSize)) pt").monospacedDigit() }
+            MathPaper(#"The left coset $aH$ contains all products $ah$ with $h \in H$."#, size: chatSize)
+            Divider()
             SectionTitle("Mathematical notes")
             HStack { Text("Text size"); Slider(value: $size, in: 12...28, step: 1); Text("\(Int(size)) pt").monospacedDigit() }
             MathPaper(#"For a group $G$ and $H \trianglelefteq G$, $(aH)(bH)=(ab)H$."#, size: size, reading: true).tableSurface()

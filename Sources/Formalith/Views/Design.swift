@@ -1,5 +1,12 @@
 import SwiftUI
 
+enum TextSize {
+    static let interface = 12.0
+    static let note = 14.0
+    static let editor = 13.0
+    static let conversation = 13.0
+}
+
 extension Color {
     static let jade = adaptive(0x126957, 0x77D7BD)
     static let parchment = adaptive(0xFCFBF8, 0x202221)

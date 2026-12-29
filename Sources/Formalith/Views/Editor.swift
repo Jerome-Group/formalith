@@ -144,7 +144,7 @@ struct EditorSurface: NSViewRepresentable {
     var positionKey = ""
     var language = "md"
     var wrap = true
-    var fontSize: CGFloat = 14
+    var fontSize: CGFloat = TextSize.editor
     var completions: [String] = []
     var errors: Set<Int> = []
     var onRun: (() -> Void)?

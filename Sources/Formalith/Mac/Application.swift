@@ -23,6 +23,12 @@ private final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
+        if UserDefaults.standard.bool(forKey: "window.fullScreen") {
+            DispatchQueue.main.async {
+                let desk = Desk.shared
+                if !desk.fullScreen { desk.mainWindow?.toggleFullScreen(nil) }
+            }
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
@@ -117,7 +123,7 @@ private struct DeskCommands: Commands {
             Button("Show Agent") { desk.inspect = true; desk.inspector = .chat }.keyboardShortcut("j")
             Button(desk.focusMode ? "Exit Focus" : "Focus Document") { desk.focusMode.toggle() }
                 .keyboardShortcut("\\", modifiers: [.command, .shift])
-            Button("Fit Workspace to Display") { desk.attempt { try desk.fitWindow() } }
+            Button("Fit Workspace to Display") { desk.attempt { try desk.fitWindow() } }.disabled(desk.fullScreen)
             Button("Use Automatic Layout") { desk.panelChoices = PanelChoices(); desk.focusMode = false }
             Divider()
             Button("Go Back") { desk.back() }.keyboardShortcut("[")

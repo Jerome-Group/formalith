@@ -20,7 +20,7 @@ struct TargetPanel: View {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Original · \(desk.state.caption(claim))").subhead()
                         if let digest = claim.region?.snapshot { ImageArtifact(name: "Selection.png", digest: digest) }
-                        if let text = claim.quote.nonempty ?? reading.nonempty { MathPaper(text, size: 16, reading: true) }
+                        if let text = claim.quote.nonempty ?? reading.nonempty { MathPaper(text, size: 14, reading: true) }
                         if desk.state.current[claim.record]?.revision != claim.revision {
                             Badge("The source has a later version", .rust)
                         }

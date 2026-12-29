@@ -92,6 +92,7 @@ private struct NavigationRail: View {
 }
 
 struct LayoutPreferences: View {
+    @AppStorage("window.fullScreen") private var fullScreen = false
     @EnvironmentObject var desk: Desk
 
     var body: some View {
@@ -101,8 +102,9 @@ struct LayoutPreferences: View {
                 SectionTitle(band.rawValue + " window")
                 Spacer()
                 Text("\(Int(desk.viewport.width)) × \(Int(desk.viewport.height)) pt").monospacedDigit().foregroundStyle(.secondary)
-                Button("Fit display") { desk.attempt { try desk.fitWindow() } }
+                if !desk.fullScreen { Button("Fit display") { desk.attempt { try desk.fitWindow() } } }
             }
+            Toggle("Start in full screen on this Mac", isOn: $fullScreen)
             Text("Panels adapt to the space inside the window. Formalith remembers your choices for this width and work goal on this Mac.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if desk.library != nil {

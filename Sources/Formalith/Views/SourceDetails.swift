@@ -168,11 +168,11 @@ struct AnnotationPage: View {
             if !mark.passage.quote.isEmpty { Text(mark.passage.quote).font(.callout).foregroundStyle(.secondary).textSelection(.enabled) }
             if !mark.question.isEmpty {
                 Text("Original question").subhead()
-                MathPaper(mark.question, size: 17, reading: true)
+                MathPaper(mark.question, size: 15, reading: true)
             }
             if !mark.answer.isEmpty {
                 Text("Saved answer · Agent").subhead()
-                MathPaper(mark.answer, size: 16, reading: true)
+                MathPaper(mark.answer, size: 14, reading: true)
             }
             LabeledText("Your note", $mark.idea, lines: 3)
             HStack {

@@ -23,7 +23,7 @@ struct ArrangementMenu: View {
             }
             Divider()
             Button(desk.focusMode ? "Exit focus" : "Focus active document") { desk.focusMode.toggle() }
-            Button("Fit workspace to display") { desk.attempt { try desk.fitWindow() } }
+            if !desk.fullScreen { Button("Fit workspace to display") { desk.attempt { try desk.fitWindow() } } }
             Button("Automatic panels · " + desk.windowBand.rawValue) { desk.panelChoices = PanelChoices(); desk.focusMode = false }
             Button("Reset panes for " + desk.state.name(desk.goal).clipped(36)) { desk.layout = PaneLayout() }
         } label: {

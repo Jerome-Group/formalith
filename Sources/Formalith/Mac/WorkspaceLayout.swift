@@ -122,10 +122,15 @@ extension Desk {
         set { focusMode = false; panelChoices.inspector = newValue }
     }
 
+    var mainWindow: NSWindow? {
+        NSApp.windows.first(where: { $0.identifier?.rawValue == "desk" }) ??
+            NSApp.windows.first(where: { $0.canBecomeMain && $0.contentView != nil })
+    }
+
+    var fullScreen: Bool { mainWindow?.styleMask.contains(.fullScreen) == true }
+
     func fitWindow(_ size: CGSize? = nil) throws {
-        guard let window = NSApp.windows.first(where: { $0.identifier?.rawValue == "desk" }) ??
-                NSApp.windows.first(where: { $0.canBecomeMain && $0.contentView != nil }),
-              let screen = window.screen, !window.styleMask.contains(.fullScreen) else {
+        guard let window = mainWindow, let screen = window.screen, !fullScreen else {
             throw Problem.message("Open a workspace window outside full screen first.")
         }
         let available = screen.visibleFrame

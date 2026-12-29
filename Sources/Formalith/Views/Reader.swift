@@ -52,7 +52,7 @@ struct ReaderPage: View {
             } else if let loadedText {
                 PaperScroll {
                     Text(item.title).serif(26)
-                    MathPaper(loadedText, size: 17, reading: true) { _, quote in
+                    MathPaper(loadedText, size: 15, reading: true) { _, quote in
                         let ref = item.reference(page: 1, quote: quote)
                         desk.clip = ref
                         reader.selection = PageSelection(page: 1, quote: quote)
@@ -196,7 +196,7 @@ struct ReaderPage: View {
             Badge(source.access)
             Text(item.title).serif(26)
             Text(source.citation).foregroundStyle(.secondary)
-            if !source.abstract.isEmpty { MathPaper(source.abstract, size: 16, reading: true) }
+            if !source.abstract.isEmpty { MathPaper(source.abstract, size: 14, reading: true) }
             if let url = URL(string: source.url), url.scheme == "https" { Link("Visit source ↗", destination: url) }
             Text("Reuse licence · " + (source.licence.nonempty ?? "Unknown")).font(.callout)
             Button("Edit metadata or attach a copy") { desk.inspect = true; desk.inspector = .details }

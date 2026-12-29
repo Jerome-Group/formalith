@@ -59,7 +59,7 @@ struct GoalPage: View {
             if goal.objective.isEmpty {
                 LabeledText("Objective", $goal.objective, "What are you trying to understand or prove?", lines: 2)
             } else {
-                MathPaper(goal.objective, size: 18, reading: true)
+                MathPaper(goal.objective, size: 16, reading: true)
             }
             if let first = goal.path.first(where: { $0.stage == .reading }) ?? goal.path.first(where: { $0.stage == .next }) {
                 VStack(alignment: .leading, spacing: 8) {
@@ -78,7 +78,7 @@ struct GoalPage: View {
             }
             if !goal.questions.isEmpty {
                 SectionTitle("Open questions")
-                MathPaper(goal.questions, size: 16, reading: true)
+                MathPaper(goal.questions, size: 14, reading: true)
             }
             let children = desk.state.records(.goal).filter { $0.record.content.goal?.parent == item.id }
             if !children.isEmpty {
@@ -322,14 +322,14 @@ struct ExercisePage: View {
                 }
                 LabeledText("Solution", $exercise.solution, lines: 3)
             } else {
-                MathPaper(exercise.prompt, size: 18, reading: true)
+                MathPaper(exercise.prompt, size: 16, reading: true)
                 ForEach(Array(exercise.hints.prefix(hint).enumerated()), id: \.offset) { _, text in MathPaper(text).tableSurface() }
                 HStack {
                     if hint < exercise.hints.count { Button("Next hint") { hint += 1 } }
                     Button("Ask for a hint") { ask("Give one hint. Keep the conclusion for me to work out.", mode: .hint) }
                     if !exercise.solution.isEmpty { Button(reveal ? "Hide solution" : "Show solution") { reveal.toggle() } }
                 }
-                if reveal { MathPaper(exercise.solution, size: 16, reading: true).tableSurface() }
+                if reveal { MathPaper(exercise.solution, size: 14, reading: true).tableSurface() }
                 Divider()
                 LabeledText("Your attempt", $draft, "Write an argument with Markdown and LaTeX", lines: 5)
                 HStack {
