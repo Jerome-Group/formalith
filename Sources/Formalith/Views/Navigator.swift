@@ -2,7 +2,8 @@ import SwiftUI
 
 struct Navigator: View {
     @EnvironmentObject var desk: Desk
-    @AppStorage("navigator.organize") var grouping = "Hierarchy"
+    private var profile: NavigationSet.Profile { desk.navigation.current }
+    @State private var bookmarksOpen = true
     @State private var folded: Set<UUID> = []
     @State private var goalsOpen = true
     @State private var subjectsOpen = true
@@ -16,9 +17,7 @@ struct Navigator: View {
                 Button("Recent workspaces") { desk.showWelcome = true }
                 if let root = desk.library?.root { Button("Show in Finder") { NSWorkspace.shared.open(root) } }
                 Divider()
-                Picker("Group goals by", selection: $grouping) {
-                    ForEach(["Hierarchy", "Programme", "Type", "Recent"], id: \.self) { Text($0) }
-                }
+                Button("Customize navigator…") { desk.panel = .navigator }
             } label: {
                 HStack(spacing: 9) {
                     Brand(size: 27)
@@ -31,13 +30,23 @@ struct Navigator: View {
             }.menuStyle(.borderlessButton).padding(.horizontal, 13).padding(.vertical, 14)
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
+                    NavigatorMenu(compact: false)
                     row(.home, title: "Overview")
                     row(.map(desk.goal))
                     row(.inbox, count: desk.state.reviewCount)
-                    GroupHeader("Work goals", expanded: $goalsOpen) { desk.panel = .create(.goal) }
-                    if goalsOpen { goalList }
-                    GroupHeader("Subjects", expanded: $subjectsOpen) { desk.panel = .create(.subject) }
-                    if subjectsOpen { hierarchy(.subject) }
+                    if !profile.shortcuts.isEmpty {
+                        GroupHeader("Bookmarks", expanded: $bookmarksOpen)
+                        if bookmarksOpen {
+                            ForEach(profile.shortcuts, id: \.self) { ref in
+                                SidebarLine(title: desk.state.shortcutName(ref),
+                                            symbol: desk.state.shortcut(ref) == nil ? "clock.arrow.circlepath" : "bookmark",
+                                            selected: false, emphasized: false, count: 0) { desk.visitShortcut(ref) }
+                                    .contextMenu { Button("Remove bookmark") { desk.toggleShortcut(ref) } }
+                            }
+                        }
+                    }
+                    if profile.subjectsFirst { subjects; goals }
+                    else { goals; subjects }
                     GroupHeader("Workspace", expanded: $toolsOpen)
                     if toolsOpen {
                         ForEach(CollectionView.allCases, id: \.self) { collection in
@@ -57,14 +66,24 @@ struct Navigator: View {
         }.background(Color.margin)
     }
 
+    @ViewBuilder private var subjects: some View {
+        GroupHeader("Subjects", expanded: $subjectsOpen) { desk.panel = .create(.subject) }
+        if subjectsOpen { hierarchy(.subject) }
+    }
+
+    @ViewBuilder private var goals: some View {
+        GroupHeader("Work goals", expanded: $goalsOpen) { desk.panel = .create(.goal) }
+        if goalsOpen { goalList }
+    }
+
     @ViewBuilder private var goalList: some View {
-        let entries = desk.state.records(.goal)
-        if grouping == "Hierarchy" || entries.isEmpty { hierarchy(.goal) }
-        else if grouping == "Recent" { ForEach(entries) { item in record(item, indent: 0, children: false) } }
+        let entries = desk.state.records(.goal).filter(profile.includes)
+        if profile.grouping == .hierarchy || entries.isEmpty { hierarchy(.goal) }
+        else if profile.grouping == .recent { ForEach(entries) { item in record(item, indent: 0, children: false) } }
         else {
             let groups = Dictionary(grouping: entries) { item in
                 guard let goal = item.record.content.goal else { return "Other" }
-                return grouping == "Type" ? goal.kind.rawValue : goal.grouping.nonempty ?? "Ungrouped"
+                return profile.grouping == .type ? goal.kind.rawValue : goal.grouping.nonempty ?? "Ungrouped"
             }
             ForEach(groups.keys.sorted(), id: \.self) { name in
                 Text(name).font(.caption).foregroundStyle(.secondary).lineLimit(1).padding(.leading, 10).padding(.top, 7)
@@ -81,7 +100,7 @@ struct Navigator: View {
     }
 
     private func tree(_ kind: Kind) -> [Branch] {
-        let records = desk.state.records(kind).sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        let records = desk.state.records(kind).filter(profile.includes).sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         let ids = Set(records.map(\.id))
         let byParent = Dictionary(grouping: records) { item -> UUID? in
             let parent = item.record.content.goal?.parent ?? item.record.content.subject?.parent
@@ -102,7 +121,9 @@ struct Navigator: View {
 
     @ViewBuilder private func hierarchy(_ kind: Kind) -> some View {
         let rows = tree(kind)
-        if rows.isEmpty {
+        if rows.isEmpty && !desk.state.records(kind).isEmpty {
+            Button("No matches · Edit filters") { desk.panel = .navigator }.buttonStyle(.link).padding(.leading, 9)
+        } else if rows.isEmpty {
             Button { desk.panel = .create(kind) } label: {
                 Label(kind == .goal ? "Add a goal" : "Add a subject", systemImage: "plus").foregroundStyle(.secondary)
             }.buttonStyle(.plain).padding(.horizontal, 9).padding(.vertical, 6)

@@ -210,6 +210,9 @@ private struct WorkspaceBar: View {
                 Text(desk.location.screen.title(desk.state)).lineLimit(1).foregroundStyle(.secondary)
             }
             Spacer(minLength: 6)
+            if let item = desk.selected, !item.record.archived {
+                ShortcutMenu(item: item)
+            }
             Glyph("Search · ⌘K", "magnifyingglass") { desk.panel = .search }
             Glyph("Import files · ⌘O", "square.and.arrow.down") { desk.chooseImport() }
             NewMenu()

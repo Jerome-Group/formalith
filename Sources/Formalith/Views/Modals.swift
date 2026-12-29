@@ -5,6 +5,7 @@ struct Modal: View {
     var panel: Panel
     var body: some View {
         switch panel {
+        case .navigator: NavigatorSettings()
         case .exchange(let item): CollaborationPanel(item: item)
         case .create(let kind): CreatePanel(kind: kind)
         case .search: SearchPanel()
@@ -77,6 +78,7 @@ struct CreatePanel: View {
         }.sheetSurface().onAppear {
             focus = true
             if kind != .goal { goal = desk.goal }
+            else if let focus = desk.navigation.current.focus { type = focus }
             subject = desk.selected?.kind == .subject ? desk.selected?.id : desk.selected?.record.subjects.first
         }
     }

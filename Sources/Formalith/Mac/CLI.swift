@@ -43,7 +43,8 @@ enum CLI {
                      --include ID,ID --exclude ID,ID
     trace CHAT_ID TURN_ID | review PROPOSAL_ID accept|decline --base HASH
     window show|close|fullscreen|normal|fit | window WIDTH HEIGHT
-    select ID | jobs | cancel JOB_ID | models
+    select ID [--block ID | --file NAME --line N | --page N | --unit ID] [--bookmark]
+    views [VIEW_ID] | jobs | cancel JOB_ID | models
 
     Keep the operation ID for retry or receipt lookup. Both run and lean-goals execute the
     selected code on this Mac. Inspect the saved result state and diagnostics.
@@ -77,9 +78,9 @@ enum CLI {
             let library = try Library(url, create: arguments.first == "init" && expected == nil)
             let request = Invocation(library: library, operation: operation, arguments: arguments, instance: expected)
             if expected != nil { return try Writer.forward(request, to: library) }
-            if ["observe", "doctor", "jobs", "cancel", "select", "window", "search"].contains(request.command) {
+            if ["observe", "doctor", "jobs", "cancel", "select", "views", "window", "search"].contains(request.command) {
                 if let reply = try? Writer.forward(request, to: library) { return reply }
-                if ["jobs", "cancel", "select", "window"].contains(request.command) {
+                if ["jobs", "cancel", "select", "views", "window"].contains(request.command) {
                     throw Problem.message("No active writer for this workspace. Open the app or start a job.")
                 }
                 return await CommandService(library: library, instance: UUID(), owner: "reader").handle(request)

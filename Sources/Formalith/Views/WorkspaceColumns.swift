@@ -68,6 +68,7 @@ private struct NavigationRail: View {
             Button { desk.sidebar = true } label: { Brand(size: 25) }.buttonStyle(.plain).help("Show navigator")
             ScrollView {
                 VStack(spacing: 10) {
+                    NavigatorMenu(compact: true)
                     entry(.home)
                     entry(.map(desk.goal))
                     entry(.inbox).overlay(alignment: .topTrailing) {

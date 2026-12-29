@@ -7,6 +7,13 @@ final class Desk: ObservableObject {
     static let shared = Desk()
     @Published var library: Library?
     @Published var state = LibraryState()
+    @Published var navigation = NavigationSet() {
+        didSet {
+            if let library, navigation != oldValue, let data = try? Codec.encode(navigation) {
+                UserDefaults.standard.set(data, forKey: "navigator.\(library.id)")
+            }
+        }
+    }
     @Published var location = Location()
     let focusSource = PassthroughSubject<Reference, Never>()
     @Published var tabs: [Screen] = []
@@ -51,6 +58,8 @@ final class Desk: ObservableObject {
     func endSession(_ screen: Screen) {
         if let id = screen.record, let session = projectSessions.removeValue(forKey: id) { session.end() }
     }
+
+    func currentFile(_ id: UUID) -> String? { projectSessions[id]?.path.nonempty }
 
     func session(_ id: UUID) -> ProjectSession {
         if let value = projectSessions[id] { return value }
@@ -155,6 +164,7 @@ final class Desk: ObservableObject {
                 activeChat = nil
                 mode = .discuss
                 access = .scoped
+                navigation = NavigationSet.load(workspace: lib.id)
                 loadArrangement(nil)
                 trust = []
                 stopEditors()
@@ -362,12 +372,12 @@ final class Desk: ObservableObject {
                 }
                 await Task.yield()
                 return try .success(display)
+            case "views":
+                return try .success(navigationCommand(args))
             case "select":
-                let id = try args.id(args.argument(1))
-                guard state.current[id] != nil else { throw Problem.message("Unknown record in the active workspace.") }
-                visit(.item(id))
+                let ref = try select(args)
                 try await changeWindow("show")
-                return try .success(["selection": id.uuidString])
+                return try .success(["selection": ref.record.uuidString, "anchor": ref.locator])
             case "jobs":
                 return try .success(jobs.map { ["id": $0.id.uuidString, "label": $0.label] })
             case "cancel":
