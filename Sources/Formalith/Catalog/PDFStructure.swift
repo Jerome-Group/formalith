@@ -73,12 +73,18 @@ struct PDFStructure {
         }
         guard count == pages.count else { return [] }
         var found: [SourceUnit] = []
-        var numbers = Set<String>()
+        var previous: [Int] = []
         for (offset, body) in pages.enumerated() {
             for (i, line) in body.enumerated() {
-                guard line.count <= 115, line != line.uppercased(), !line.hasSuffix("."), !line.hasSuffix(","),
-                      let match = line.wholeMatch(of: #/(\d{1,3}(?:\.\d{1,3})*)\.?\s+\p{Lu}.+/#),
-                      numbers.insert(String(match.1)).inserted else { continue }
+                guard line.count <= 115, line != line.uppercased(), !line.hasSuffix(","),
+                      let match = line.wholeMatch(of: #/(\d{1,3}(?:\.\d{1,3})*)\.?\s+\p{Lu}.+/#) else { continue }
+                let number = match.1.split(separator: ".").compactMap { Int($0) }
+                guard previous.lexicographicallyPrecedes(number) else { continue }
+                if line.hasSuffix(".") {
+                    guard previous.dropLast() == number.dropLast(),
+                          number.last == (previous.last ?? 0) + 1 else { continue }
+                }
+                previous = number
                 let page = offset + 1
                 if let prior = found.indices.last {
                     let shared = i > 1 || found[prior].first == page
