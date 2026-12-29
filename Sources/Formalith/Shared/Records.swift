@@ -292,11 +292,102 @@ struct Exercise: Codable, Hashable, Sendable {
     var attempts: [Attempt] = []
     var source: Reference?
     var open = true
+    var draft: Draft?
+    var working: Draft {
+        get { draft ?? Draft() }
+        set { draft = newValue }
+    }
+
+    enum Support: String, CaseIterable, Codable, Sendable {
+        case unspecified, independent, guided, solution
+        var label: String {
+            switch self {
+            case .unspecified: "Unspecified"
+            case .independent: "Unaided · self-report"
+            case .guided: "With help"
+            case .solution: "Read a solution"
+            }
+        }
+    }
+
+    struct Draft: Codable, Hashable, Sendable {
+        var work = ""
+        var support = Support.unspecified
+        var hints: [String] = []
+        var openedSolution = false
+        var previous: UUID?
+        var continuedWithHelp: Bool?
+
+        var minimum: Support {
+            if openedSolution { return .solution }
+            if !hints.isEmpty || continuedWithHelp == true { return .guided }
+            return .unspecified
+        }
+
+        var available: [Support] {
+            switch minimum {
+            case .solution: [.solution]
+            case .guided: [.guided, .solution]
+            default: Support.allCases
+            }
+        }
+
+        mutating func showHint(_ text: String) {
+            hints.append(text)
+            if !available.contains(support) { support = minimum }
+        }
+
+        mutating func showSolution() {
+            openedSolution = true
+            support = .solution
+        }
+    }
+
     struct Attempt: Codable, Identifiable, Hashable, Sendable {
         var id = UUID()
         var date = Date()
         var work: String
         var feedback = ""
+        var question: String?
+        var source: Reference?
+        var support: Support?
+        var hints: [String]?
+        var previous: UUID?
+
+        var summary: String {
+            let how = (support ?? .unspecified).label
+            return "\(question ?? "")\nAttempt \(id) · \(how)\n\(work)"
+        }
+    }
+
+    @discardableResult
+    mutating func submit(id: UUID = UUID(), date: Date = Date()) throws -> Attempt {
+        let entry = working
+        guard prompt.nonempty != nil, entry.work.nonempty != nil else {
+            throw Problem.message("Supply the question and your argument before saving an attempt.")
+        }
+        guard entry.available.contains(entry.support) else {
+            throw Problem.message("Keep the hints or solution you opened with this attempt.")
+        }
+        let attempt = Attempt(id: id, date: date, work: entry.work, question: prompt, source: source,
+                              support: entry.support, hints: entry.hints, previous: entry.previous)
+        attempts.append(attempt)
+        draft = nil
+        return attempt
+    }
+
+    mutating func resume(_ previous: Attempt) throws {
+        guard working.work.trimmed.isEmpty else { throw Problem.message("Save your current attempt before continuing another.") }
+        var next = working
+        next.work = previous.work
+        next.previous = previous.id
+        for hint in previous.hints ?? [] where !next.hints.contains(hint) { next.showHint(hint) }
+        if previous.support == .solution { next.showSolution() }
+        if previous.support == .guided {
+            next.continuedWithHelp = true
+            if !next.available.contains(next.support) { next.support = next.minimum }
+        }
+        draft = next
     }
 }
 
@@ -476,7 +567,9 @@ struct Record: Codable, Hashable, Identifiable, Sendable {
             values += [value.original, value.citationAsset]
             values += value.substitutions.flatMap { [$0.original.region?.snapshot, $0.alternative.region?.snapshot] }
         case .relation(let value): values += [value.from.region?.snapshot, value.to.region?.snapshot]
-        case .exercise(let value): values.append(value.source?.region?.snapshot)
+        case .exercise(let value):
+            values.append(value.source?.region?.snapshot)
+            values.append(contentsOf: value.attempts.compactMap { $0.source?.region?.snapshot })
         case .annotation(let value): values.append(value.passage.region?.snapshot)
         case .proposal(let value): values += value.attachments ?? []
         case .project(let value):

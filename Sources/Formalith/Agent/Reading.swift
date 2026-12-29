@@ -21,6 +21,12 @@ struct ContextRequest: Hashable, Sendable {
             guard ![.conversation, .proposal].contains(item.kind) else {
                 throw Problem.message("Attach a source, note, result or project.")
             }
+            if let block = ref.block, let exercise = item.record.content.exercise {
+                guard let attempt = exercise.attempts.first(where: { $0.id == block }) else {
+                    throw Problem.message("This attempt is absent from the selected revision.")
+                }
+                ref.quote = attempt.summary
+            }
             material.current[item.id] = item
             ref.quote = ref.quote.clipped(min(12_000, limit / 2))
             if let source = item.record.content.source {

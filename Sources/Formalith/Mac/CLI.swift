@@ -28,7 +28,8 @@ enum CLI {
     fix-build PROJECT_ID --base HASH [--review]
     calculate EXPRESSION [--goal ID] | run PROJECT_ID --base HASH [--kernel NAME]
     For Lean new/edit, set --declaration NAME and optionally --target TYPE
-    Link a new project to --source ID [--revision HASH] [--block ID | --page N]
+    attempt EXERCISE_ID --base HASH [--text WORK] [--support independent|guided|solution|unspecified]
+    Link a new project or exercise to --source ID [--revision HASH] [--block ID | --page N]
     lean-goals ID --base HASH --line N --column N [--file NAME] | ask CHAT_ID QUESTION [--source ID --page N]
     ask options: --mode MODE --annotate --review --full --goal ID
     ask and context: --source ID [--revision HASH] [--unit ID --page N | --file NAME | --block ID]

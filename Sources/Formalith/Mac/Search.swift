@@ -198,6 +198,11 @@ enum PassageSearch {
             }
         case .conversation(let chat):
             for turn in chat.turns { append(turn.question + "\n" + turn.answer, item.reference(block: turn.id)) }
+        case .exercise(let exercise):
+            append(exercise.prompt, item.ref)
+            for attempt in exercise.attempts {
+                append(attempt.summary + "\n" + attempt.feedback, item.reference(block: attempt.id))
+            }
         case .annotation(let mark): append([mark.passage.quote, mark.question, mark.idea, mark.answer].joined(separator: "\n"), item.ref)
         case .goal(let goal): append(([goal.objective, goal.decisions, goal.notation, goal.progress, goal.questions] + goal.path.map(\.title)).joined(separator: "\n"), item.ref)
         default: append(item.record.text, item.ref)

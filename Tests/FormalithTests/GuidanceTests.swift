@@ -3,6 +3,37 @@ import XCTest
 @testable import Formalith
 
 final class GuidanceTests: XCTestCase {
+    func testExerciseCarriesWorkAndKeepsUnopenedMaterialOutOfContext() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let library = try Library(dir, create: true)
+        var question = Exercise(prompt: "Find the missing hypothesis", hints: ["Conjugate", "Try inverses"], solution: "Hidden answer")
+        question.working.work = "The element commutes."
+        question.working.support = .independent
+        question.working.showHint("Conjugate")
+        XCTAssertFalse(question.working.available.contains(.independent))
+        let draft = try library.save(Record(title: "What fails?", content: .exercise(question)))
+        question = try XCTUnwrap(Library(dir, create: false).get(draft.id).record.content.exercise)
+        let first = try question.submit()
+        XCTAssertEqual(first.support, .guided)
+        try question.resume(first)
+        XCTAssertEqual(question.working.work, first.work)
+        question.working.showSolution()
+        question.working.work = "Later answer"
+        XCTAssertEqual(try question.submit().support, .solution)
+        var record = draft.record
+        record.content = .exercise(question)
+        let saved = try library.save(record, base: draft.revision)
+        let request = ContextRequest(selection: saved.reference(block: first.id))
+        let context = try request.assemble(in: library, state: library.read())
+        XCTAssertTrue(context.text.contains(first.work))
+        for hidden in ["Later answer", "Hidden answer", "Try inverses"] {
+            XCTAssertFalse(context.text.contains(hidden))
+        }
+        XCTAssertThrowsError(try ContextRequest(selection: draft.reference(block: first.id))
+            .assemble(in: library, state: library.read()))
+    }
+
     func testReadingUsesSelectedEditionAndPassageSpecificCorrection() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }

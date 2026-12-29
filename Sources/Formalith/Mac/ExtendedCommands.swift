@@ -163,10 +163,11 @@ extension CommandService {
                 let name = args.option("file")
                 let block = try args.option("block").map(args.id)
                 let section = source.record.content.note?.blocks.first { $0.id == block }
-                guard block == nil || section != nil, name.map({ source.record.content.project?.files[$0] != nil }) ?? true else {
-                    throw Problem.message("Choose an existing file or note block.")
+                let attempt = source.record.content.exercise?.attempts.first { $0.id == block }
+                guard block == nil || section != nil || attempt != nil, name.map({ source.record.content.project?.files[$0] != nil }) ?? true else {
+                    throw Problem.message("Choose an existing file, note block or exercise attempt.")
                 }
-                request.selection = source.reference(block: block, file: name, quote: section?.text.clipped(8000) ?? "")
+                request.selection = source.reference(block: block, file: name, quote: (section?.text ?? attempt?.summary ?? "").clipped(8000))
             }
         }
         return request

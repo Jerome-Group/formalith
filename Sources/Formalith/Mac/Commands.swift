@@ -143,11 +143,35 @@ struct CommandService: Sendable {
             if kind == .note { record.content = .note(Note(originGoal: goal, blocks: [Block(id: op)])) }
             if let text = args.option("text") { try record.edit(text: text) }
             try bindProof(&record, customSource: kind == .lean && args.option("text") != nil)
-            if args.option("source") != nil, case .project(var project) = record.content {
-                project.basis = try contextRequest(args, state: state, goal: goal).selection
-                record.content = .project(project)
+            if args.option("source") != nil {
+                let ref = try contextRequest(args, state: state, goal: goal).selection
+                switch record.content {
+                case .project(var project):
+                    project.basis = ref
+                    record.content = .project(project)
+                case .exercise(var exercise):
+                    exercise.source = ref
+                    record.content = .exercise(exercise)
+                default: throw Problem.message("A new project or exercise can take a source.")
+                }
             }
             return try saved(record)
+        case "attempt":
+            let base = try args.required("base")
+            var record = try library.dereference(Reference(record: item().id, revision: base)).record
+            guard case .exercise(var exercise) = record.content else { throw Problem.message("Select an exercise.") }
+            if let text = args.option("text") { exercise.working.work = text }
+            if let support = args.option("support") {
+                guard let value = Exercise.Support(rawValue: support) else {
+                    throw Problem.message("Choose independent, guided, solution or unspecified.")
+                }
+                exercise.working.support = value
+            }
+            let previous = try library.vault.receipt(op).map(Saved.init)
+            let date = previous?.record.content.exercise?.attempts.last?.date ?? Date()
+            try exercise.submit(id: op, date: date)
+            record.content = .exercise(exercise)
+            return try saved(record, base)
         case "show":
             let current = try item()
             if let revision = args.option("revision") {

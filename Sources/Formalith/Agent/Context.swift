@@ -153,7 +153,17 @@ extension LibraryState {
                 text = "\(run.action) · \(run.state.rawValue)\n\(run.source.clipped(600))\n\(run.output.clipped(1400))"
                 if let input = run.input, input.revision != current[input.record]?.revision { text += "\nHistorical result. Inputs changed." }
             case .exercise(let exercise):
-                text = exercise.prompt + "\nLatest attempt: " + (exercise.attempts.last?.work ?? "None")
+                let active = selected?.record == item.id
+                let chosen = active ? selected?.block : nil
+                let work = chosen.map { id in exercise.attempts.first { $0.id == id } } ?? exercise.attempts.last
+                text = exercise.prompt
+                if let work, work.question == nil || work.question == exercise.prompt || chosen != nil {
+                    text += "\n" + work.summary
+                    if !work.feedback.isEmpty { text += "\nLearner’s reflection: " + work.feedback }
+                }
+                if let source = work?.source ?? exercise.source {
+                    text += "\nExercise source \(source.record) @ \(source.revision) \(source.locator)"
+                }
             default: text = record.text
             }
             let budget = min(item.id == selected?.record ? 9_000 : 4_000, remaining)
