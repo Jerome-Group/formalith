@@ -195,7 +195,7 @@ extension Saved {
             return reference(page: page, unit: unit?.id, quote: ref.quote, region: ref.region)
         }
         guard let move = source.link(for: ref), let number = move.currentPage else { return nil }
-        let unit = source.units.last { $0.first <= number && number <= $0.last }
+        let unit = source.uniqueUnit(on: number)
         return reference(page: number, unit: unit?.id, quote: move.matched ? ref.quote : "",
                          region: move.matched ? ref.region : nil)
     }
@@ -207,6 +207,7 @@ extension Saved {
         if case .source(let source) = record.content {
             ref.sourceDigest = source.original
             ref.sourceTitle = title
+            if let page { ref.printedPage = source.printedPages?[String(page)] }
         }
         return ref
     }

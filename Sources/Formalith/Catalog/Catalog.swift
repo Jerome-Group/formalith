@@ -83,9 +83,9 @@ enum Catalog {
                 }
             }
         }
-        let sample = title + " " + source.abstract
+        let sample = title + " " + source.abstract + " " + fallback
         source.type = kind ?? inferredKind(sample)
-        source.catalogEvidence?.append(.init(fields: ["type"], locator: kind == nil ? "Title heuristics v1" : "Import selection",
+        source.catalogEvidence?.append(.init(fields: ["type"], locator: kind == nil ? "Title and filename heuristics v2" : "Import selection",
                                              basis: kind == nil ? .inferred : .observed))
         var record = sourceRecord(title: title, source: source)
         try record.validate()
@@ -119,7 +119,13 @@ enum Catalog {
         let metadata = attributes.values.compactMap { $0 as? String }.joined(separator: "\n")
         let metadataDOI = uniqueDOI(in: metadata)
         source.doi = metadataDOI ?? uniqueDOI(in: String((pdf.page(at: 0)?.string ?? "").prefix(2_000))) ?? ""
-        source.units = outlineUnits(pdf)
+        let structure = PDFStructure(pdf)
+        source.printedPages = structure.labels
+        let outline = outlineUnits(pdf)
+        source.units = structure.units(outline: outline, count: pdf.pageCount)
+        if structure.labels != nil {
+            source.catalogEvidence?.append(.init(fields: ["printedPages"], locator: "PDF labels and recurring page numbers", basis: .inferred))
+        }
         if source.units.isEmpty {
             source.units = [SourceUnit(title: "Whole document", first: 1, last: pdf.pageCount)]
         }
@@ -127,11 +133,17 @@ enum Catalog {
         if title != nil { observed.append("title") }
         if !source.authors.isEmpty { observed.append("authors") }
         source.catalogEvidence?.append(.init(fields: observed, locator: "PDF document properties · \(locator)", basis: .observed))
-        source.catalogEvidence?.append(.init(fields: ["units"], locator: "PDF page destinations · \(locator)", basis: .observed))
+        let unitBasis = outline.isEmpty ? "Numbered headings or whole document" : "PDF destinations and heading positions"
+        source.catalogEvidence?.append(.init(fields: ["units"], locator: unitBasis, basis: .inferred))
         if metadataDOI != nil {
             source.catalogEvidence?.append(.init(fields: ["doi"], locator: "PDF document properties · \(locator)", basis: .observed))
         } else if !source.doi.isEmpty {
             source.catalogEvidence?.append(.init(fields: ["doi"], locator: "First PDF page · \(locator)", basis: .inferred))
+        }
+        let generic = ["main", "paper", "untitled", "document", "output", "download"]
+        if generic.contains((title ?? fallback).lowercased()), let opening = structure.openingTitle {
+            source.catalogEvidence?.append(.init(fields: ["title"], locator: "Opening lines of PDF page 1", basis: .inferred))
+            return opening
         }
         return title ?? fallback
     }
@@ -238,7 +250,8 @@ enum Catalog {
     private static func inferredKind(_ title: String) -> Source.Kind {
         let text = " " + words(title).joined(separator: " ") + " "
         if text.contains(" syllabus ") { return .syllabus }
-        if text.contains(" lecture notes ") || text.contains(" lectures on ") { return .lecture }
+        if text.contains(" lecture notes ") || text.contains(" lectures on ") ||
+            (text.contains(" chapter ") && text.contains(" notes ")) { return .lecture }
         if text.contains(" textbook ") { return .textbook }
         return .paper
     }

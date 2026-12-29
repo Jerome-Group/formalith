@@ -22,7 +22,7 @@ struct ReaderPage: View {
     @FocusState private var searching: Bool
     private var positionKey: String { desk.viewKey("page." + item.id.uuidString, goalID: desk.goal) }
     private var bookmarkKey: String { positionKey + ".passage" }
-    private var unit: SourceUnit? { source.units.last { reader.page >= $0.first && reader.page <= $0.last } }
+    private var unit: SourceUnit? { source.uniqueUnit(on: reader.page, preferred: desk.location.anchor?.unit) }
     private var marks: [Reference] {
         guard showMarks else { return [] }
         return desk.state.records(.annotation).compactMap { saved in
@@ -96,6 +96,9 @@ struct ReaderPage: View {
         HStack(spacing: 2) {
             Glyph("Chapters and units", "list.bullet", active: outline) { outline.toggle() }
             PDFControls(reader: reader)
+            if let printed = source.printedPages?[String(reader.page)] {
+                Text("Printed \(printed)").font(.caption).foregroundStyle(.secondary).help("Printed page")
+            }
             Divider().frame(height: 16).padding(.horizontal, 3)
             if space.width < 485 {
                 Menu {
@@ -154,7 +157,7 @@ struct ReaderPage: View {
                     Image(nsImage: preview).resizable().scaledToFit().frame(maxWidth: 82, maxHeight: 45)
                 }
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Page \(pick.page)" + (pick.image == nil ? "" : " · Region")).subhead()
+                    Text(source.pageLabel(pick.page) + (pick.image == nil ? "" : " · Region")).subhead()
                     Text(pick.quote.nonempty ?? "Image selection").font(.callout).lineLimit(2)
                 }
             }
@@ -278,7 +281,7 @@ struct ReaderPage: View {
             guard saved.record.content.source?.original == source.original else { throw Problem.message("The document changed. Select the passage again.") }
             var region = value.region
             if let bytes = value.image { region?.snapshot = try lib.vault.put(bytes) }
-            let unit = source.units.last { $0.first <= value.page && value.page <= $0.last }
+            let unit = source.uniqueUnit(on: value.page, preferred: desk.location.anchor?.unit)
             let ref = saved.reference(page: value.page, unit: unit?.id, quote: value.quote, region: region)
             desk.clip = ref
             action(ref)

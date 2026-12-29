@@ -35,8 +35,7 @@ extension WorkspaceTools {
                 guard let source, let reading, (1...reading.pages).contains(page) else {
                     throw Problem.message("Use a PDF page of the attached edition, or omit the page prefix.")
                 }
-                let units = reading.units.filter { $0.first <= page && page <= $0.last }
-                ref = source.reference(page: page, unit: units.count == 1 ? units[0].id : nil)
+                ref = source.reference(page: page, unit: reading.uniqueUnit(on: page, preferred: context.selection?.unit)?.id)
             } else if offset == 0 {
                 ref = context.selection
             }

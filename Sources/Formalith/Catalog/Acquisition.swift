@@ -19,6 +19,7 @@ extension Record {
         next.original = digest
         next.pages = value.pages
         next.units = value.units
+        next.printedPages = value.printedPages
         next.editionLinks = try library.compareEditions(of: id, with: next)
         next.catalogEvidence = (next.catalogEvidence ?? []) + (value.catalogEvidence ?? [])
         next.provenance = [next.provenance, value.provenance].compactMap(\.nonempty).joined(separator: "\n")

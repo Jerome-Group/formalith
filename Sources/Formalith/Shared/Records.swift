@@ -45,10 +45,12 @@ struct Reference: Codable, Hashable, Sendable {
     var region: SelectionRegion?
     var sourceDigest: String?
     var sourceTitle: String?
+    var printedPage: String?
 
     var locator: String {
-        var labels = [file, line.map { "line \($0)" }, page.map { "p. \($0)" }].compactMap { $0 }
-        if let block { labels.append("§ " + block.uuidString.prefix(6)) }
+        var labels = [file, line.map { "line \($0)" }, page.map { printedPage.map { "p. \($0)" } ?? "p. \($0)" }].compactMap { $0 }
+        if printedPage != nil, let page { labels.append("PDF \(page)") }
+        if block != nil { labels.append("Section") }
         return labels.joined(separator: " · ")
     }
 }
@@ -159,6 +161,16 @@ struct Source: Codable, Hashable, Sendable {
     var confidence = ""
     var pages = 0
     var units: [SourceUnit] = []
+    var printedPages: [String: String]?
+
+    func pageLabel(_ page: Int) -> String {
+        printedPages?[String(page)].map { "p. \($0) · PDF \(page)" } ?? "p. \(page)"
+    }
+
+    func uniqueUnit(on page: Int, preferred: UUID? = nil) -> SourceUnit? {
+        let choices = units.filter { $0.first <= page && $0.last >= page }
+        return choices.count == 1 ? choices[0] : choices.first { $0.id == preferred }
+    }
     var substitutions: [Substitution] = []
     var citationKey = ""
     var ruleVersion = 1
@@ -239,6 +251,20 @@ struct SourceUnit: Codable, Identifiable, Hashable, Sendable {
     var title: String
     var first: Int
     var last: Int
+    var heading: String?
+    var until: String?
+
+    func passage(_ text: String, on page: Int) -> String {
+        var excerpt = text[...]
+        if page == first, let heading, let start = excerpt.range(of: heading, options: .backwards) {
+            excerpt = excerpt[start.lowerBound...]
+        }
+        if page == last, let until, let end = excerpt.range(of: until) {
+            excerpt = excerpt[..<end.lowerBound]
+        }
+        return String(excerpt).trimmed
+    }
+
     var label: String { first == last ? "p. \(first)" : "pp. \(first)–\(last)" }
 }
 

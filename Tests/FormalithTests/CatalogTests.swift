@@ -5,6 +5,32 @@ import XCTest
 @testable import Formalith
 
 final class CatalogTests: XCTestCase {
+    func testSharedPagesEndAtTheNextHeadingWithoutExtendingEarlierUnits() throws {
+        let pages = [["1. Statements", "A"], ["Title", "B", "2. Proof", "C"], ["Title", "D", "3. Exercises", "E"]]
+        let outline = ["1. Statements", "2. Proof", "3. Exercises"].enumerated().map {
+            SourceUnit(title: $0.element, first: $0.offset + 1, last: $0.offset + 1)
+        }
+        let units = PDFStructure(pages: pages).units(outline: outline, count: 3)
+        XCTAssertEqual(units.map(\.last), [2, 3, 3])
+        let page = pages[1].joined(separator: "\n")
+        XCTAssertEqual(units[0].passage(page, on: 2), "Title\nB")
+        XCTAssertEqual(units[1].passage(page, on: 2), "2. Proof\nC")
+        var source = Source()
+        source.units = units
+        XCTAssertNil(source.uniqueUnit(on: 2))
+        XCTAssertEqual(source.uniqueUnit(on: 2, preferred: units[1].id), units[1])
+    }
+
+    func testPrintedPageEvidenceAndNumberedHeadings() {
+        let pages = [["A first chapter", "41"], ["42 CHAPTER", "1.1 Rings", "2. Therefore,", "Something."],
+                     ["CHAPTER 43", "More text", "1.2 Fields", "An example."], ["44 CHAPTER", "More"]]
+        let book = PDFStructure(pages: pages)
+        XCTAssertEqual(book.labels?["1"], "41")
+        XCTAssertEqual(book.labels?["3"], "43")
+        XCTAssertEqual(book.units(outline: [], count: 4).map(\.title), ["1.1 Rings", "1.2 Fields"])
+        XCTAssertNil(PDFStructure(pages: [pages[0], pages[1], ["x"], ["y"]]).labels)
+    }
+
     func testPDFIntakePreservesOriginalAndOutlinePagesInLibrary() throws {
         let workspace = try makeWorkspace()
         defer { try? FileManager.default.removeItem(at: workspace.folder) }

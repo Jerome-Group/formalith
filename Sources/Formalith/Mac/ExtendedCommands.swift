@@ -209,7 +209,14 @@ extension CommandService {
             if let material = source.record.content.source {
                 let unit = try args.option("unit").map(args.id)
                 let first = material.units.first { $0.id == unit }?.first ?? 1
-                let page = Int(args.option("page") ?? String(first)) ?? 0
+                var page = Int(args.option("page") ?? String(first)) ?? 0
+                if let label = args.option("printed") {
+                    let matches = (1...max(material.pages, 1)).filter { (material.printedPages?[String($0)] ?? String($0)) == label }
+                    guard args.option("page") == nil, matches.count == 1 else {
+                        throw Problem.message("Printed page is missing or ambiguous. Choose one --page by PDF position.")
+                    }
+                    page = matches[0]
+                }
                 request.selection = source.reference(page: page, unit: unit)
             } else {
                 let name = args.option("file")

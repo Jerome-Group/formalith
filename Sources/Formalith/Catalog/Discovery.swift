@@ -60,6 +60,7 @@ extension Catalog {
         _ = try readPDF(response.data, into: &inspected, fallback: record.title, locator: provenance)
         source.pages = inspected.pages
         source.units = inspected.units
+        source.printedPages = inspected.printedPages
         source.catalogEvidence?.append(.init(fields: ["filename", "original", "pages", "units"],
                                              locator: provenance, basis: .observed))
         source.provenance += "\nPDF acquisition · \(provenance)"

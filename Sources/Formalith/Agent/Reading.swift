@@ -51,6 +51,7 @@ struct ContextRequest: Hashable, Sendable {
                 if ref.unit != nil, unit == nil { throw Problem.message("This unit is absent from the selected revision.") }
                 if ref.page == nil { ref.page = unit?.first }
                 if let page = ref.page {
+                    ref.printedPage = source.printedPages?[String(page)]
                     if let unit, !(unit.first <= page && page <= unit.last) {
                         throw Problem.message("This page is outside the selected unit.")
                     }
@@ -63,7 +64,7 @@ struct ContextRequest: Hashable, Sendable {
                         for number in page...end {
                             let body = (try? reader.text(page: number)) ?? "No extractable text. Request a region image before drawing conclusions."
                             passages.append(.init(title: item.title, label: "Selected reading", reference: item.reference(page: number, unit: ref.unit),
-                                                  text: body.clipped(end > page ? 3400 : 8000), priority: 5))
+                                                  text: (unit?.passage(body, on: number) ?? body).clipped(end > page ? 3400 : 8000), priority: 5))
                         }
                     }
                     let current = state.current[item.id]?.record.content.source
@@ -103,7 +104,10 @@ struct ContextRequest: Hashable, Sendable {
             let text: String
             if let quote = ref.quote.nonempty { text = quote }
             else if ref.region != nil { text = "Inspect the selected image." }
-            else if book.original != nil { text = try library.text(from: book, page: page) }
+            else if book.original != nil {
+                let body = try library.text(from: book, page: page)
+                text = unit?.passage(body, on: page) ?? body
+            }
             else { text = "Only metadata is available. " + book.citation }
             passages.append(.init(title: [item.title, unit?.title].compactMap { $0 }.joined(separator: " · "),
                                   label: "Companion reading", reference: link, text: text.clipped(2200), priority: 5))
