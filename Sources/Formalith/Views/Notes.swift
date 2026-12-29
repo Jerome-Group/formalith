@@ -181,7 +181,7 @@ struct NotePage: View {
                 Glyph("Inline formula", "function") { cursor.surround("$", "$") }
                 Glyph("Fraction", "divide") { cursor.surround("\\frac{", "}{}") }
                 Spacer()
-                Glyph("Suggest insertion", "text.badge.plus") {
+                Glyph("Suggest insertion · ⌥⌘Return", "text.badge.plus") {
                     cursor.assistance.request(item.id, desk: desk, cursor: cursor, block: block.id)
                 }
                 Glyph("Move up", "arrow.up") { note.blocks.swapAt(index, index - 1) }.disabled(index == 0)
@@ -191,7 +191,9 @@ struct NotePage: View {
             }.padding(.horizontal, 10).frame(height: 37).background(Color.margin)
             EditorSurface(value: Binding(get: { note.blocks.first { $0.id == block.id }?.text ?? "" },
                                         set: { text in update(block.id) { $0.text = text; $0.author = "You" } }),
-                          cursor: cursor, positionKey: block.id.uuidString, language: block.role == .equation ? "tex" : "md", onRun: { insert(.paragraph) })
+                          cursor: cursor, positionKey: block.id.uuidString, language: block.role == .equation ? "tex" : "md",
+                          onSuggest: { cursor.assistance.suggestOrInsert(item.id, desk: desk, cursor: cursor, block: block.id) },
+                          onRun: { insert(.paragraph) })
                 .id(block.id).background(Color(nsColor: .textBackgroundColor))
                 .onAppear { DispatchQueue.main.async { cursor.text?.window?.makeFirstResponder(cursor.text) } }
                 .onDisappear { cursor.assistance.dismiss() }

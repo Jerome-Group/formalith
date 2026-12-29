@@ -23,6 +23,14 @@ final class EditorAssistance: ObservableObject {
         if suggestion != nil { suggestion = nil }
     }
 
+    func suggestOrInsert(_ id: UUID, desk: Desk, cursor: EditorCursor, file: String? = nil, block: UUID? = nil) {
+        if suggestion != nil {
+            insert(desk: desk, cursor: cursor)
+        } else if !pending {
+            request(id, desk: desk, cursor: cursor, file: file, block: block)
+        }
+    }
+
     func request(_ id: UUID, desk: Desk, cursor: EditorCursor, file: String? = nil,
                  block: UUID? = nil, automatic: Bool = false) {
         dismiss()
@@ -124,7 +132,7 @@ struct InsertionBar: View {
                     Spacer()
                     Button("Dismiss") { assist.dismiss() }
                     Button("Insert") { assist.insert(desk: desk, cursor: cursor) }
-                        .keyboardShortcut(.return, modifiers: [.command, .option])
+                        .help("Insert at the cursor · ⌥⌘Return")
                 }
             }.padding(9).background(Color.chalk)
         } else if assist.pending {

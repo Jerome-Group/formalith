@@ -7,17 +7,34 @@ final class EditorCursor: ObservableObject {
     @Published var selection = ""
     @Published var location = 0
     weak var text: CodeTextView?
-    var pendingLine: Int?
+    private var pendingJump: (file: String, line: Int, column: Int)?
     let assistance = EditorAssistance()
     private var selections: [String: NSRange] = [:]
 
-    func attach(_ view: CodeTextView, key: String) {
-        text = view
+    func prepare(_ view: CodeTextView, key: String) {
+        view.cursor = self
         view.key = key
         let value = view.string as NSString
         let range = selections[key] ?? NSRange(location: 0, length: 0)
         let valid = NSMaxRange(range) <= value.length ? range : NSRange(location: value.length, length: 0)
         view.setSelectedRange(Self.validSelection(valid, in: value))
+    }
+
+    func connect(_ view: CodeTextView) {
+        guard view.window != nil else {
+            if text === view { text = nil }
+            return
+        }
+        text = view
+        DispatchQueue.main.async { [weak self, weak view] in
+            guard let self, let view, self.text === view, view.window != nil else { return }
+            if let target = self.pendingJump, target.file == view.key {
+                self.jump(file: target.file, line: target.line, column: target.column)
+            } else {
+                self.update(view)
+                view.scrollRangeToVisible(view.selectedRange())
+            }
+        }
     }
 
     static func validSelection(_ range: NSRange, in value: NSString) -> NSRange {
@@ -44,8 +61,12 @@ final class EditorCursor: ObservableObject {
         if location != range.location { location = range.location }
     }
 
-    func jump(line: Int, column: Int = 1) {
-        guard let text else { pendingLine = line; return }
+    func jump(file: String, line: Int, column: Int = 1) {
+        guard let text, text.key == file, text.window != nil else {
+            pendingJump = (file, line, column)
+            return
+        }
+        pendingJump = nil
         let value = text.string as NSString
         let range = Self.range(of: line, in: value)
         let wanted = min(range.location + max(0, column - 1), NSMaxRange(range))
@@ -116,7 +137,9 @@ private final class EditorScroll: NSScrollView {
 }
 
 final class CodeTextView: NSTextView {
+    weak var cursor: EditorCursor?
     var key = ""
+    var onSuggest: (() -> Void)?
     var words: [String] = []
     var onRun: (() -> Void)?
     var ghost: Insertion? { didSet { needsDisplay = true } }
@@ -137,9 +160,17 @@ final class CodeTextView: NSTextView {
                                        attributes: [.font: font, .foregroundColor: NSColor.secondaryLabelColor])
     }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        cursor?.connect(self)
+    }
+
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if event.modifierFlags.intersection([.command, .control, .shift, .option]) == .command,
-           event.keyCode == 36, let onRun, window?.firstResponder === self { onRun(); return true }
+        if (event.keyCode == 36 || event.keyCode == 76), window?.firstResponder === self, !hasMarkedText() {
+            let flags = event.modifierFlags.intersection([.command, .control, .shift, .option])
+            if flags == [.command, .option], let onSuggest { onSuggest(); return true }
+            if flags == .command, let onRun { onRun(); return true }
+        }
         return super.performKeyEquivalent(with: event)
     }
 
@@ -172,6 +203,7 @@ struct EditorSurface: NSViewRepresentable {
     var completions: [String] = []
     var errors: Set<Int> = []
     var onTyping: (() -> Void)?
+    var onSuggest: (() -> Void)?
     var onRun: (() -> Void)?
 
     func makeCoordinator() -> Delegate { Delegate(self) }
@@ -217,14 +249,9 @@ struct EditorSurface: NSViewRepresentable {
         context.coordinator.storage = storage
         view.delegate = context.coordinator
         scroll.documentView = view
-        cursor.attach(view, key: positionKey)
+        cursor.prepare(view, key: positionKey)
         configure(view, in: scroll)
         context.coordinator.paint(view)
-        DispatchQueue.main.async {
-            guard cursor.text === view else { return }
-            if let target = cursor.pendingLine { cursor.pendingLine = nil; cursor.jump(line: target) }
-            else { cursor.update(view); view.scrollRangeToVisible(view.selectedRange()) }
-        }
         return scroll
     }
 
@@ -234,6 +261,7 @@ struct EditorSurface: NSViewRepresentable {
         let repaint = delegate.parent.language != language || delegate.parent.errors != errors
         let relayout = delegate.parent.wrap != wrap || delegate.parent.fontSize != fontSize
         delegate.parent = self
+        view.onSuggest = onSuggest
         view.onRun = onRun
         view.words = words
         if relayout { configure(view, in: scroll) }
@@ -250,6 +278,7 @@ struct EditorSurface: NSViewRepresentable {
     }
 
     private func configure(_ text: CodeTextView, in scroll: NSScrollView) {
+        text.onSuggest = onSuggest
         text.onRun = onRun
         text.words = words
         text.font = .monospacedSystemFont(ofSize: fontSize, weight: .regular)

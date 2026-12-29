@@ -85,7 +85,7 @@ final class ProjectSession: ObservableObject {
         if showing == .preview { showing = .split }
         if showing == .notebook { showing = .source }
         path = file
-        DispatchQueue.main.async { [weak self] in self?.cursor.jump(line: line, column: column) }
+        DispatchQueue.main.async { [weak self] in self?.cursor.jump(file: file, line: line, column: column) }
     }
 
     func end() {

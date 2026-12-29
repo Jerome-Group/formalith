@@ -149,7 +149,7 @@ struct ProjectPage: View {
             if proof { Glyph("Inspect goal at cursor", "scope", active: session.live) { execute(.inspect) } }
             Menu {
                 Button("Ask about selection") { ask() }
-                Button("Suggest insertion…") { session.cursor.assistance.request(item.id, desk: desk, cursor: session.cursor, file: path) }
+                Button("Suggest insertion · ⌥⌘Return") { session.cursor.assistance.request(item.id, desk: desk, cursor: session.cursor, file: path) }
                 if suggestions {
                     Toggle("Automatic suggestions for this document", isOn: $trustedSuggestions)
                 }
@@ -266,6 +266,8 @@ struct ProjectPage: View {
                                   if suggestions && trustedSuggestions {
                                       session.cursor.assistance.request(item.id, desk: desk, cursor: session.cursor, file: path, automatic: true)
                                   }
+                              }, onSuggest: {
+                                  session.cursor.assistance.suggestOrInsert(item.id, desk: desk, cursor: session.cursor, file: path)
                               }, onRun: { execute(.run(nil, nil)) }).id(path)
                     .background(Color(nsColor: .textBackgroundColor))
             } else if case .asset(let hash) = file {
