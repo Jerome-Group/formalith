@@ -143,10 +143,15 @@ final class Library: Sendable {
         return try project.files.mapValues(data)
     }
 
-    func readFile(_ data: Data, name: String) throws -> FileValue {
+    static func decodeText(_ data: Data, name: String) -> String? {
         let ext = (name as NSString).pathExtension.lowercased()
         let textFormats = ["tex","bib","cls","sty","bst","cfg","md","txt","py","sage","lean","toml","json","ipynb","csv","tsv","r","jl","tikz","ltx","def","lua","xml","yaml","yml","typ","bbl","svg"]
-        if textFormats.contains(ext), let text = String(data: data, encoding: .utf8) { return .text(text) }
+        guard textFormats.contains(ext) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    func readFile(_ data: Data, name: String) throws -> FileValue {
+        if let text = Self.decodeText(data, name: name) { return .text(text) }
         return .asset(try vault.put(data))
     }
 }

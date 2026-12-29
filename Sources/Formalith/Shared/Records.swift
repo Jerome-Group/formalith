@@ -318,6 +318,14 @@ struct Project: Codable, Hashable, Sendable {
     var declaration = ""
     var proofTarget: String?
     var remarks: [Remark] = []
+    var remote: Baseline?
+
+    struct Baseline: Codable, Hashable, Sendable {
+        var destination: String
+        var branch: String
+        var commit: String
+        var files: [String: String]
+    }
 
     struct Citation: Codable, Identifiable, Hashable, Sendable {
         var id = UUID()
@@ -460,6 +468,7 @@ struct Record: Codable, Hashable, Identifiable, Sendable {
         case .proposal(let value): values += value.attachments ?? []
         case .project(let value):
             for case .asset(let digest) in value.files.values { values.append(digest) }
+            if let remote = value.remote { values += remote.files.values.map(Optional.some) }
         case .conversation(let value):
             values += value.turns.flatMap { [$0.request, $0.passage?.region?.snapshot] }
         case .result(let value): values += value.files.values.map(Optional.some) + [value.execution]

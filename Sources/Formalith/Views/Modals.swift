@@ -5,6 +5,7 @@ struct Modal: View {
     var panel: Panel
     var body: some View {
         switch panel {
+        case .exchange(let item): CollaborationPanel(item: item)
         case .create(let kind): CreatePanel(kind: kind)
         case .search: SearchPanel()
         case .jobs: JobsPanel()

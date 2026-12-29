@@ -213,6 +213,10 @@ struct NewMenu: View {
             ForEach(kinds, id: \.self) { kind in
                 Button { desk.panel = .create(kind) } label: { Label(kind.label, systemImage: kind.symbol) }
             }
+            if kinds.contains(.manuscript) {
+                Divider()
+                Button("Import from Overleaf or Git…") { desk.panel = .exchange(nil) }
+            }
         } label: {
             Image(systemName: "plus").font(.system(size: 14, weight: .medium)).frame(width: 25)
         }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("New…").accessibilityLabel("New")

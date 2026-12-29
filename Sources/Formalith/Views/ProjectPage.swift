@@ -142,6 +142,9 @@ struct ProjectPage: View {
                 Divider()
                 Button("Open an external copy…") { checkout() }
                 Button("Compare returned copy…") { panel = .incoming }
+                if manuscript {
+                    Button("Overleaf and Git…") { desk.panel = .exchange(item) }
+                }
                 Button("Export…") { desk.panel = .export(item) }
             } label: { Image(systemName: "ellipsis.circle").frame(width: 20) }
                 .menuStyle(.borderlessButton).fixedSize().menuIndicator(.hidden)

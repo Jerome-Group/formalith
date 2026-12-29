@@ -98,6 +98,7 @@ private struct DeskCommands: Commands {
                     Button(kind.label + "…") { desk.panel = .create(kind) }
                 }
             }.disabled(desk.library == nil)
+            Button("Import from Overleaf or Git…") { desk.panel = .exchange(nil) }.disabled(desk.library == nil)
             Button("Import…") { desk.chooseImport() }.keyboardShortcut("o").disabled(desk.library == nil)
             Button("Export…") { if let item = desk.selected { desk.panel = .export(item) } }
                 .keyboardShortcut("e", modifiers: [.command, .shift]).disabled(desk.selected == nil)

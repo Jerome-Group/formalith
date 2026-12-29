@@ -82,8 +82,8 @@ extension Project {
     }
 }
 
-struct ProjectReturn {
-    struct Change: Identifiable {
+struct ProjectReturn: Sendable {
+    struct Change: Identifiable, Sendable {
         var path: String
         var base: FileValue?
         var local: FileValue?
@@ -93,7 +93,7 @@ struct ProjectReturn {
         var choice: Choice?
         var custom: String?
     }
-    enum Choice: String, CaseIterable { case local = "Keep local", incoming = "Use incoming", custom = "Combine" }
+    enum Choice: String, CaseIterable, Sendable { case local = "Keep local", incoming = "Use incoming", custom = "Combine" }
     let original: Saved
     let base: Saved
     var changes: [Change]
@@ -108,8 +108,29 @@ struct ProjectReturn {
         changes = paths.compactMap { path in
             let before = earlier.files[path], now = here.files[path], other = incoming[path]
             if other == before || now == other { return nil }
-            return Change(path: path, base: before, local: now, incoming: other, choice: before == now ? .incoming : nil)
+            var change = Change(path: path, base: before, local: now, incoming: other, choice: before == now ? .incoming : nil)
+            if change.conflict, let old = before?.text, let mine = now?.text, let theirs = other?.text,
+               let combined = Self.combineSeparateLines(old, mine, theirs) {
+                change.choice = .custom
+                change.custom = combined
+            }
+            return change
         }
+    }
+
+    static func combineSeparateLines(_ base: String, _ local: String, _ other: String) -> String? {
+        let lines = base.components(separatedBy: "\n")
+        func change(_ value: String) -> (Range<Int>, ArraySlice<String>) {
+            let new = value.components(separatedBy: "\n")
+            let first = zip(lines, new).prefix { $0 == $1 }.count
+            let suffix = zip(lines.dropFirst(first).reversed(), new.dropFirst(first).reversed()).prefix { $0 == $1 }.count
+            return (first..<(lines.count - suffix), new[first..<(new.count - suffix)])
+        }
+        let edits = [change(local), change(other)].sorted { $0.0.lowerBound > $1.0.lowerBound }
+        guard edits[1].0.upperBound < edits[0].0.lowerBound else { return nil }
+        var combined = lines
+        for (range, text) in edits { combined.replaceSubrange(range, with: text) }
+        return combined.joined(separator: "\n")
     }
 
     func combined() throws -> Record {

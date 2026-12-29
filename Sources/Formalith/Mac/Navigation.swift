@@ -116,6 +116,7 @@ enum Inspector: String, CaseIterable, Codable {
 }
 
 enum Panel: Identifiable {
+    case exchange(Saved?)
     case search, create(Kind), annotation(Reference), connect(Reference), inspect(String, String)
     case previous(Saved, Reference), context, jobs, merge(UUID), premises(UUID, UUID), export(Saved), importFiles([URL])
     var id: String { String(describing: self).clipped(64) }

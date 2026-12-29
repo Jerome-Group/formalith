@@ -250,11 +250,11 @@ struct ReturnPanel: View {
                 }
                 if busy { ProgressView().controlSize(.small) }
             }.disabled(busy)
-            if let plan {
-                if plan.changes.isEmpty { Text("No incoming file changes.") }
+            if let binding = Binding($plan) {
+                if binding.wrappedValue.changes.isEmpty { Text("No incoming file changes.") }
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 12) {
-                        ForEach(plan.changes.indices, id: \.self) { index in change(plan.changes[index], at: index) }
+                        ForEach(binding.changes) { value in FileComparison(value: value) }
                     }
                 }.frame(height: 300)
             }
@@ -271,49 +271,6 @@ struct ReturnPanel: View {
                 base = history.first { $0.revision == original }?.revision ?? desk.state.current[item.id]?.revision ?? item.revision
             } catch { issue = error.localizedDescription }
         }
-    }
-
-    private func change(_ value: ProjectReturn.Change, at index: Int) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(value.path).font(.callout.monospaced())
-                if value.conflict { Badge("Both changed", .rust) }
-                if value.incoming == nil { Badge("Removed", .rust) }
-                Spacer()
-                Picker("Use", selection: Binding(get: { value.choice }, set: { choice in plan?.changes[index].choice = choice })) {
-                    Text("Choose").tag(ProjectReturn.Choice?.none)
-                    ForEach(ProjectReturn.Choice.allCases, id: \.self) { choice in
-                        if choice != .custom || (value.local?.text != nil && value.incoming?.text != nil) { Text(choice.rawValue).tag(Optional(choice)) }
-                    }
-                }.labelsHidden().frame(width: 145)
-            }
-            DisclosureGroup("Compare") {
-                HStack(alignment: .top) {
-                    version("Shared", value.base)
-                    version("Local", value.local)
-                    version("Incoming", value.incoming)
-                }
-            }
-            if value.choice == .custom {
-                TextEditor(text: Binding(get: { value.custom ?? value.local?.text ?? "" }, set: { plan?.changes[index].custom = $0 }))
-                    .font(.callout.monospaced()).frame(height: 155)
-            }
-            Divider()
-        }
-    }
-
-    private func version(_ label: String, _ value: FileValue?) -> some View {
-        VStack(alignment: .leading) {
-            Text(label).subhead()
-            let text: String = {
-                switch value {
-                case .asset(let hash): return "File · " + hash.shortDigest
-                case .text(let string): return string
-                case nil: return "Absent"
-                }
-            }()
-            ScrollView { OutputText(text: text) }.frame(height: 200)
-        }.frame(maxWidth: .infinity)
     }
 
     private func choose() {
@@ -351,5 +308,52 @@ struct ReturnPanel: View {
             desk.accept(merged)
             dismiss()
         } catch { issue = error.localizedDescription }
+    }
+}
+
+struct FileComparison: View {
+    @Binding var value: ProjectReturn.Change
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(value.path).font(.callout.monospaced())
+                if value.conflict { Badge("Both changed", .rust) }
+                if value.incoming == nil { Badge("Removed", .rust) }
+                Spacer()
+                Picker("Use", selection: $value.choice) {
+                    Text("Choose").tag(ProjectReturn.Choice?.none)
+                    ForEach(ProjectReturn.Choice.allCases, id: \.self) { choice in
+                        if choice != .custom || (value.local?.text != nil && value.incoming?.text != nil) { Text(choice.rawValue).tag(Optional(choice)) }
+                    }
+                }.labelsHidden().frame(width: 145)
+            }
+            DisclosureGroup("Compare") {
+                HStack(alignment: .top) {
+                    version("Shared", value.base)
+                    version("Local", value.local)
+                    version("Incoming", value.incoming)
+                }
+            }
+            if value.choice == .custom {
+                TextEditor(text: Binding(get: { value.custom ?? value.local?.text ?? "" }, set: { value.custom = $0 }))
+                    .font(.callout.monospaced()).frame(height: 155)
+            }
+            Divider()
+        }
+    }
+
+    private func version(_ label: String, _ value: FileValue?) -> some View {
+        VStack(alignment: .leading) {
+            Text(label).subhead()
+            let text: String = {
+                switch value {
+                case .asset(let hash): return "File · " + hash.shortDigest
+                case .text(let string): return string
+                case nil: return "Absent"
+                }
+            }()
+            ScrollView { OutputText(text: text) }.frame(height: 200)
+        }.frame(maxWidth: .infinity)
     }
 }

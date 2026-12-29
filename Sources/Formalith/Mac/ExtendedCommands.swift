@@ -1,5 +1,6 @@
 import Foundation
 import Providers
+import Engines
 
 extension CommandService {
     func extended(_ request: Invocation, args: CommandArguments, state: LibraryState) async throws -> Reply {
@@ -9,6 +10,8 @@ extension CommandService {
         }
         let goal = try args.option("goal").map(args.id)
         switch request.command {
+        case "exchange":
+            return try await exchange(request, args: args, goal: goal)
         case "models":
             let client = ProviderClient(codexExecutable: Device.codex)
             return try await .success(client.models(for: AgentOptions.load().route))
@@ -86,5 +89,56 @@ extension CommandService {
             return try .success(RecordSummary(applied ?? library.get(value.id), full: true))
         default: throw Problem.message("Unknown command. See formalith help.")
         }
+    }
+}
+
+extension CommandService {
+    private struct ExchangePreview: Encodable {
+        let branch: String
+        let commit: String
+        let needsPull: Bool
+        let incoming: [String]
+        let overlapping: [String]
+        let outgoing: [String]
+        let deletions: [String]
+    }
+
+    func exchange(_ request: Invocation, args: CommandArguments, goal: UUID?) async throws -> Reply {
+        let action = try args.argument(1)
+        guard ["compare", "import", "pull", "push"].contains(action) else { throw Problem.message("Choose import, compare, pull or push.") }
+        let remote: ManuscriptGit
+        if let repo = args.option("repository"), args.option("project") == nil {
+            remote = try ManuscriptGit(repository: args.url(repo))
+        } else {
+            guard args.option("repository") == nil else { throw Problem.message("Choose one destination.") }
+            remote = try ManuscriptGit(overleaf: args.required("project"))
+        }
+        let name = try args.argument(2)
+        let local = action == "import" ? nil : try library.get(args.id(name))
+        if let local {
+            guard local.kind == .manuscript, local.revision == (try args.required("base")) else { throw Problem.message("Choose a current manuscript revision.") }
+        }
+        let exchange = try await Collaboration.compare(remote, in: library, project: local)
+        let changes = exchange.incoming?.changes ?? []
+        let version = exchange.version
+        if action == "compare" {
+            return try .success(ExchangePreview(branch: version.branch, commit: version.commit, needsPull: !exchange.connected,
+                                                 incoming: changes.map(\.path), overlapping: changes.filter { $0.choice == nil }.map(\.path),
+                                                 outgoing: exchange.connected ? exchange.outgoing : [],
+                                                 deletions: exchange.connected ? exchange.outgoing.filter { local?.record.content.project?.files[$0] == nil } : []))
+        }
+        if local != nil {
+            guard try args.required("commit") == version.commit else { throw Problem.message("The remote project changed. Compare it again.") }
+        }
+        if action == "push" {
+            let paths = try Codec.decode([String].self, args.required("files").utf8Data)
+            let result = try await exchange.publish(paths: Set(paths), operation: request.operation)
+            return try .success(RecordSummary(result, full: true))
+        }
+        guard !changes.contains(where: { $0.choice == nil || $0.incoming == nil }) else {
+            throw Problem.message("Review overlapping edits or file removals in the desktop exchange panel.")
+        }
+        if exchange.connected, let local { return try .success(RecordSummary(local, full: true)) }
+        return try await .success(RecordSummary(exchange.apply(title: name, goal: goal, root: args.option("root"), operation: request.operation), full: true))
     }
 }

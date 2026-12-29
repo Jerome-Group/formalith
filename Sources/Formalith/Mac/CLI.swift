@@ -15,6 +15,10 @@ enum CLI {
     replace ID --base HASH --from JSON | restore ID --base HASH --revision HASH
     receipt OPERATION_ID | context GOAL_ID | search QUERY [--literal] [--goal ID]
     import FILE [--goal ID] [--root FILE] [--type TYPE] | discover QUERY [--arxiv]
+    exchange import TITLE --project OVERLEAF_ID [--root NAME] [--goal ID]
+    exchange compare|pull|push ID --base HASH --project OVERLEAF_ID
+      Use --repository FOLDER instead for local Git. Pull and push need --commit HASH
+      from compare. Push also requires --files JSON_ARRAY_OF_REVIEWED_PATHS.
     export ID NEW_DIRECTORY [--format original|json|bib|ris|pdf|reviewPDF|overleaf]
     annotate SOURCE_ID --page N --quote TEXT --text IDEA [--goal ID]
     calculate EXPRESSION [--goal ID] | run PROJECT_ID --base HASH [--kernel NAME]
