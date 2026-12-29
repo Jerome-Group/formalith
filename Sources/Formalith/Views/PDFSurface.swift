@@ -411,12 +411,13 @@ struct ReadOnlyPDF: View {
     var library: Library
     var digest: String
     var page = 1
+    var anchor: Reference?
     @StateObject private var reader = ReaderController()
     var body: some View {
         PDFSurface(reader: reader).task(id: digest) {
             do {
                 let data = try await Task.detached { try library.vault.data(digest) }.value
-                reader.load(data, page: page)
+                reader.load(data, page: page, anchor: anchor)
             } catch { reader.error = error.localizedDescription }
         }.overlay { if let error = reader.error { Text(error).tableSurface() } }
     }

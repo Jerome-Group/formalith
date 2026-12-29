@@ -13,6 +13,7 @@ struct ReaderPage: View {
     @State private var query = ""
     @State private var outline = false
     @State private var showMarks = true
+    @State private var showSettled = false
     @State private var addingUnit = false
     @State private var name = ""
     @State private var first = 1
@@ -24,7 +25,7 @@ struct ReaderPage: View {
     private var marks: [Reference] {
         guard showMarks else { return [] }
         return desk.state.records(.annotation).compactMap { saved in
-            guard let mark = saved.record.content.annotation, mark.passage.record == item.id,
+            guard let mark = saved.record.content.annotation, showSettled || mark.settled != true, mark.passage.record == item.id,
                   mark.passage.revision == item.revision || (source.original != nil && mark.passage.sourceDigest == source.original) else { return nil }
             if let focus = reader.focusedPassage, mark.passage.page == focus.page,
                mark.passage.region == focus.region { return nil }
@@ -126,6 +127,7 @@ struct ReaderPage: View {
                 Divider()
                 Toggle("Continuous scroll", isOn: $reader.continuous)
                 Toggle("Show annotations", isOn: $showMarks)
+                Toggle("Include settled annotations", isOn: $showSettled).disabled(!showMarks)
                 Button("Source details") { desk.inspector = .details; desk.inspect = true }
             } label: { Image(systemName: "ellipsis.circle").frame(width: 22) }
                 .fixedSize().menuStyle(.borderlessButton).menuIndicator(.hidden)

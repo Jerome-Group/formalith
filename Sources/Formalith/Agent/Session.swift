@@ -12,6 +12,7 @@ struct Question: Sendable {
     var additional: Set<UUID> = []
     var excluded: Set<UUID> = []
     var annotate = false
+    var replyingTo: Reference?
     var options: AgentOptions
 }
 
@@ -33,11 +34,22 @@ struct Session: Sendable {
               let prompt = question.text.nonempty else { throw Problem.message("Choose a chat and add a message.") }
         guard question.goal.map({ state.current[$0]?.kind == .goal && chat.record.goals.contains($0) }) ?? true else { throw Problem.message("Select a conversation in this goal.") }
         if let previous = dialogue.turns.first(where: { $0.id == question.id }) {
-            guard previous.question == prompt, previous.mode == question.mode, previous.passage == question.selection else {
+            guard previous.question == prompt, previous.mode == question.mode, previous.passage == question.selection, previous.annotation == question.replyingTo else {
                 throw Problem.message("This operation ID was used for another question.")
             }
             return Answer(conversation: chat, turn: previous)
         }
+        var mark: Saved?
+        if let target = question.replyingTo {
+            guard question.annotate, question.additional.contains(target.record),
+                  let existing = state.current[target.record], existing.revision == target.revision,
+                  !existing.record.archived, let original = existing.record.content.annotation,
+                  original.passage == question.selection else {
+                throw Problem.message("The annotation changed. Open it again before asking a follow-up.")
+            }
+            mark = existing
+        }
+        if question.annotate && question.selection == nil { throw Problem.message("Choose the passage to annotate.") }
         let context = ContextRequest(goal: question.goal, selection: question.selection, chat: chat.id,
                                      additional: question.additional, excluded: question.excluded)
         let manifest = try context.assemble(in: library, state: state)
@@ -45,7 +57,7 @@ struct Session: Sendable {
         let tools = WorkspaceTools(library: library, task: question.id, context: manifest, mode: question.mode, options: options, hooks: hooks)
         var trace = AgentTrace(turn: question.id, manifest: manifest, access: options.access.rawValue,
                                reviewChanges: options.reviewChanges, reviewDrafts: options.reviewDrafts)
-        var turn = Turn(id: question.id, mode: question.mode, question: prompt, passage: question.selection,
+        var turn = Turn(id: question.id, mode: question.mode, question: prompt, passage: question.selection, annotation: question.replyingTo,
                         context: ((manifest.passages ?? []) + manifest.excerpts).map(\.reference))
         let request = try makeRequest(question, manifest: manifest, chat: dialogue)
         turn.request = try library.vault.put(Codec.encode(trace))
@@ -57,9 +69,8 @@ struct Session: Sendable {
         try Task.checkCancellation()
         let started = try library.save(starting, base: chat.revision, author: "You", operation: question.id)
         await hooks.changed(started)
-        var mark: Saved?
         do {
-            if question.annotate, let passage = question.selection {
+            if question.annotate, mark == nil, let passage = question.selection {
                 let annotation = Annotation(passage: passage, question: prompt, conversation: chat.id, turn: turn.id)
                 let record = Record(title: prompt.clipped(90), content: .annotation(annotation), goals: chat.record.goals)
                 mark = try library.save(record)
@@ -122,7 +133,11 @@ struct Session: Sendable {
         await hooks.changed(final)
         if turn.status == .finished || turn.status == .stale {
             if let original = mark, var annotation = original.record.content.annotation {
+                if annotation.question.isEmpty { annotation.question = prompt }
                 annotation.conversation = final.id
+                annotation.turn = turn.id
+                annotation.reply = final.reference(block: turn.id)
+                annotation.settled = false
                 annotation.answer = Self.summary(turn.answer)
                 var record = original.record
                 record.content = .annotation(annotation)
@@ -247,6 +262,15 @@ struct Session: Sendable {
     static func summary(_ answer: String) -> String {
         let paragraphs = answer.components(separatedBy: "\n\n").compactMap(\.nonempty)
         let first = paragraphs.first(where: { $0.count >= 32 && !$0.hasPrefix("#") }) ?? paragraphs.first ?? answer
-        return first.clipped(580)
+        if first.count <= 580 { return first }
+        let sentences = first.prefix(575).split(separator: ".", omittingEmptySubsequences: false)
+        var summary = ""
+        for sentence in sentences.dropLast() {
+            summary += sentence + "."
+            let dollars = summary.replacingOccurrences(of: "\\$", with: "").filter { $0 == "$" }.count
+            if summary.count >= 80 && dollars.isMultiple(of: 2) && !summary.contains("$$") &&
+                !summary.contains("\\[") && !summary.contains("\\(") { return summary }
+        }
+        return first.count <= 2500 ? first : "See the full explanation in the linked conversation."
     }
 }

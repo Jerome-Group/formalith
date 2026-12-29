@@ -162,7 +162,13 @@ struct AnnotationPage: View {
     @Binding var mark: Annotation
     var body: some View {
         PaperScroll {
-            HStack { Badge("Annotation"); ReferenceButton(ref: mark.passage) }
+            HStack {
+                Badge("Annotation")
+                ReferenceButton(ref: mark.passage)
+                Spacer()
+                Button(mark.settled == true ? "Reopen" : "Settle") { mark.settled = mark.settled != true }
+                    .help("Settled annotations stay in history and search. Reopen to show in the active margin.")
+            }
             if let digest = mark.passage.region?.snapshot, let data = try? desk.library?.vault.data(digest), let image = NSImage(data: data) {
                 Image(nsImage: image).resizable().scaledToFit().frame(maxHeight: 235)
             }
@@ -176,13 +182,14 @@ struct AnnotationPage: View {
                 MathPaper(mark.answer, size: 14, reading: true)
             }
             LabeledText("Your note", $mark.idea, lines: 3)
-            HStack {
-                if let chat = mark.conversation, let turn = mark.turn, let conversation = desk.state.current[chat] {
+            VStack(alignment: .leading, spacing: 8) {
+                if let chat = mark.conversation, let turn = mark.turn, let conversation = desk.state.current[chat],
+                   conversation.record.content.conversation?.turns.contains(where: { $0.id == turn }) == true {
                     Button("Open conversation at answer") { desk.visit(.item(chat), anchor: conversation.reference(block: turn)) }
                 }
+                if let saved = mark.reply { Button("As answered") { desk.follow(saved) } }
                 Button("Discuss this annotation") {
-                    desk.extraContext.insert(item.id)
-                    desk.askAbout(mark.passage, mark.answer.isEmpty ? mark.question : "")
+                    desk.discussAnnotation(item)
                 }
             }
         }

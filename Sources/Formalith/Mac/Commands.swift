@@ -310,6 +310,17 @@ struct CommandService: Sendable {
             let query = try args.argument(1)
             return try .success(PassageSearch.run(query, library: library, entries: state.active.filter { $0.record.belongs(to: goal) },
                                                   literal: request.arguments.contains("--literal"), pending: state.pending.count + state.conflicts.count))
+        case "margins":
+            let raw = args.option("filter") ?? "active"
+            guard let filter = MarginFilter(rawValue: raw) else { throw Problem.message("Choose a known margin filter.") }
+            return try .success(state.margins(for: args.option("source").map(args.id), goal: goal, filter: filter,
+                                              query: args.option("query") ?? ""))
+        case "settle":
+            let current = try item()
+            let base = try args.required("base")
+            var edited = try library.dereference(Reference(record: current.id, revision: base)).record
+            try edited.settle(!args.values.contains("--reopen"))
+            return try saved(edited, base)
         case "annotate":
             let source = try item()
             let page = Int(try args.required("page")) ?? 0

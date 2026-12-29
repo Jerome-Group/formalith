@@ -95,7 +95,7 @@ struct EarlierPanel: View {
                 Text(version.date.formatted(date: .abbreviated, time: .standard)).foregroundStyle(.secondary)
             }.font(.callout)
             if !json, let source = version.record.content.source, source.isPDF, let digest = source.original, let library = desk.library {
-                ReadOnlyPDF(library: library, digest: digest, page: ref.page ?? 1)
+                ReadOnlyPDF(library: library, digest: digest, page: ref.page ?? 1, anchor: ref.sourceDigest == digest ? ref : nil)
             } else if !json && render, let library = desk.library {
                 let result = desk.state.results(for: version.id).map(\.1).first {
                     $0.input?.revision == version.revision && $0.state == .completed
@@ -106,7 +106,15 @@ struct EarlierPanel: View {
             } else {
                 ScrollView {
                     let value = (try? RevisionDiff.content(version.record, file: file, structured: json)) ?? ""
-                    if !json && [.exercise, .note, .annotation].contains(version.kind) {
+                    if !json, let block = ref.block, let turn = version.record.content.conversation?.turns.first(where: { $0.id == block }) {
+                        VStack(alignment: .leading, spacing: 9) {
+                            Text("You").subhead()
+                            MathPaper(turn.question)
+                            Divider()
+                            Text(turn.provider.nonempty ?? "Agent").subhead()
+                            MathPaper(turn.answer, reading: true)
+                        }
+                    } else if !json && [.exercise, .note, .annotation].contains(version.kind) {
                         MathPaper(value, reading: true)
                     } else {
                         Text(verbatim: value).textSelection(.enabled).font(.system(size: 12, design: .monospaced))

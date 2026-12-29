@@ -217,10 +217,11 @@ struct WorkspaceDetails: View {
 private struct RelatedNotes: View {
     @EnvironmentObject var desk: Desk
     @State private var all = false
-    private var marks: [Saved] {
-        desk.state.records(.annotation).filter { item in
-            all || desk.selected == nil || item.record.content.annotation?.passage.record == desk.selected?.id
-        }
+    @State private var query = ""
+    @State private var filter = MarginFilter.active
+    private var marks: [LibraryState.Margin] {
+        let source = desk.selected?.record.content.annotation?.passage.record ?? desk.selected?.id
+        return desk.state.margins(for: all ? nil : source, filter: filter, query: query)
     }
     private var notes: [Saved] {
         desk.state.records(.note, goal: all ? nil : desk.goal)
@@ -234,14 +235,30 @@ private struct RelatedNotes: View {
                     Toggle("All", isOn: $all)
                 }
                 if let ref = desk.clip { Button("Annotate last selection…") { desk.panel = .annotation(ref) }.buttonStyle(.link) }
-                ForEach(marks) { entry in
-                    if let mark = entry.record.content.annotation {
+                HStack {
+                    TextField("Search margin", text: $query).textFieldStyle(.roundedBorder)
+                    Picker("Filter", selection: $filter) {
+                        ForEach(MarginFilter.allCases, id: \.self) { mode in
+                            Text(mode == .earlier ? "Earlier versions" : mode.rawValue.capitalized)
+                        }
+                    }.labelsHidden().fixedSize()
+                }
+                ForEach(marks) { row in
+                    if let entry = desk.state.current[row.id], let mark = entry.record.content.annotation {
                         VStack(alignment: .leading, spacing: 6) {
                             ReferenceButton(ref: mark.passage)
+                            HStack {
+                                if row.historical { Badge("Earlier version", .rust) }
+                                if row.copies > 1 { Badge("\(row.copies) alike", .rust) }
+                                if mark.settled == true { Badge("Settled") }
+                            }
                             MathPaper(mark.displayed.clipped(480), size: 13)
                             HStack {
                                 Button("Open") { desk.visit(.item(entry.id)) }
-                                Button("Discuss") { desk.extraContext.insert(entry.id); desk.askAbout(mark.passage) }
+                                Button("Discuss") { desk.discussAnnotation(entry) }
+                                Button(mark.settled == true ? "Reopen" : "Settle") {
+                                    desk.mutate(entry.id) { $0.content.annotation?.settled = mark.settled != true }
+                                }
                             }.buttonStyle(.link)
                         }.frame(maxWidth: .infinity, alignment: .leading).tableSurface()
                     }

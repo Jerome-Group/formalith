@@ -286,6 +286,8 @@ struct Annotation: Codable, Hashable, Sendable {
     var conversation: UUID?
     var turn: UUID?
     var colour = "Amber"
+    var reply: Reference?
+    var settled: Bool?
     var displayed: String { answer.nonempty ?? idea.nonempty ?? question }
 }
 
@@ -309,6 +311,7 @@ struct Turn: Codable, Identifiable, Hashable, Sendable {
     var question: String
     var answer = ""
     var passage: Reference?
+    var annotation: Reference?
     var status = Status.started
     var trace = ""
     var provider = ""

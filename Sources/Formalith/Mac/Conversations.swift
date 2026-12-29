@@ -41,7 +41,8 @@ extension Desk {
             var options = AgentOptions.load()
             options.access = access
             let question = Question(chat: chat.id, goal: goal, text: text, mode: mode, selection: attachment,
-                                    additional: extraContext, excluded: excludedContext, annotate: annotate, options: options)
+                                    additional: extraContext, excluded: excludedContext, annotate: annotate,
+                                    replyingTo: annotate ? replyingTo : nil, options: options)
             let id = chat.id
             composer = ""
             extraContext = []

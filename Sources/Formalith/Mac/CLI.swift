@@ -31,6 +31,8 @@ enum CLI {
     suggest ID --base HASH --offset UTF16 [--file NAME | --block ID] [--model NAME] [--effort LEVEL]
     transcribe SOURCE_ID --base HASH --page N [--through LAST | --text TEXT | --remove]
     annotate SOURCE_ID --page N [--quote TEXT] [--rect X,Y,WIDTH,HEIGHT] --text IDEA [--goal ID]
+    margins [--source ID] [--query TEXT] [--filter active|questions|ideas|answered|repeated|earlier|settled|all]
+    settle ANNOTATION --base HASH [--reopen]
     restore-original SOURCE_ID FILE --revision HASH --sha256 DIGEST
     develop CALCULATION_ID --base HASH --type python|notebook
     fix-build PROJECT_ID --base HASH [--review]
@@ -40,7 +42,7 @@ enum CLI {
     Link a new note, project or exercise to --source ID [--revision HASH] [--block ID | --page N]
     On PDFs, --rect X,Y,WIDTH,HEIGHT uses points from the top left. --quote TEXT checks an exact passage.
     lean-goals ID --base HASH --line N --column N [--file NAME] | ask CHAT_ID QUESTION [--source ID --page N]
-    ask options: --mode MODE --annotate --review --full --goal ID
+    ask options: --mode MODE [--annotate | --reply-to ANNOTATION --base HASH] --review --full --goal ID
     ask and context: --source ID [--revision HASH] [--unit ID --page N | --file NAME | --block ID]
                      --include ID,ID --exclude ID,ID
     trace CHAT_ID TURN_ID | review PROPOSAL_ID accept|decline --base HASH
@@ -87,7 +89,7 @@ enum CLI {
                 }
                 return await CommandService(library: library, instance: UUID(), owner: "reader").handle(request)
             }
-            let reads = ["show", "versions", "diff", "list", "context", "reviews", "validate", "storage", "receipt", "history", "discover", "models", "trace"]
+            let reads = ["show", "versions", "diff", "list", "context", "reviews", "margins", "validate", "storage", "receipt", "history", "discover", "models", "trace"]
             if reads.contains(request.command) {
                 return await CommandService(library: library, instance: UUID(), owner: "reader").handle(request)
             }

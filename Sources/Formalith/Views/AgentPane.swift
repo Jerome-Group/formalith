@@ -13,7 +13,7 @@ struct AgentPane: View {
     private var running: Bool { desk.activeChat.flatMap { desk.activity[$0] } != nil }
     private var stream: String { desk.activeChat.flatMap { desk.streaming[$0] } ?? "" }
     private var activity: String { desk.activeChat.flatMap { desk.activity[$0] } ?? "" }
-    private var original: Bool { desk.attachment.flatMap { desk.state.current[$0.record] }?.kind == .source }
+    private var original: Bool { desk.replyingTo != nil || desk.attachment.flatMap { desk.state.current[$0.record] }?.kind == .source }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -145,7 +145,7 @@ struct AgentPane: View {
                 }
                 if ref.region?.snapshot != nil { Label("Selected image included", systemImage: "photo").font(.caption) }
                 if !ref.quote.isEmpty { Text(ref.quote).lineLimit(3).font(.caption).foregroundStyle(.secondary) }
-                if original { Toggle("Keep the answer on this passage", isOn: $annotate).font(.caption) }
+                if original { Toggle(desk.replyingTo == nil ? "Keep the answer on this passage" : "Update this annotation with the reply", isOn: $annotate).font(.caption) }
             }
             ForEach(desk.extraContext.sorted(by: { $0.uuidString < $1.uuidString }), id: \.self) { id in
                 HStack {

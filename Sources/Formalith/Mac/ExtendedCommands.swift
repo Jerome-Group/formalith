@@ -69,7 +69,18 @@ extension CommandService {
         case "ask":
             let chat = try item()
             guard chat.kind == .conversation else { throw Problem.message("Select a conversation.") }
-            let context = try contextRequest(args, state: state, goal: goal ?? chat.record.goals.first, chat: chat.id)
+            var context = try contextRequest(args, state: state, goal: goal ?? chat.record.goals.first, chat: chat.id)
+            var reply: Reference?
+            if let token = args.option("reply-to") {
+                guard let item = try state.current[args.id(token)], let mark = item.record.content.annotation,
+                      item.revision == (try args.required("base")), context.selection == nil,
+                      !context.excluded.contains(item.id), !context.excluded.contains(mark.passage.record) else {
+                    throw Problem.message("Choose a current annotation with --base, without a different source or an exclusion.")
+                }
+                reply = item.ref
+                context.additional.insert(item.id)
+                context.selection = mark.passage
+            }
             let requestedMode = args.option("mode") ?? "Discuss"
             guard let mode = TutorMode.allCases.first(where: { $0.rawValue.lowercased() == requestedMode.lowercased() }) else {
                 throw Problem.message("Unknown conversation mode.")
@@ -80,7 +91,7 @@ extension CommandService {
             let question = try Question(id: request.operation, chat: chat.id, goal: context.goal,
                                         text: args.argument(2), mode: mode, selection: context.selection,
                                         additional: context.additional, excluded: context.excluded,
-                                        annotate: args.values.contains("--annotate"), options: options)
+                                        annotate: reply != nil || args.values.contains("--annotate"), replyingTo: reply, options: options)
             let answer = try await Session(library: library).ask(question)
             return try .success(answer.turn)
         case "trace":

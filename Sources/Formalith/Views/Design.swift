@@ -229,8 +229,22 @@ struct SectionTitle: View {
 }
 
 extension Desk {
+    func discussAnnotation(_ item: Saved) {
+        attempt {
+            try flush()
+            let saved = try store().get(item.id)
+            guard let mark = saved.record.content.annotation, !saved.record.archived else { throw Problem.message("Open a current annotation.") }
+            askAbout(mark.passage, mark.answer.isEmpty ? mark.question : "")
+            extraContext.insert(item.id)
+            excludedContext.remove(item.id)
+            excludedContext.remove(mark.passage.record)
+            replyingTo = saved.ref
+        }
+    }
+
     func askAbout(_ ref: Reference, _ prompt: String? = nil, mode preset: TutorMode? = nil) {
         panel = nil
+        replyingTo = nil
         attachment = ref
         inspector = .chat
         inspect = true

@@ -27,8 +27,13 @@ final class Desk: ObservableObject {
     @Published var panel: Panel?
     @Published var notice: Notice?
     @Published var activeChat: UUID?
-    @Published var attachment: Reference?
-    @Published var extraContext: Set<UUID> = []
+    @Published var replyingTo: Reference?
+    @Published var attachment: Reference? {
+        didSet { if oldValue != attachment && replyingTo != nil { replyingTo = nil } }
+    }
+    @Published var extraContext: Set<UUID> = [] {
+        didSet { if let ref = replyingTo, !extraContext.contains(ref.record) { replyingTo = nil } }
+    }
     @Published var excludedContext: Set<UUID> = []
     @Published var composer = ""
     @Published var mode: TutorMode = .discuss
