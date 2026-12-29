@@ -50,6 +50,7 @@ struct AgentPane: View {
                 Button("Open “\(record.title)”") { desk.visit(.item(record.id)) }
                 Divider()
             }
+            Button("Collect chats, annotations and runs…") { desk.panel = .gather(desk.activeChat) }
             Section("Save guided sessions to") {
                 Button("Goal default") { desk.chooseStudy(nil) }
                 Button("A separate record for this chat") { desk.chooseStudy(nil, separate: true) }

@@ -6,6 +6,7 @@ struct Modal: View {
     var body: some View {
         switch panel {
         case .navigator: NavigatorSettings()
+        case .gather(let initial): GatherPanel(initial: initial)
         case .exchange(let item): CollaborationPanel(item: item)
         case .create(let kind): CreatePanel(kind: kind)
         case .search: SearchPanel()
@@ -45,6 +46,8 @@ struct CreatePanel: View {
     @State private var subject: UUID?
     @State private var type = Goal.Kind.study
     @State private var noteType = Note.Kind.study
+    @State private var outline = NoteOutline.blank
+    @State private var model: UUID?
     @State private var objective = ""
     @State private var code = ""
     @FocusState private var focus: Bool
@@ -59,6 +62,20 @@ struct CreatePanel: View {
                 LabeledText("Objective", $objective, "What would a satisfying answer look like?", lines: 3)
             }
             if kind == .note {
+                Picker("Start from", selection: $outline) {
+                    ForEach(NoteOutline.allCases, id: \.self) { option in Text(option.title) }
+                }.onChange(of: outline) { _, updated in noteType = updated.kind }
+                if outline == .reuse {
+                    RecordPicker(label: "Outline", entries: desk.state.records(.note), selection: $model)
+                        .onChange(of: model) { _, id in
+                            if let id, let note = desk.state.current[id]?.record.content.note { noteType = note.type }
+                        }
+                    Text("Copies headings and empty sections. Citations, arguments and assessments stay in the original note.")
+                        .font(.callout).foregroundStyle(.secondary)
+                } else if !outline.fields.isEmpty {
+                    Text(outline.fields.map(\.0).joined(separator: "  ·  ")).foregroundStyle(.secondary).font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 Picker("Note", selection: $noteType) { ForEach(Note.Kind.allCases, id: \.self) { Text($0.rawValue) } }
             }
             if kind == .subject { LabeledText("Optional MSC2020 code", $code, "e.g. 20-XX") }
@@ -88,7 +105,10 @@ struct CreatePanel: View {
         desk.attempt {
             var record = try Record.make(kind: kind, title: text, goal: goal)
             if kind == .goal { record.content = .goal(Goal(kind: type, parent: goal, objective: objective)) }
-            if kind == .note { record.content = .note(Note(type: noteType, originGoal: goal)) }
+            if kind == .note {
+                let original = model.flatMap { desk.state.current[$0] }
+                record.content = .note(try outline.make(id: record.id, goal: goal, type: noteType, model: original))
+            }
             if kind == .subject { record.content = .subject(Subject(code: code.trimmed, parent: subject)) }
             else if let subject { record.subjects = [subject] }
             let item = try desk.add(record)

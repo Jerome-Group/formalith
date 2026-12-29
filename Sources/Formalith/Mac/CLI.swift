@@ -12,6 +12,8 @@ enum CLI {
     storage | clear-cache | backup NEW_DIRECTORY [--referenced-only]
     list [--kind KIND] [--goal ID] | show ID [--revision HASH] | history ID
     new goal|subject|note|conversation|exercise|manuscript|python|sage|notebook|lean TITLE [--goal ID] [--text TEXT]
+    new note TITLE [--template reading|concept|lemma|paper|counterexample|experiment|journal | --outline NOTE --revision HASH]
+    collect (TITLE | --append NOTE --base HASH) --items ID[@HASH],ID[@HASH] [--goal ID] [--review]
     edit ID --base HASH (--text TEXT | --from PATH) [--file NAME | --block ID]
     bind NOTE --base HASH --block ID --source ID --revision HASH [--section ID | --page N] --reason TEXT [--requirement TEXT]
     reviews [--goal ID] | assess NOTE --base HASH --block ID --use PREMISE_ID --check TOKEN --evidence TEXT [--gap]

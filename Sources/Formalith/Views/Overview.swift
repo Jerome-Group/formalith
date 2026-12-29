@@ -150,6 +150,9 @@ struct CollectionPage: View {
                 } else if collection == .lab {
                     Button("Calculate") { desk.visit(.calculator) }
                 }
+                if [.notes, .conversations, .runs].contains(collection) {
+                    Button("Collect…") { desk.panel = .gather(nil) }
+                }
                 if !collection.add.isEmpty { NewMenu(kinds: collection.add) }
             }
             HStack {

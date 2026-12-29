@@ -140,11 +140,21 @@ struct CommandService: Sendable {
             let kind = args.option("kind")
             return try .success(state.all.filter { (kind == nil || $0.kind.rawValue == kind) && $0.record.belongs(to: goal) }
                 .map { RecordSummary($0) })
+        case "collect":
+            return try collect(args, operation: op, goal: goal, state: state)
         case "new":
             guard let kind = Kind(rawValue: try args.argument(1)) else { throw Problem.message("Unknown record type.") }
             var record = try Record.make(kind: kind, title: args.argument(2), goal: goal)
             record.id = op
-            if kind == .note { record.content = .note(Note(originGoal: goal, blocks: [Block(id: op)])) }
+            if kind == .note {
+                let outline = args.option("template") ?? "blank"
+                guard let layout = NoteOutline(rawValue: outline) else { throw Problem.message("Choose a known note template.") }
+                let source = try args.option("outline").map { id in
+                    try library.dereference(Reference(record: args.id(id), revision: args.required("revision")))
+                }
+                let note = try (source == nil ? layout : .reuse).make(id: op, goal: goal, model: source)
+                record.content = .note(note)
+            }
             if let text = args.option("text") { try record.edit(text: text) }
             try bindProof(&record, customSource: kind == .lean && args.option("text") != nil)
             if args.option("source") != nil {

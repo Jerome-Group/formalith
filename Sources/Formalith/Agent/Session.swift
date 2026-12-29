@@ -210,11 +210,8 @@ struct Session: Sendable {
         let kind: Note.Kind = goal?.record.content.goal?.kind == .research ? .journal : .study
         let shared = target == nil && dialogue.separateStudy != true && dialogue.study == nil && goal != nil
         var note = prior?.record.content.note ?? Note(type: kind, originGoal: context.goal, blocks: [], draft: true, sessionRecord: shared)
-        if let passage = turn.passage, !note.sources.contains(passage) { note.sources.append(passage) }
         guard !note.blocks.contains(where: { $0.id == turn.id }) else { return chat }
-        let references = [turn.passage, chat.reference(block: turn.id, quote: turn.question)].compactMap { $0 }
-        note.blocks += [Block(role: .heading, text: turn.question.clipped(130), author: "You"),
-                        Block(id: turn.id, role: .observation, text: turn.answer, citations: references, author: "Agent")]
+        note.retain(turn, in: chat)
         let title = shared ? kind.rawValue + " · " + (goal?.title ?? chat.title) : chat.title
         var record = prior?.record ?? Record(title: title, content: .note(note), goals: chat.record.goals)
         record.content = .note(note)
