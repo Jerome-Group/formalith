@@ -118,10 +118,13 @@ extension Record {
                     (block.inlineLinks ?? []).flatMap(\.targets).contains(where: blocked)
             }
         case .conversation(let chat): return chat.origin.map(blocked) == true || chat.turns.contains { $0.intersects(excluded) }
-        case .annotation(let mark): return blocked(mark.passage)
+        case .annotation(let mark):
+            return blocked(mark.passage) || mark.reply.map(blocked) == true || mark.conversation.map(excluded.contains) == true
         case .relation(let link): return blocked(link.from) || blocked(link.to)
-        case .exercise(let exercise): return exercise.source.map(blocked) == true
-        case .project(let project): return project.basis.map(blocked) == true
+        case .exercise(let exercise):
+            return exercise.source.map(blocked) == true || exercise.attempts.contains { $0.source.map(blocked) == true }
+        case .project(let project):
+            return project.basis.map(blocked) == true || project.citations.contains { blocked($0.source) || blocked($0.current) }
         case .result(let result): return result.input.map(blocked) == true
         default: return false
         }

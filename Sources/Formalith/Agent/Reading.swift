@@ -20,9 +20,8 @@ struct ContextRequest: Hashable, Sendable {
               chat.map({ !excludes($0) }) ?? true else {
             throw Problem.message("Remove the excluded attachment or start a different conversation.")
         }
-        if !excluded.isEmpty {
-            let required = additional.union(([selection].compactMap { $0 } + companions).map(\.record))
-            guard !required.contains(where: { state.current[$0]?.record.refers(to: excluded) == true && state.current[$0]?.kind != .conversation }) else {
+        func checkAttachment(_ item: Saved) throws {
+            if item.kind != .conversation && item.record.refers(to: excluded) {
                 throw Problem.message("A selected item includes excluded material. Remove it or change the exclusions.")
             }
         }
@@ -32,6 +31,7 @@ struct ContextRequest: Hashable, Sendable {
         var passages: [ContextManifest.Excerpt] = []
         if var ref = selection {
             let item = try library.dereference(ref)
+            try checkAttachment(item)
             guard item.kind != .proposal else { throw Problem.message("Choose a saved record instead of a proposed edit.") }
             if let prior = item.record.content.conversation {
                 guard let block = ref.block, let turn = prior.turns.first(where: { $0.id == block }),
@@ -91,10 +91,14 @@ struct ContextRequest: Hashable, Sendable {
             }
             selected = ref
         }
+        for id in additional {
+            if let item = material.current[id] { try checkAttachment(item) }
+        }
         guard companions.count <= 3 else { throw Problem.message("Attach up to three companion readings.") }
         var attached = [Reference]()
         for ref in companions where !excludes(ref.record) {
             let item = try library.dereference(ref)
+            try checkAttachment(item)
             guard let book = item.record.content.source, ref.sourceDigest == nil || ref.sourceDigest == book.original else {
                 throw Problem.message("Choose companion readings from available source editions.")
             }

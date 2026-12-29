@@ -21,7 +21,7 @@ struct ContextManifest: Codable, Sendable {
     var headsAtLaunch: [UUID: String]?
     var omitted = 0
     var excluded: Set<UUID>?
-    var policyVersion: Int? = 7
+    var policyVersion: Int? = 8
     var textDigest: String?
     var citations: [Citation]?
 
