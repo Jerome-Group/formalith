@@ -1,10 +1,24 @@
 # Formalith for iPhone and iPad
 
-Read and annotate PDFs, write structured mathematical notes, review goals and conversations, edit project source files, and inspect saved experiment and proof-check results. Formalith stores your workspace and renders mathematics on the device. Run TeX, computation engines and agents in the desktop workbench, then merge the results into your mobile copy.
+Follow a proof, read a conversation and work through an exercise offline. Formalith keeps a local workspace and renders the mathematics on your device. You can annotate a PDF, write notes, edit project files and inspect results here. Run TeX, computations and proof checks on the Mac.
+
+## Find your place
+
+- Tap **Go to** on iPhone or the workspace name on iPad. Search by title, return to recent work or switch workspaces. Tap a citation, proof step or item saved under a reply. Back takes you through the same trail. Choose **Show map** in the record menu to explore nearby work.
+- Use **Contents** to jump between questions and proof steps. On a wide iPad, tap it again to hide the outline. Use the reading size controls near the top of the page or in the phone's record menu. Swipe sideways inside an oversized formula.
+- PDFs open on the original page. Try **Reading view** for larger lines. Return to **Original PDF** to inspect the layout or mark a region. Follow the printed page label when it differs from the PDF index.
+- Take one hint at a time. Formalith saves what you saw with your draft. A link to an older version lets you read the original before opening the current exercise.
+- Read the token count, input and output split and estimated API equivalent below a reply. Open the goal or project to inspect totals. Your Mac can have additional local usage records.
+
+## Ask on Mac
+
+Open matching copies on the same local network. On a Mac signed in to Codex with ChatGPT, choose **File → Connect iPhone or iPad → Start pairing**. In a PDF, note or conversation, choose **Ask on Mac**. On a phone, check the record menu. Scan the code or paste it and tap **Use code**. Keep this code private. Anyone with it and a matching copy can make requests during the session.
+
+Check the passage and formulas before tapping **Ask**. The Mac checks the workspace and saved version. It sends the excerpt and question to Codex with tools and editing disabled. This uses the Mac's subscription. There is no API fallback or account sign-in on the device. The answer closes with the sheet. The Mac records usage. **Stop access**, closing the workspace window, switching workspaces or two hours ends access. Reading works without a connection.
 
 ## Build and run
 
-Use Xcode with the iOS SDK and an iOS 17 or newer simulator. From the repository root:
+Use Xcode with the iOS SDK and an iOS 17 or newer simulator. Run these commands from the repository root.
 
 ```sh
 npm ci
@@ -34,6 +48,8 @@ If a Files provider is still downloading the workspace, wait for its files to be
 
 ## Verify
 
-With a dedicated booted simulator, run `bin/mobile verify "$SIMULATOR_UDID"`. The shipped Debug app uses a separate sample store and disposable verification folders. The receipt checks bundled KaTeX fonts and formulas, imported PDF bytes, an exact passage and saved region image, preservation of independent replica edits, explicit resolution of overlapping edits, history retention, and clean LaTeX export. Overlapping title edits form the negative control. It uses app-owned folders to replay the transfer service. To exercise the Files picker and the Google Drive provider, repeat the transfer with a sample workspace through Files on the device.
+With a dedicated booted simulator, run `bin/mobile verify "$SIMULATOR_UDID"`. The Debug app uses a separate sample store and disposable folders. Its receipt covers bundled fonts and formulas, citation and accepted-work labels, token counts, reading excerpts, PDF lines and regions, map links, a hint and exercise history, independent edits, conflicting titles and clean LaTeX export. It checks an incomplete transfer before restoring the missing bytes. These transfers use app-owned folders. Keep separate evidence for Files picker transfers, staged Drive copies and direct Drive provider access.
 
 For a presentation check, open the sample note **Counting a symmetry orbit** and the PDF **Symmetry and group actions**. Compare the sidebar and reading area on phone and tablet, test selection and region annotation, and inspect **Rotate the square → Saved results** for the saved Python transcript.
+
+On a large phone in portrait and a 13-inch iPad in landscape, import a multi-turn study and a proof. Follow a citation, open a different record through search and return twice. Check the page and paragraph, rotate, close and reopen. Try a saved exercise and a plan link under a reply. When testing pairing, send a synthetic passage, check the Mac usage entry, revoke access and retry. A disconnected reader should still work.
