@@ -27,7 +27,7 @@ pre code { color: inherit; background: none; padding: 0; font-size: .84em }
 blockquote { border-left: 3px solid var(--rule); padding: .12em .85em; color: var(--muted) }
 hr { border: 0; border-top: 1px solid var(--rule) }
 table { display: block; overflow: auto; border-collapse: collapse; font-size: .96em }
-th,td { border: 1px solid var(--rule); padding: .24em .58em }
+th,td { border: 1px solid var(--rule); padding: .24em .58em; overflow-wrap: normal; hyphens: auto }
 .katex { font-size: 1.09em; overflow-wrap: normal }
 .katex-display { margin: 0; padding: .35em 0; overflow-x: auto; overflow-y: hidden }
 .katex-display > .katex { min-width: max-content; padding: 2px }

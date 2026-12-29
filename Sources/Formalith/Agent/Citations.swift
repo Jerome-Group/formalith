@@ -54,11 +54,19 @@ struct CitationIndex {
             } else {
                 references = [item.preciseTarget(entry.ref)]
             }
-            let label = references.first.map { item.caption(for: $0) } ?? item.title
+            let label: String
+            if item.kind == .source, let raw = token.2 {
+                let page = references.first?.locator ?? "PDF \(raw)"
+                let section = token.3.map { " · §" + $0 } ?? ""
+                label = item.title.clipped(44) + " · " + page + section
+            } else { label = references.first.map { item.caption(for: $0) } ?? item.title }
             record(mark, label: label.clipped(92), targets: references)
         }
+        bindStatements(in: text)
+        var sources = Set<Reference>()
         for entry in entries {
             let item = entry.item
+            if item.kind == .source, !sources.insert(item.ref).inserted { continue }
             if let project = item.record.content.project, project.language == .lean,
                let name = project.declaration.nonempty, name.count >= 3, text.contains(name) {
                 record(name, label: name, targets: item.declarationTargets)
@@ -76,9 +84,8 @@ struct CitationIndex {
                     let refs = pageTargets(item, number: Int(locator.2), physical: !locator.1.isEmpty, section: locator.3.map(String.init))
                     record(name, label: name, targets: refs)
                 } else {
-                    let hasSpecificPage = item.kind == .source && entry.ref.page == nil &&
-                        entries.contains(where: { $0.item.id == item.id && $0.item.revision == item.revision && $0.ref.page != nil })
-                    if !hasSpecificPage { record(title, label: title, targets: [item.preciseTarget(entry.ref)]) }
+                    let ref = item.kind == .source ? item.ref : item.preciseTarget(entry.ref)
+                    record(title, label: title, targets: [ref])
                 }
             }
         }
@@ -88,15 +95,48 @@ struct CitationIndex {
     private func pageTargets(_ item: Saved, number: Int?, physical: Bool, section: String?) -> [Reference] {
         let known = item.pageTargets(number: number, physical: physical, section: section)
         guard known.isEmpty, let section, let number, let source = item.record.content.source,
-              !source.units.contains(where: { $0.title.firstMatch(of: #/^\s*§?\s*\d+/#) != nil }) else { return known }
+              !source.units.contains(where: { $0.sectionNumber == section }) else { return known }
         let pages = physical ? [number] : source.positions(printed: String(number))
         guard pages.count == 1, let page = pages.first, let text = readings[item.reference(page: page)] else { return [] }
+        let parent = section.split(separator: ".").dropLast().joined(separator: ".")
+        let sections = source.units.filter { $0.sectionNumber != nil }
+        let enclosing = sections.filter { $0.sectionNumber == parent && $0.first <= page && page <= $0.last }
+        guard sections.isEmpty || enclosing.count == 1 else { return [] }
         let matches = text.split(whereSeparator: \.isNewline).filter { line in
             guard line.count < 130, let match = line.firstMatch(of: #/^\s*(\d+(?:\.\d+)*)\.?\s+\p{Lu}/#) else { return false }
             return match.1 == section
         }
         guard matches.count == 1, let heading = matches.first else { return [] }
-        return [item.reference(page: page, quote: String(heading))]
+        return [item.reference(page: page, unit: enclosing.first?.id, quote: String(heading))]
+    }
+
+    private mutating func bindStatements(in text: String) {
+        let pattern = #/\b(?:Definition|Lemma|Theorem|Proposition|Corollary|Example|Exercise|Remark)\s+\d+(?:\.\d+)*\b/#
+        let names = Set(text.matches(of: pattern).prefix(80).map { String($0.0) })
+        guard !names.isEmpty else { return }
+        let reserved = Set(entries.filter { $0.item.kind != .source }.map { $0.item.title })
+        var seen = Set<Reference>()
+        for entry in entries {
+            let item = entry.item
+            guard let source = item.record.content.source, let page = entry.ref.page else { continue }
+            let ref = item.reference(page: page)
+            guard seen.insert(ref).inserted, let passage = readings[ref] else { continue }
+            for row in passage.split(whereSeparator: \.isNewline) {
+                let line = row.drop(while: \.isWhitespace)
+                guard let match = line.prefixMatch(of: pattern) else { continue }
+                let name = String(match.0)
+                guard names.contains(name), !reserved.contains(name) else { continue }
+                let rest = line[match.range.upperBound...]
+                guard let end = rest.prefixMatch(of: #/(?:\s+\([^\n)]{1,100}\))?[\.:]/#) else { continue }
+                let quote = String(line[..<end.range.upperBound])
+                let explicit = source.units.filter { unit in
+                    unit.first <= page && page <= unit.last && unit.title.prefixMatch(of: pattern).map { $0.0 == name } == true
+                }
+                let unit = explicit.count == 1 ? explicit.first : source.uniqueUnit(on: page)
+                let target = item.reference(page: page, unit: unit?.id, quote: quote)
+                record(name, label: item.caption(for: target), targets: [target])
+            }
+        }
     }
 
     private mutating func record(_ text: String, label: String, targets: [Reference]) {
@@ -138,14 +178,20 @@ extension Saved {
         } else { positions = [] }
         if let section {
             return source.units.compactMap { unit in
-                let heading = unit.title.components(separatedBy: " › ").last ?? ""
-                guard let match = heading.firstMatch(of: #/^\s*§?\s*(\d+(?:\.\d+)*)\b/#), match.1 == section else { return nil }
+                guard unit.sectionNumber == section else { return nil }
                 let pages = number == nil ? [unit.first] : positions.filter { unit.first <= $0 && $0 <= unit.last }
                 guard pages.count == 1 else { return nil }
                 return reference(page: pages[0], unit: unit.id)
             }
         }
         return positions.map { reference(page: $0, unit: source.uniqueUnit(on: $0)?.id) }
+    }
+}
+
+private extension SourceUnit {
+    var sectionNumber: String? {
+        let heading = title.components(separatedBy: " › ").last ?? ""
+        return heading.firstMatch(of: #/^\s*§?\s*(\d+(?:\.\d+)*)\b/#).map { String($0.1) }
     }
 }
 

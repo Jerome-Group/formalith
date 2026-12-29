@@ -1,4 +1,13 @@
 "use strict";
+function citationBoundary(source, start, text) {
+  if (text.startsWith("[[")) return true;
+  const word = /[\p{L}\p{N}_]/u;
+  const end = start + text.length;
+  if (word.test(text[0]) && start && word.test(source[start - 1])) return false;
+  if (word.test(text.at(-1)) && end < source.length && word.test(source[end])) return false;
+  return !(/\d$/.test(text) && /^\.\d/.test(source.slice(end)));
+}
+
 function linkCitations(root, links, follow) {
   if (!links?.length) return;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
@@ -15,7 +24,10 @@ function linkCitations(root, links, follow) {
       let selected;
       for (const link of links) {
         if (!link.text) continue;
-        const n = source.indexOf(link.text, start);
+        let n = source.indexOf(link.text, start);
+        while (n >= 0 && !citationBoundary(source, n, link.text)) {
+          n = source.indexOf(link.text, n + 1);
+        }
         if (n >= 0 && (position < 0 || n < position || (n === position && link.text.length > selected.text.length))) {
           position = n;
           selected = link;
