@@ -191,6 +191,7 @@ struct ItemMenu: View {
 struct ReferenceButton: View {
     @EnvironmentObject private var desk: Desk
     var ref: Reference
+    var title: String?
     var body: some View {
         if let digest = ref.sourceDigest, !desk.state.available(ref) {
             VStack(alignment: .leading, spacing: 5) {
@@ -205,9 +206,9 @@ struct ReferenceButton: View {
             HStack(spacing: 4) {
                 Button { desk.follow(location ?? ref) } label: {
                     let target = moved ? " → \(location?.locator ?? "")" : ""
-                    Label(desk.state.caption(ref) + target, systemImage: "arrow.up.left")
+                    Label((title ?? desk.state.caption(ref)) + target, systemImage: title == nil ? "arrow.up.left" : "book")
                         .font(.callout).lineLimit(2).multilineTextAlignment(.leading)
-                }.buttonStyle(.link).help(ref.quote.nonempty ?? "Open reference")
+                }.buttonStyle(.link).help(title == nil ? (ref.quote.nonempty ?? "Open reference") : desk.state.caption(ref))
                 if moved {
                     Glyph("Open original", "clock.arrow.circlepath") { desk.follow(ref) }
                 } else if let link, link.route == .choose, let item = desk.state.current[ref.record] {

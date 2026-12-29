@@ -127,19 +127,45 @@ extension ResultRecord {
 extension LibraryState {
     func manuscriptPDF(for item: Saved) -> String? {
         guard item.kind == .manuscript else { return nil }
-        return results(for: item.id).first {
-            $0.1.input?.revision == item.revision && $0.1.builtPDF != nil
+        return results(for: item.id).first { saved, result in
+            result.input?.revision == item.revision && result.builtPDF != nil &&
+                conflicts[saved.id] == nil && waiting[saved.id] == nil
         }?.1.builtPDF
     }
 
     func readingPDF(for item: Saved, at anchor: Reference?) -> String? {
         guard anchor?.file == nil, anchor?.line == nil, anchor?.block == nil,
-              anchor?.quote.nonempty == nil, conflicts[item.id] == nil, current[item.id]?.revision == item.revision else { return nil }
+              anchor?.quote.nonempty == nil, conflicts[item.id] == nil, waiting[item.id] == nil,
+              current[item.id]?.revision == item.revision else { return nil }
         if case .result(let run) = item.record.content {
             guard let input = run.input, let project = current[input.record], project.kind == .manuscript,
-                  project.revision == input.revision, conflicts[input.record] == nil else { return nil }
+                  project.revision == input.revision, conflicts[input.record] == nil, waiting[input.record] == nil else { return nil }
             return run.builtPDF
         }
         return manuscriptPDF(for: item)
+    }
+
+    func readingList(_ items: [Saved]) -> [Saved] {
+        let projects = Set(items.lazy.filter { $0.kind == .manuscript }.map(\.id))
+        guard !projects.isEmpty else { return items }
+        var previews = [UUID: String]()
+        return items.filter { item in
+            guard case .result(let result) = item.record.content, let input = result.input,
+                  projects.contains(input.record), let project = current[input.record], project.title == item.title,
+                  let pdf = readingPDF(for: item, at: nil) else { return true }
+            if previews[project.id] == nil { previews[project.id] = readingPDF(for: project, at: nil) }
+            return pdf != previews[project.id]
+        }
+    }
+
+    func sourceNote(for item: Saved) -> Reference? {
+        let project: Saved?
+        if case .result(let result) = item.record.content, let input = result.input,
+           let parent = current[input.record], parent.revision == input.revision {
+            project = parent
+        } else { project = item }
+        guard let basis = project?.record.content.project?.basis,
+              current[basis.record]?.kind == .note, available(basis) else { return nil }
+        return basis
     }
 }

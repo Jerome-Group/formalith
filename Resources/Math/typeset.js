@@ -75,9 +75,28 @@ markdown.block.ruler.before("fence", "displayMath", (state, line, end, silent) =
     return true;
 }, { alt: ["paragraph"] });
 
+function keepPunctuationWithMath(element) {
+    for (const expression of element.querySelectorAll(".math-inline")) {
+        const left = expression.previousSibling;
+        const right = expression.nextSibling;
+        if (left?.nodeType === Node.TEXT_NODE) {
+            const open = left.data.match(/[([“‘]+$/)?.[0];
+            if (open) expression.prepend(left.splitText(left.length - open.length));
+        }
+        if (right?.nodeType === Node.TEXT_NODE) {
+            const close = right.data.match(/^[)\].,;:!?…”’]+/)?.[0];
+            if (close) {
+                right.splitText(close.length);
+                expression.append(right);
+            }
+        }
+    }
+}
+
 function setInline(element, text) {
     try {
         element.innerHTML = markdown.renderInline(text);
+        keepPunctuationWithMath(element);
     } catch {
         element.textContent = text;
     }
@@ -136,6 +155,7 @@ function mathBlock(text, role) {
     for (const paragraph of body.querySelectorAll(":scope > p")) {
         styleStatement(paragraph, named && paragraph === body.firstElementChild ? role : null);
     }
+    keepPunctuationWithMath(body);
     return body;
 }
 

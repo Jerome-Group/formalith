@@ -29,7 +29,8 @@ struct ExercisePage: View {
                 if editing || exercise.prompt.isEmpty {
                     questionEditor
                 } else {
-                    MathPaper(exercise.prompt, size: size + 1, reading: true)
+                    MathPaper(sections: exercise.reading(showSolution: reveal).map { PaperSection(source: $0.markdown) },
+                              size: size + 1)
                     assistance
                     Divider()
                     work
@@ -71,7 +72,6 @@ struct ExercisePage: View {
     }
 
     @ViewBuilder private var assistance: some View {
-        ForEach(Array(exercise.working.hints.enumerated()), id: \.offset) { _, text in MathPaper(text).tableSurface() }
         layout {
             if let next = exercise.nextHint {
                 Button("Next hint") { exercise.working.showHint(next) }
@@ -86,7 +86,6 @@ struct ExercisePage: View {
                 }
             }
         }
-        if reveal { MathPaper(exercise.solution, size: size, reading: true).tableSurface() }
     }
 
     @ViewBuilder private var work: some View {

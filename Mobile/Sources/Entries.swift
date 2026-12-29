@@ -31,6 +31,8 @@ struct RecordRoute: View {
         }
         .task(id: reference) {
             guard let reference else { return }
+            if let archived, archived.id == reference.record, archived.revision == reference.revision,
+               archived.contains(reference) { return }
             archived = nil
             detail = ""
             do {
@@ -68,7 +70,7 @@ struct ConflictReview: View {
                         .buttonStyle(.bordered)
                     Button("Resolve using this version") {
                         edit(RecordDraft(record: version.record, heads: versions.map(\.revision)))
-                    }.buttonStyle(.borderedProminent)
+                    }.primaryActionStyle()
                 }
             }
         }
@@ -97,7 +99,7 @@ struct EntryDetail: View {
         let build = workspace.state.readingPDF(for: saved, at: anchor)
         Group {
             if case .source(let source) = saved.record.content, source.isPDF, let digest = source.original {
-                SourceReader(saved: saved, digest: digest, anchor: anchor)
+                SourceReader(saved: saved, digest: digest, anchor: anchor).id(digest)
             } else if let build, !showingFiles {
                 SourceReader(saved: saved, digest: build, anchor: nil, showFiles: { showingFiles = true })
                     .id(build)
@@ -106,11 +108,11 @@ struct EntryDetail: View {
                             open: { path.follow($0, in: workspace.state) }) { selection = $0 }
                     .id(saved.revision)
             } else {
-                Page {
+                Page(maxWidth: saved.kind == .exercise ? 710 : 940) {
                     entryHeader
                     if build != nil {
                         Button("Read PDF", systemImage: "doc.richtext") { showingFiles = false }
-                            .buttonStyle(.borderedProminent)
+                            .primaryActionStyle()
                     }
                     if focus != nil {
                         Button("Show full " + saved.kind.label.lowercased(), systemImage: "rectangle.expand.vertical") {
@@ -140,7 +142,7 @@ struct EntryDetail: View {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
                     if width == .compact, saved.kind == .conversation || saved.kind == .note { ask }
-                    if width == .compact && (saved.kind == .note || saved.kind == .conversation) {
+                    if saved.kind == .exercise || (width == .compact && (saved.kind == .note || saved.kind == .conversation)) {
                         Section("Reading size") { ReadingSizeControls() }
                     }
                     if !isHistory && workspace.state.conflicts[saved.id] == nil {
@@ -200,7 +202,8 @@ struct EntryDetail: View {
 
     private var entryHeader: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label(saved.kind.label, systemImage: saved.kind.glyph).font(.subheadline.weight(.medium)).foregroundStyle(Theme.accent)
+            let label = saved.record.content.goal.map { [$0.kind.rawValue, $0.grouping.nonempty].compactMap { $0 }.joined(separator: " · ") }
+            Label(label ?? saved.kind.label, systemImage: saved.kind.glyph).font(.subheadline.weight(.medium)).foregroundStyle(Theme.accent)
             Text(saved.title).font(.system(.title2, design: .serif)).accessibilityAddTraits(.isHeader)
             if !isHistory, let group = workspace.usage?.group(saved.id) {
                 CostDisclosure(value: group.totals)
@@ -312,6 +315,7 @@ private struct RegionImage: View {
 struct ReferenceLink: View {
     @Environment(MobileWorkspace.self) private var workspace
     let reference: Reference
+    var compact = false
 
     var body: some View {
         let state = workspace.state
@@ -320,7 +324,9 @@ struct ReferenceLink: View {
         NavigationLink(value: Destination.record(reference.record, location)) {
             VStack(alignment: .leading, spacing: 4) {
                 Label(state.current[reference.record]?.title ?? "Saved passage", systemImage: "link")
-                if location.locator.nonempty != nil { Subtitle(location.locator) }
+                    .font(compact ? .subheadline : .body)
+                    .accessibilityHint(compact ? location.locator : "")
+                if !compact && location.locator.nonempty != nil { Subtitle(location.locator) }
                 if let route {
                     if let page = route.currentPage {
                         Subtitle((route.matched ? "Matched" : "Linked") + " to page \(page) in the new edition")
@@ -346,7 +352,12 @@ struct GoalReader: View {
     let edit: (RecordDraft) -> Void
 
     var body: some View {
-        Subtitle([goal.kind.rawValue, goal.grouping.nonempty].compactMap { $0 }.joined(separator: " · "))
+        let steps = goal.path.filter { focus == nil || focus == $0.id }
+        let practice = ReadingExercises(workspace.state, goal: saved.id)
+        let exercises = Set(steps.flatMap { practice.at($0.source).map(\.id) })
+        let common = commonReading
+        let introduction = goal.sharedReason
+        let allNext = steps.count > 1 && steps.allSatisfy { $0.stage == .next }
         if goal.objective.nonempty != nil { Panel { MathText(goal.objective) } }
         if let syllabus = goal.syllabus {
             Panel {
@@ -356,18 +367,24 @@ struct GoalReader: View {
             }
         }
         if !goal.path.isEmpty || goal.guidance.nonempty != nil {
-            SectionTitle("Learning path")
+            HStack {
+                SectionTitle("Learning path")
+                Spacer()
+                if allNext { Subtitle("\(steps.count) up next") }
+            }
             Panel {
                 if let guidance = goal.guidance.nonempty { MathText(guidance) }
-                ForEach(goal.path.filter { focus == nil || focus == $0.id }) { milestone in
-                    LabeledContent(milestone.title, value: milestone.stage.rawValue)
-                    if let reason = milestone.reason.nonempty { Subtitle(reason) }
-                    if let source = milestone.source { ReferenceLink(reference: source) }
+                if let common { ReferenceLink(reference: common.ref) }
+                if let introduction { Subtitle(introduction) }
+                ForEach(Array(steps.enumerated()), id: \.element.id) { index, milestone in
+                    if index != 0 || common != nil || introduction != nil { Divider() }
+                    LearningStepRow(step: milestone, number: steps.count > 1 ? index + 1 : nil,
+                                    showsStage: !allNext, showsReason: introduction == nil,
+                                    sharedBook: common != nil, exercises: practice.at(milestone.source))
                     if let readings = milestone.companions, !readings.isEmpty {
                         Subtitle("Read alongside")
                         ForEach(readings, id: \.self) { ReferenceLink(reference: $0) }
                     }
-                    if milestone.id != goal.path.last?.id { Divider() }
                 }
             }
         }
@@ -375,17 +392,18 @@ struct GoalReader: View {
         ForEach(fields.filter { $0.1.nonempty != nil }, id: \.0) { title, text in
             Panel { SectionTitle(title); MathText(text) }
         }
-        if let source = goal.primarySource, let item = workspace.state.current[source] {
+        if let source = goal.primarySource, source != common?.id, let item = workspace.state.current[source] {
             SectionTitle("Main reference")
             NavigationLink(value: Destination.record(source)) { EntryRow(saved: item) }.buttonStyle(.plain)
         }
         let items = workspace.state.active.filter { item in
             if case .goal(let nested) = item.record.content { return nested.parent == saved.id }
-            return item.record.goals.contains(saved.id)
+            return item.record.goals.contains(saved.id) && !exercises.contains(item.id) &&
+                item.id != common?.id && item.id != goal.primarySource
         }
         if !items.isEmpty {
             SectionTitle("Linked work")
-            ForEach(items) { item in
+            ForEach(workspace.state.readingList(items)) { item in
                 NavigationLink(value: Destination.record(item.id)) { EntryRow(saved: item) }.buttonStyle(.plain)
             }
         }
@@ -393,6 +411,71 @@ struct GoalReader: View {
             Button("Add a note to this goal", systemImage: "note.text.badge.plus") {
                 if let note = try? Record.make(kind: .note, title: "", goal: saved.id) { edit(RecordDraft(record: note)) }
             }.buttonStyle(.bordered)
+        }
+    }
+
+    private var commonReading: Saved? {
+        guard let ref = goal.sharedReading, let paper = workspace.state.current[ref.record],
+              paper.kind == .source, paper.revision == ref.revision,
+              workspace.state.conflicts[paper.id] == nil, workspace.state.waiting[paper.id] == nil else { return nil }
+        return paper
+    }
+}
+
+private struct LearningStepRow: View {
+    @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.dynamicTypeSize) private var size
+    let step: Milestone
+    let number: Int?
+    let showsStage: Bool
+    let showsReason: Bool
+    let sharedBook: Bool
+    let exercises: [Saved]
+
+    private var columns: AnyLayout {
+        width == .regular && !size.isAccessibilitySize
+            ? AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 24))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+    }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            if let number {
+                Text(String(format: "%02d", number))
+                    .font(.footnote.monospacedDigit()).foregroundStyle(Theme.secondary)
+            }
+            columns {
+                VStack(alignment: .leading, spacing: 4) {
+                    if sharedBook, let source = step.source {
+                        NavigationLink(value: Destination.record(source.record, source)) {
+                            Text(step.title).multilineTextAlignment(.leading)
+                                .fontWeight(.medium)
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityHint("Open reading · " + source.locator)
+                    } else {
+                        Text(step.title).fontWeight(.medium)
+                    }
+                    if showsReason, let reason = step.reason.nonempty { Subtitle(reason) }
+                    if !sharedBook, let source = step.source { ReferenceLink(reference: source) }
+                    if showsStage { Subtitle(step.stage.rawValue) }
+                }
+                if !exercises.isEmpty {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(exercises) { exercise in
+                            NavigationLink(value: Destination.record(exercise.id)) {
+                                Label(exercise.title, systemImage: "checklist")
+                                    .font(.subheadline).multilineTextAlignment(.leading)
+                                    .foregroundStyle(Theme.accent)
+                                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                    .contentShape(Rectangle())
+                            }
+                            .accessibilityLabel("Practice · " + exercise.title)
+                        }
+                    }
+                }
+            }
         }
     }
 }

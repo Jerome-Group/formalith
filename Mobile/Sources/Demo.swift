@@ -244,6 +244,19 @@ extension MobileDisk {
               updated.state.current[saved.id]?.record.content.exercise?.working.hints == [hint] else {
             throw Problem.message("Opening a previous exercise lost the distinction between work and history.")
         }
+        let page = Reference(record: UUID(), revision: "one", page: 2)
+        var other = page
+        other.revision = "two"
+        path.pages = [.record(page.record)]
+        path.practice(saved.id, from: page)
+        guard path.canReturn(from: saved.id, to: page), !path.canReturn(from: saved.id, to: other) else {
+            throw Problem.message("Returning to a reading must respect the original edition.")
+        }
+        path.pages = [.record(saved.id), .record(page.record, page)]
+        path.practice(saved.id, from: page)
+        guard path.pages == [.record(saved.id)] else {
+            throw Problem.message("An exercise and its reading opened duplicate copies of each other.")
+        }
     }
 
     @MainActor

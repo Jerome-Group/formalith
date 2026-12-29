@@ -18,6 +18,7 @@ main h2, .reading h2 { font-size: 1.22em; }
 main h3 { font-size: 1.09em; }
 main h4 { font-size: 1em; }
 main .katex { font-size: 1.03em; }
+main .math-inline { white-space: nowrap; overflow-wrap: normal; }
 main .katex-error { color: light-dark(#8c1d18, #ffb6ad) !important; white-space: pre-wrap; overflow-wrap: anywhere; }
 .prose .statement { margin-block: .45em; }
 .statement:is(.Theorem,.Proposition,.Lemma,.Corollary) { font-style: italic; }

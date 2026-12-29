@@ -206,6 +206,20 @@ struct Milestone: Codable, Identifiable, Hashable, Sendable {
     var author = "You"
 }
 
+extension Goal {
+    var sharedReason: String? {
+        guard path.count > 1, let first = path.first?.reason.nonempty, path.allSatisfy({ $0.reason.trimmed == first }) else { return nil }
+        return first
+    }
+
+    var sharedReading: Reference? {
+        guard path.count > 1, let first = path.first?.source, first.page != nil,
+              path.allSatisfy({ $0.source?.record == first.record && $0.source?.revision == first.revision && $0.source?.page != nil })
+        else { return nil }
+        return Reference(record: first.record, revision: first.revision)
+    }
+}
+
 enum CatalogRights: String, Codable, Hashable, Sendable {
     case unknown, openAccess
 }
@@ -589,6 +603,26 @@ struct Exercise: Codable, Hashable, Sendable {
     var working: Draft {
         get { draft ?? Draft() }
         set { draft = newValue }
+    }
+
+    struct Passage {
+        let text: String
+        var heading: String?
+        var markdown: String { (heading.map { "#### \($0)\n\n" } ?? "") + text }
+    }
+
+    func reading(showSolution: Bool, includeWork: Bool = false) -> [Passage] {
+        var parts = [Passage(text: prompt)]
+        if includeWork, let work = draft?.work.nonempty {
+            parts.append(Passage(text: work, heading: "Draft"))
+        }
+        for (index, hint) in working.hints.enumerated() {
+            parts.append(Passage(text: hint, heading: "Hint \(index + 1)"))
+        }
+        if showSolution && working.openedSolution, let solution = solution.nonempty {
+            parts.append(Passage(text: solution, heading: "Solution"))
+        }
+        return parts
     }
 
     enum Support: String, CaseIterable, Codable, Sendable {

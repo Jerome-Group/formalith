@@ -40,6 +40,10 @@ final class HandoutTests: XCTestCase {
         let copy = try library.develop(study, as: .manuscript)
         let draft = try XCTUnwrap(copy.content.project)
         XCTAssertEqual(draft.basis, study.ref)
+        let savedCopy = try library.save(copy)
+        let state = try library.read()
+        XCTAssertEqual(state.sourceNote(for: savedCopy), study.ref)
+        XCTAssertNil(state.sourceNote(for: source))
         XCTAssertEqual(try library.get(study.id).record, study.record)
         let body = try XCTUnwrap(draft.files["sections/introduction.tex"]?.text)
         XCTAssertTrue(body.contains(#"\begin{theorem}"#))
@@ -110,6 +114,20 @@ final class HandoutTests: XCTestCase {
         state.current[built.id] = built
         XCTAssertEqual(state.readingPDF(for: manuscript, at: nil), "pdf")
         XCTAssertEqual(state.readingPDF(for: built, at: nil), "pdf")
+        var sameTitle = built
+        sameTitle.record.title = manuscript.title
+        state.current[built.id] = sameTitle
+        XCTAssertEqual(state.readingList([sameTitle, manuscript, failed]), [manuscript, failed])
+        XCTAssertEqual(state.readingList([sameTitle]), [sameTitle])
+        state.current[built.id] = built
+        XCTAssertEqual(state.readingList([built, manuscript]), [built, manuscript])
+        state.conflicts[built.id] = [built]
+        XCTAssertNil(state.readingPDF(for: manuscript, at: nil))
+        state.conflicts = [:]
+        state.waiting[built.id] = ["v2"]
+        XCTAssertNil(state.readingPDF(for: manuscript, at: nil))
+        XCTAssertNil(state.readingPDF(for: built, at: nil))
+        state.waiting = [:]
         XCTAssertNil(state.readingPDF(for: manuscript, at: source))
         state.conflicts[manuscript.id] = [manuscript]
         XCTAssertNil(state.readingPDF(for: built, at: nil))

@@ -92,7 +92,8 @@ struct ReaderPage: View {
     }
 
     private var tools: some View {
-        HStack(spacing: 2) {
+        let practice = ReadingExercises(desk.state).at(item.reference(page: reader.page))
+        return HStack(spacing: 2) {
             Glyph("Outline", "list.bullet", active: outline) { outline.toggle() }
             PDFControls(reader: reader)
             if let printed = source.printedPages?[String(reader.page)] {
@@ -118,11 +119,23 @@ struct ReaderPage: View {
             if source.transcription(reader.page) != nil && space.width >= 550 {
                 Glyph("Read transcription", "text.viewfinder", active: true) { openText() }
             }
+            if space.width >= 560, let first = practice.first {
+                if practice.count == 1 {
+                    Glyph("Practice this page", "checklist") { desk.visit(.item(first.id)) }
+                        .accessibilityHint(first.title)
+                } else {
+                    Menu { practiceChoices(practice) } label: { MenuGlyph("Practice this page", "checklist") }
+                        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                }
+            }
             Glyph("Find text", "magnifyingglass", active: find) { find.toggle(); searching = find }.keyboardShortcut("f")
             Menu {
                 PDFHistoryActions(history: reader)
                 Divider()
                 Button("Ask about this page") { capturePage(ask: true) }
+                if space.width < 560, !practice.isEmpty {
+                    Menu("Practice this page") { practiceChoices(practice) }
+                }
                 Button("Copy page reference") { capturePage() }
                 Button("Other readings of this page…") { investigate(item.reference(page: reader.page)) }
                 if let unit { Button("Other readings of this unit…") { investigate(item.reference(page: unit.first, unit: unit.id)) } }
@@ -174,6 +187,12 @@ struct ReaderPage: View {
                 reader.tool = .text
             }
         }.padding(.horizontal, 10).padding(.vertical, 9).background(Color.chalk)
+    }
+
+    private func practiceChoices(_ items: [Saved]) -> some View {
+        ForEach(items) { exercise in
+            Button(exercise.title) { desk.visit(.item(exercise.id)) }
+        }
     }
 
     private var findBar: some View {
