@@ -16,7 +16,7 @@ Point TLA2TOOLS at the release 1.7.4 tla2tools.jar. Use Java 21 and the Swift to
 | Action | Implementation and observation |
 | --- | --- |
 | Prepare, Stale, Refresh | [Commands](../../../Sources/Formalith/Mac/Commands.swift) supplies the base. [Vault.write](../../../Sources/Vault/Vault.swift) compares every parent with the scanned heads. The caller rereads after rejection. |
-| OtherCopy | A complete peer revision becomes visible to [the graph](../../../Sources/Vault/RevisionGraph.swift). The writer sees either side of the arrival. |
+| OtherCopy | A complete peer revision becomes visible to [the graph](../../../Sources/Vault/RevisionGraph.swift) through folder sync or Vault.mergeAvailable. Check pending files separately. The writer sees either side of the arrival. |
 | Save | Vault.write holds the file lock across identity, receipt, heads, assets and publication. A peer arriving during publication can leave two heads. |
 | Retry, DifferentPayload | The graph looks up the operation before the base check. A mismatch in record, parents, author, assets or bytes fails. |
 
@@ -24,6 +24,6 @@ The model counts publications. Runtime checks also compare returned revisions an
 
 ## Maintenance
 
-Last correspondence review at c597827ac4a5bbaae8378931884bc19ba054ab3b. TLC 2.19 reached 19 distinct states. SkipBase violates NoLostWork after another copy arrives. RepeatWrite violates SingleReceipt on retry. In an isolated checkout, removing the parent check let 12 simultaneous saves succeed instead of one. Rejecting a matching receipt failed testIdempotentReplayUsesOriginalReceiptBeforeCheckingBase. Restoring both checks passed all 14 Vault tests.
+Last correspondence review at 64fc8c09a234175116331addd61bb96e63b9241c. TLC 2.19 reached 19 distinct states. SkipBase violates NoLostWork after another copy arrives. RepeatWrite violates SingleReceipt on retry. In an isolated checkout, removing the parent check let 12 simultaneous saves succeed instead of one. Rejecting a matching receipt failed testIdempotentReplayUsesOriginalReceiptBeforeCheckingBase. Restoring both checks passed all 14 Vault tests.
 
 After changes, compare the critical section, publication boundary and retry order with the model. Minimize a failing trace in the actual CLI or [VaultTests](../../../Tests/VaultTests/VaultTests.swift) before deciding whether to change the model. Advance the reviewed commit only after the comparison and both positive and negative runs.
