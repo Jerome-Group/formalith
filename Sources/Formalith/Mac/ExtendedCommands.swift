@@ -44,7 +44,8 @@ extension CommandService {
                 throw Problem.message("Choose a supported export format.")
             }
             let folder = try args.url(args.argument(2))
-            let files = try Transfer(library: library).export(entry, to: folder, mode: mode)
+            let selection = try args.option("inputs").map { try Set(Codec.decode([String].self, $0.utf8Data)) }
+            let files = try Transfer(library: library).export(entry, to: folder, mode: mode, inputs: selection)
             return try .success(["files": files])
         case "ask":
             let chat = try item()

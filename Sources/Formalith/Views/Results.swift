@@ -88,6 +88,12 @@ struct RunSummary: View {
             if !result.output.isEmpty {
                 OutputText(text: result.output)
             }
+            if let check = result.comparison {
+                HStack {
+                    Badge(check.matched ? "Matched" : "Different", check.matched ? .jade : .rust)
+                    Text("Expected \(check.condition) · observed \(check.observed)").font(.callout.monospaced()).textSelection(.enabled)
+                }
+            }
             if !result.diagnostics.isEmpty {
                 OutputText(text: result.diagnostics, warning: true)
             }
@@ -159,8 +165,17 @@ struct ResultPage: View {
                 Spacer()
                 Button("Export…") { desk.panel = .export(item) }
             }
-            if let input = result.input { ReferenceButton(ref: input) }
+            if let input = result.input {
+                HStack {
+                    ReferenceButton(ref: input)
+                    Spacer()
+                    Button("Reopen captured inputs") { reopen() }
+                }
+            }
             RunSummary(item: item, result: result, links: false)
+            ForEach(result.files.keys.sorted().filter { ["csv", "tsv"].contains(($0 as NSString).pathExtension.lowercased()) }, id: \.self) { name in
+                if let digest = result.files[name] { SeriesPlot(item: item, name: name, digest: digest).id(digest) }
+            }
             if let notebook {
                 ForEach(notebook.cells.indices, id: \.self) { index in
                     NotebookOutput(cell: notebook.cells[index], showInput: true).tableSurface()
@@ -193,6 +208,18 @@ struct ResultPage: View {
             catch { desk.report(error) }
         }
     }
+    private func reopen() {
+        desk.attempt {
+            let transfer = try Transfer(library: desk.store())
+            let files = try transfer.runFiles(item, including: nil).mapValues { value in FileValue.asset(try transfer.library.vault.put(value)) }
+            var record = try transfer.importRun(files, goal: desk.goal)
+            record.title = "Replay · \(item.title)"
+            record.goals = item.record.goals
+            record.content.project?.basis = item.ref
+            try desk.add(record)
+        }
+    }
+
     private func save(_ hash: String, name: String) {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = (name as NSString).lastPathComponent

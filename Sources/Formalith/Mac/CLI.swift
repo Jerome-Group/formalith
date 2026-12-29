@@ -19,7 +19,8 @@ enum CLI {
     exchange compare|pull|push ID --base HASH --project OVERLEAF_ID
       Use --repository FOLDER instead for local Git. Pull and push need --commit HASH
       from compare. Push also requires --files JSON_ARRAY_OF_REVIEWED_PATHS.
-    export ID NEW_DIRECTORY [--format original|json|bib|ris|pdf|reviewPDF|overleaf]
+    export ID NEW_DIRECTORY [--format original|json|bib|ris|pdf|reviewPDF|overleaf|bundle]
+    Bundles include all inputs by default. Select files with --inputs JSON_ARRAY
     annotate SOURCE_ID --page N --quote TEXT --text IDEA [--goal ID]
     calculate EXPRESSION [--goal ID] | run PROJECT_ID --base HASH [--kernel NAME]
     For Lean new/edit, set --declaration NAME and optionally --target TYPE

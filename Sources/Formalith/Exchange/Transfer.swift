@@ -12,6 +12,7 @@ struct Transfer: Sendable {
         let directory = try url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true
         if kind == nil && (directory || ext == "zip" || Self.language(ext) != nil) {
             let files = try readFiles(url)
+            if files[RunBundle.filename] != nil { return [try importRun(files, goal: goal)] }
             let project = try project(files: files, root: root)
             let title = directory ? url.lastPathComponent : url.deletingPathExtension().lastPathComponent
             return [Record(title: title, content: .project(project), goals: goal.map { [$0] } ?? [])]
@@ -176,8 +177,8 @@ struct Transfer: Sendable {
         }
     }
 
-    func export(_ item: Saved, to url: URL, mode: ExportMode = .original) throws -> [String] {
-        let files = try contents(item, mode: mode)
+    func export(_ item: Saved, to url: URL, mode: ExportMode = .original, inputs: Set<String>? = nil) throws -> [String] {
+        let files = try mode == .bundle ? runFiles(item, including: inputs) : contents(item, mode: mode)
         let manager = FileManager.default
         let parent = url.deletingLastPathComponent().resolvingSymlinksInPath()
         guard !manager.fileExists(atPath: url.path) else { throw Problem.message("Choose a new folder name. Existing files are left untouched.") }
@@ -219,7 +220,7 @@ struct Transfer: Sendable {
 }
 
 enum ExportMode: String, CaseIterable, Identifiable {
-    case original, json, bib, ris, pdf, reviewPDF, overleaf
+    case original, json, bib, ris, pdf, reviewPDF, overleaf, bundle
     var id: String { rawValue }
     func label(_ item: Saved) -> String {
         switch self {
@@ -236,12 +237,14 @@ enum ExportMode: String, CaseIterable, Identifiable {
         case .pdf: return "Clean PDF"
         case .reviewPDF: return "PDF with review comments"
         case .overleaf: return "Overleaf project ZIP"
+        case .bundle: return "Portable run with inputs and outputs"
         }
     }
 
     static func available(for item: Saved) -> [Self] {
         if item.kind == .manuscript { return [.original, .overleaf, .pdf, .reviewPDF, .json] }
         if item.kind == .source { return [.original, .bib, .ris, .json] }
+        if case .result(let run) = item.record.content, run.input != nil { return [.original, .bundle, .json] }
         return [.original, .json]
     }
 }

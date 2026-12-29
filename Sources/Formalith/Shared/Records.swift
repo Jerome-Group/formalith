@@ -319,6 +319,7 @@ struct Project: Codable, Hashable, Sendable {
     var files: [String: FileValue]
     var citations: [Citation] = []
     var basis: Reference?
+    var suppliedRun: [String: String]?
     var declaration = ""
     var proofTarget: String?
     var remarks: [Remark] = []
@@ -363,6 +364,13 @@ struct ResultRecord: Codable, Hashable, Sendable {
     var environment = ""
     var files: [String: String] = [:]
     var execution: String?
+    var comparison: Comparison?
+
+    struct Comparison: Codable, Hashable, Sendable {
+        var condition: String
+        var observed: String
+        var matched: Bool
+    }
 }
 
 struct Proposal: Codable, Hashable, Sendable {
@@ -472,6 +480,7 @@ struct Record: Codable, Hashable, Identifiable, Sendable {
         case .proposal(let value): values += value.attachments ?? []
         case .project(let value):
             values.append(value.basis?.region?.snapshot)
+            if let supplied = value.suppliedRun { values += supplied.values.map(Optional.some) }
             for case .asset(let digest) in value.files.values { values.append(digest) }
             if let remote = value.remote { values += remote.files.values.map(Optional.some) }
         case .conversation(let value):

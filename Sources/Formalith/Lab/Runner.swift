@@ -61,13 +61,19 @@ struct Runner: Sendable {
             result.tex = build
             return result
         case .script, .sage:
+            let experiment = try Experiment.read(project)
             let language: ScriptLanguage = project.language == .sage ? .sage : .python
             let result = try await engines.runScript(text, language: language, files: files, path: project.root, limits: .init(timeout: 180))
             var outputs = [String: Data]()
             for artifact in result.artifacts { outputs[artifact.name] = artifact.data }
-            return try output(action: project.language.rawValue, source: text, run: result.run, success: result.run.succeeded,
+            var completed = try output(action: project.language.rawValue, source: text, run: result.run, success: result.run.succeeded,
                               diagnostics: result.diagnostics, value: result.run.standardOutput,
                               versions: result.versions, files: outputs, goals: tasks, title: title, input: input)
+            if result.run.succeeded, let experiment, case .result(var saved) = completed.record.content {
+                saved.comparison = experiment.compare(saved.output)
+                completed.record.content = .result(saved)
+            }
+            return completed
         case .notebook:
             let contents = try NotebookDocument(text)
             let bytes = try contents.data(through: cell, clearOutputs: true)

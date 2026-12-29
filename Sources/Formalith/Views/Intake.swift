@@ -92,6 +92,9 @@ struct ExportPanel: View {
     var item: Saved
     @State private var mode = ExportMode.original
     @State private var reveal = true
+    @State private var choices: [String] = []
+    @State private var included: Set<String> = []
+    @State private var entry = ""
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
             SheetTop("Export \(item.title)")
@@ -100,6 +103,25 @@ struct ExportPanel: View {
             }.pickerStyle(.radioGroup)
             if mode == .json {
                 Text("Includes private record metadata and references. File attachments stay in the workspace.").foregroundStyle(Color.rust)
+            } else if mode == .bundle {
+                Text("Exports the saved run, its output, environment and the inputs you select. Check scripts and results for private data. An incomplete bundle may need more files before rerunning.").font(.callout)
+                ScrollView {
+                    VStack(alignment: .leading) {
+                        ForEach(choices, id: \.self) { name in
+                            Toggle(name, isOn: Binding(get: { included.contains(name) }, set: { keep in
+                                if keep { included.insert(name) } else { included.remove(name) }
+                            })).disabled(entry == name)
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }.frame(maxHeight: 160)
+                .task {
+                    do {
+                        let project = try Transfer(library: desk.store()).runProject(item)
+                        entry = project.root
+                        choices = project.files.keys.sorted()
+                        included = Set(choices)
+                    } catch { desk.report(error) }
+                }
             } else if mode == .overleaf {
                 Text("Upload this ZIP as a project in Overleaf. To bring changes back, choose Compare returned copy in your manuscript.")
             } else if mode == .reviewPDF {
@@ -110,7 +132,7 @@ struct ExportPanel: View {
             Toggle("Reveal in Finder", isOn: $reveal)
             HStack {
                 Spacer()
-                Button("Choose destination…") { export() }.keyboardShortcut(.defaultAction)
+                Button("Choose destination…") { export() }.disabled(mode == .bundle && entry.isEmpty).keyboardShortcut(.defaultAction)
             }
         }.sheetSurface()
     }
@@ -123,9 +145,9 @@ struct ExportPanel: View {
         panel.prompt = "Export here"
         guard panel.runModal() == .OK, let folder = panel.url else { return }
         desk.panel = nil
-        let format = mode, show = reveal
+        let format = mode, show = reveal, inputs = included
         desk.perform("Export \(item.title)") { library in
-            let latest = try library.get(item.id)
+            let latest = try format == .bundle ? library.dereference(item.ref) : library.get(item.id)
             let name = Transfer.filename(item.title) + " " + latest.revision.shortDigest
             var target = folder.appendingPathComponent(name, isDirectory: true)
             var index = 2
@@ -135,7 +157,7 @@ struct ExportPanel: View {
             }
             let location = target
             let paths = try await Task.detached {
-                try Transfer(library: library).export(latest, to: location, mode: format)
+                try Transfer(library: library).export(latest, to: location, mode: format, inputs: inputs)
             }.value
             desk.tell("Exported \(paths.count) files")
             if show { NSWorkspace.shared.activateFileViewerSelecting(paths.map { location.appendingPathComponent($0) }) }

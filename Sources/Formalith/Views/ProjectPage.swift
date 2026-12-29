@@ -35,7 +35,7 @@ struct ProjectPage: View {
     private var runModes: [ProjectSession.ViewMode] { manuscript ? [.source, .split, .preview] : [.source, .notebook] }
 
     enum EditorPanel: String, Identifiable {
-        case files, comments, references, incoming, compare
+        case files, comments, references, incoming, compare, experiment, supplied
         var id: String { rawValue }
     }
     enum Execution: Identifiable {
@@ -63,6 +63,8 @@ struct ProjectPage: View {
             case .comments: RemarksPanel(item: item, project: $project, session: session)
             case .incoming: ReturnPanel(item: item)
             case .compare: TargetPanel(item: item, project: project)
+            case .experiment: ExperimentPanel(project: $project)
+            case .supplied: SuppliedRunPanel(project: project)
             }
         }
         .sheet(item: $pending) { choice in
@@ -119,6 +121,10 @@ struct ProjectPage: View {
             if manuscript {
                 Glyph("References", "books.vertical") { panel = .references }
                 Glyph("Sync to PDF", "arrow.right.doc.on.clipboard") { forward() }.disabled(!canSync)
+            }
+            if project.suppliedRun != nil { Glyph("Inspect supplied run", "shippingbox") { panel = .supplied } }
+            if [.script, .sage].contains(project.language) {
+                Glyph("Experiment inputs", "slider.horizontal.3") { panel = .experiment }
             }
             if proof { Glyph("Inspect goal at cursor", "scope", active: session.live) { execute(.inspect) } }
             Menu {
