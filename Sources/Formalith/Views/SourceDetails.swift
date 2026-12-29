@@ -25,6 +25,7 @@ struct SourceDetails: View {
                 Button("Download available PDF") { update(download: true) }
             }
             Button(source.original == nil ? "Attach a copy…" : "Attach new edition…") { attach() }
+            if let links = source.editionLinks { EditionLinks(item: item, links: links) }
             LabeledText("Authors", $source.authors)
             HStack { LabeledText("Year", $source.year); LabeledText("Edition", $source.edition) }
             LabeledText("Journal or publisher", $source.publisher)
@@ -100,7 +101,7 @@ struct SourceDetails: View {
             try desk.flush()
             let saved = try library.save(updated, base: existing.revision, author: "Attached copy")
             desk.accept(saved)
-            desk.tell("Attached a new revision. Earlier passages still point to their original edition.")
+            desk.announceEditions([saved])
         }
     }
 }

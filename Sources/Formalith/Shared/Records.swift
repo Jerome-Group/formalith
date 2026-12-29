@@ -168,6 +168,34 @@ struct Source: Codable, Hashable, Sendable {
     var bibliography: CatalogBibliography?
     var citationAsset: String?
     var transcriptions: [String: Transcription]?
+    var editionLinks: [EditionLink]?
+
+    struct EditionLink: Codable, Hashable, Sendable, Identifiable {
+        enum Route: Codable, Hashable, Sendable {
+            case automatic(Int), choose, page(Int, String), original(String)
+        }
+        var original: Reference
+        var destination: String
+        var candidates: [Int]
+        var comparison: String
+        var route: Route
+        var id: String { "\(original.sourceDigest ?? "")/\(original.page ?? 0)" }
+        var currentPage: Int? {
+            switch route {
+            case .automatic(let page), .page(let page, _): return page
+            default: return nil
+            }
+        }
+        var matched: Bool { if case .automatic = route { return true }; return false }
+    }
+
+    func link(for ref: Reference) -> EditionLink? {
+        guard ref.sourceDigest != original, ref.page != nil else { return nil }
+        return editionLinks?.first {
+            $0.destination == original && $0.original.record == ref.record &&
+                $0.original.sourceDigest == ref.sourceDigest && $0.original.page == ref.page
+        }
+    }
 
     struct Transcription: Codable, Hashable, Sendable {
         var original: String

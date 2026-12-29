@@ -20,7 +20,7 @@ struct ContextManifest: Codable, Sendable {
     var companions: [Reference]?
     var headsAtLaunch: [UUID: String]?
     var omitted = 0
-    var policyVersion: Int? = 3
+    var policyVersion: Int? = 4
     var textDigest: String?
     var citations: [Citation]?
 
@@ -115,7 +115,18 @@ extension LibraryState {
                 let version = "\(link.record) @ \(link.revision) \(link.locator)"
                 references.append((version, .init(reference: safe, status: status)))
                 if status != "Available" { return "\(version) · \(status). Do not infer the passage." }
-                return version + " " + link.quote.clipped(length)
+                var details = version + " " + link.quote.clipped(length)
+                if let item = current[link.record], let copy = item.record.content.source, let file = link.sourceDigest,
+                   let page = link.page, file != copy.original {
+                    details += " [Earlier edition, p. \(page)."
+                    if let route = copy.link(for: link), let next = route.currentPage, readingLocation(link) != nil {
+                        details += " \(route.matched ? "Same page rendering" : "User navigation link") on p. \(next) @ \(item.revision). Check the assumptions separately."
+                    } else {
+                        details += " Do not transfer this to the current edition."
+                    }
+                    details += "]"
+                }
+                return details
             }
             switch record.content {
             case .goal(let g):

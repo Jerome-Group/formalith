@@ -53,36 +53,22 @@ extension LibraryState {
         let unit = current[target.record]?.record.content.source?.units.first { $0.id == target.unit }
         var rows: [ReadingEntry] = []
         for item in active {
-            func add(_ refs: [Reference], at block: UUID? = nil, title: String? = nil, origin: UUID? = nil) {
-                guard let ref = refs.first(where: { link in
+            let start = rows.count
+            for group in item.record.readingGroups {
+                if group.fallback && rows.count > start { continue }
+                guard let ref = group.refs.first(where: { link in
                     guard link.record == target.record else { return false }
+                    if target.page == nil && unit == nil { return true }
+                    let location = target.sourceDigest == link.sourceDigest ? link : current[link.record]?.readingLocation(for: link)
+                    guard let location, location.sourceDigest == target.sourceDigest else { return false }
                     if let unit {
-                        return link.unit == unit.id || link.page.map { unit.first <= $0 && $0 <= unit.last } == true
+                        return location.unit == unit.id || location.page.map { unit.first <= $0 && $0 <= unit.last } == true
                     }
-                    return target.page == nil || target.page == link.page
-                }) else { return }
-                rows.append(ReadingEntry(title: title?.nonempty ?? item.title, document: item.reference(block: block),
-                                         source: ref, goals: item.record.goals, origin: origin,
+                    return target.page == location.page
+                }) else { continue }
+                rows.append(ReadingEntry(title: group.title?.nonempty ?? item.title, document: item.reference(block: group.block),
+                                         source: ref, goals: item.record.goals, origin: group.origin,
                                          earlierEdition: ref.sourceDigest != target.sourceDigest))
-            }
-            switch item.record.content {
-            case .note(let note):
-                let start = rows.count
-                for section in note.blocks {
-                    add(section.citations + section.premises.map(\.current), at: section.id,
-                        title: item.title + " · " + section.role.rawValue, origin: note.originGoal)
-                }
-                if rows.count == start { add(note.sources, origin: note.originGoal) }
-            case .conversation(let chat):
-                for turn in chat.turns {
-                    add([turn.passage].compactMap { $0 } + (turn.companions ?? []), at: turn.id, title: turn.question)
-                }
-            case .annotation(let mark): add([mark.passage])
-            case .exercise(let work): if let link = work.source { add([link]) }
-            case .project(let project): if let link = project.basis { add([link]) }
-            case .goal(let goal):
-                add(goal.path.flatMap { [$0.source].compactMap { $0 } + ($0.companions ?? []) })
-            default: break
             }
         }
         return rows
@@ -103,3 +89,34 @@ extension Goal {
     }
 }
 
+
+extension Record {
+    struct ReadingGroup {
+        var refs: [Reference]
+        var block: UUID?
+        var title: String?
+        var origin: UUID?
+        var fallback = false
+    }
+
+    var readingGroups: [ReadingGroup] {
+        switch content {
+        case .note(let note):
+            let sections = note.blocks.map { section in
+                ReadingGroup(refs: section.citations + section.premises.map(\.current), block: section.id,
+                             title: title + " · " + section.role.rawValue, origin: note.originGoal)
+            }
+            return sections + [ReadingGroup(refs: note.sources, origin: note.originGoal, fallback: true)]
+        case .conversation(let chat):
+            return chat.turns.map { ReadingGroup(refs: [$0.passage].compactMap { $0 } + ($0.companions ?? []), block: $0.id, title: $0.question) }
+        case .annotation(let mark): return [ReadingGroup(refs: [mark.passage])]
+        case .exercise(let work):
+            return [ReadingGroup(refs: ([work.source] + work.attempts.map(\.source)).compactMap { $0 })]
+        case .project(let project): return [ReadingGroup(refs: [project.basis].compactMap { $0 })]
+        case .goal(let goal):
+            let path = goal.path.flatMap { [$0.source].compactMap { $0 } + ($0.companions ?? []) }
+            return [ReadingGroup(refs: path + [goal.syllabus].compactMap { $0 })]
+        default: return []
+        }
+    }
+}

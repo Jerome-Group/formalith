@@ -19,6 +19,7 @@ extension Record {
         next.original = digest
         next.pages = value.pages
         next.units = value.units
+        next.editionLinks = try library.compareEditions(of: id, with: next)
         next.catalogEvidence = (next.catalogEvidence ?? []) + (value.catalogEvidence ?? [])
         next.provenance = [next.provenance, value.provenance].compactMap(\.nonempty).joined(separator: "\n")
         next.origin = .supplied
@@ -26,6 +27,11 @@ extension Record {
         updated.content = .source(next)
         return updated
     }
+}
+
+struct EditionSummary: Encodable {
+    let id: String
+    let link: Source.EditionLink
 }
 
 extension CommandService {
@@ -71,6 +77,16 @@ extension CommandService {
             throw Problem.message("Check the current document revision first.")
         }
         var record = item.record
+        if request.command == "edition" {
+            let keep = args.values.contains("--keep-original")
+            let page = args.option("page").flatMap(Int.init)
+            guard keep != args.values.contains("--page"), keep || page != nil,
+                  let link = record.content.source?.editionLinks?.first(where: { $0.id == args.option("link") }) else {
+                throw Problem.message("Choose an edition link with either --page or --keep-original.")
+            }
+            let revised = try record.decidingPage(link, page: page, reason: args.required("reason"))
+            return try .success(RecordSummary(library.save(revised, base: item.revision, author: "Page comparison", operation: op), full: true))
+        }
         if request.command == "cite" {
             let ref = try Reference(record: args.id(args.required("source")), revision: args.required("revision"))
             let source = try library.dereference(ref)

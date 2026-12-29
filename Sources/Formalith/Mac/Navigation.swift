@@ -116,11 +116,13 @@ enum Inspector: String, CaseIterable, Codable {
 }
 
 enum Panel: Identifiable {
+    case edition(Saved, Source.EditionLink)
     case exchange(Saved?), request(Turn, AgentTrace)
     case readingPath(Saved), readingHistory(Reference), gather(UUID?), navigator, search, create(Kind), annotation(Reference), connect(Reference), inspect(String, String)
     case change(Saved, Saved, Reference)
     case previous(Saved, Reference), context, jobs, merge(UUID), premises(UUID, UUID), export(Saved), importFiles([URL])
     var id: String {
+        if case .edition(let item, let link) = self { return "edition/" + item.revision + link.id }
         if case .request(let turn, _) = self { return "request/" + turn.id.uuidString }
         return String(describing: self).clipped(64)
     }
@@ -148,7 +150,7 @@ struct Notice: Identifiable {
 
 extension LibraryState {
     var proposals: [Saved] { records(.proposal).filter { if case .proposal(let p) = $0.record.content { return p.state == .waiting }; return false } }
-    var reviewCount: Int { reviewSteps.count + proposals.count + conflicts.count + pending.count + citationReviews.count }
+    var reviewCount: Int { reviewSteps.count + proposals.count + conflicts.count + pending.count + citationReviews.count + pageReviews.count }
     func name(_ id: UUID?) -> String { id.flatMap { current[$0]?.title } ?? "All work" }
     func caption(_ ref: Reference) -> String {
         let name = ref.sourceTitle ?? current[ref.record]?.title ?? "Unavailable"

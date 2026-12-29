@@ -179,11 +179,29 @@ struct ReferenceButton: View {
                 Button("Restore exact copy…") { desk.restoreOriginal(ref) }.buttonStyle(.link)
             }.help(digest)
         } else {
-            Button { desk.follow(ref) } label: {
-                Label(desk.state.caption(ref), systemImage: "arrow.up.left").font(.callout).lineLimit(2).multilineTextAlignment(.leading)
-            }.buttonStyle(.link).help(ref.quote.nonempty ?? ref.revision)
+            let location = desk.state.readingLocation(ref)
+            let moved = location?.sourceDigest != ref.sourceDigest && location != nil
+            let link = desk.state.current[ref.record]?.record.content.source?.link(for: ref)
+            HStack(spacing: 4) {
+                Button { desk.follow(location ?? ref) } label: {
+                    let target = moved ? " → \(location?.locator ?? "")" : ""
+                    Label(desk.state.caption(ref) + target, systemImage: "arrow.up.left")
+                        .font(.callout).lineLimit(2).multilineTextAlignment(.leading)
+                }.buttonStyle(.link).help(ref.quote.nonempty ?? ref.revision)
+                if moved {
+                    Glyph("Open exact original", "clock.arrow.circlepath") { desk.follow(ref) }
+                } else if let link, link.route == .choose, let item = desk.state.current[ref.record] {
+                    Glyph("Compare editions", "rectangle.split.2x1") { desk.panel = .edition(item, link) }
+                }
+            }
                 .contextMenu {
                     Button("Attach to question") { desk.askAbout(ref) }
+                    if let location, location.revision != ref.revision {
+                        Button("Open exact original") { desk.follow(ref) }
+                    }
+                    if let link, let item = desk.state.current[ref.record] {
+                        Button("Compare editions…") { desk.panel = .edition(item, link) }
+                    }
                     Button("Copy quotation") { copyString(ref.quote) }.disabled(ref.quote.isEmpty)
                     Button("Copy revision") { copyString(ref.revision) }
                     if let digest = ref.sourceDigest { Button("Copy source digest") { copyString(digest) } }

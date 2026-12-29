@@ -26,10 +26,10 @@ struct ReaderPage: View {
         guard showMarks else { return [] }
         return desk.state.records(.annotation).compactMap { saved in
             guard let mark = saved.record.content.annotation, showSettled || mark.settled != true, mark.passage.record == item.id,
-                  mark.passage.revision == item.revision || (source.original != nil && mark.passage.sourceDigest == source.original) else { return nil }
-            if let focus = reader.focusedPassage, mark.passage.page == focus.page,
-               mark.passage.region == focus.region { return nil }
-            return mark.passage
+                  mark.passage.sourceDigest == source.original || source.link(for: mark.passage)?.matched == true,
+                  let location = desk.state.readingLocation(mark.passage) else { return nil }
+            if let focus = reader.focusedPassage, location.page == focus.page, location.region == focus.region { return nil }
+            return location
         }
     }
 
@@ -322,8 +322,8 @@ struct ReaderPage: View {
                 let start = UserDefaults.standard.integer(forKey: positionKey)
                 let stored = UserDefaults.standard.data(forKey: bookmarkKey)
                     .flatMap { try? Codec.decode(Reference.self, $0) }
-                    .flatMap { $0.record == item.id && $0.sourceDigest == source.original && $0.page == start ? $0 : nil }
-                let anchor = desk.location.anchor.flatMap { $0.record == item.id ? $0 : nil } ?? stored
+                    .flatMap { $0.record == item.id && $0.page == start ? item.readingLocation(for: $0) : nil }
+                let anchor = desk.location.anchor.flatMap { item.readingLocation(for: $0) } ?? stored
                 reader.load(data, page: start, anchor: anchor)
                 reader.updateMarks(marks)
             } else if ["txt","md","tex","csv","org","rst"].contains((source.filename as NSString).pathExtension.lowercased()) {

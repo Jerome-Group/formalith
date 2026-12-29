@@ -167,6 +167,7 @@ final class Desk: ObservableObject {
                 library = lib
                 state = snapshot
                 announceCitations(snapshot, earlier: [])
+                announceEditions(snapshot.records(.source), onOpen: true)
                 epoch += 1
                 location = Location()
                 tabs = []
@@ -261,7 +262,11 @@ final class Desk: ObservableObject {
             let snapshot = try await Task.detached(priority: .utility) { try library.reconcile() }.value
             guard epoch == before, dirty.isEmpty, self.library === library else { return }
             let old = state.citationReviews
+            let changedBooks = snapshot.records(.source).filter {
+                $0.record.content.source?.original != state.current[$0.id]?.record.content.source?.original
+            }
             adopt(snapshot)
+            announceEditions(changedBooks)
             lastSync = Date()
             if explicit { tell(snapshot.pending.isEmpty ? "Checked local changes" : "Waiting for \(snapshot.pending.count) files") }
             announceCitations(snapshot, earlier: old)
@@ -280,6 +285,18 @@ final class Desk: ObservableObject {
         } else if policy == "Every change", !snapshot.refreshedKeys.isEmpty {
             tell("Updated bibliography · " + snapshot.refreshedKeys.joined(separator: ", ").clipped(120))
         }
+    }
+
+    func announceEditions(_ books: [Saved], onOpen: Bool = false) {
+        let policy = UserDefaults.standard.string(forKey: "citation.alerts") ?? "Review only"
+        guard policy != "None" else { return }
+        let links = books.flatMap { $0.record.content.source?.editionLinks ?? [] }
+        let unresolved = links.filter { $0.route == .choose }.count
+        let matched = links.filter(\.matched).count
+        var alerts = [String]()
+        if !onOpen && policy == "Every change" && matched > 0 { alerts.append("Matched pages · \(matched)") }
+        if unresolved > 0 { alerts.append("Compare editions in Review · \(unresolved)") }
+        if !alerts.isEmpty { tell(alerts.joined(separator: "    ")) }
     }
 
     func adopt(_ snapshot: LibraryState) {

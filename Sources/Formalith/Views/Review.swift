@@ -56,6 +56,20 @@ struct ReviewPage: View {
                     }.tableSurface()
                 }
             }
+            let comparisons = desk.state.pageReviews
+            if !comparisons.isEmpty {
+                SectionTitle("Cited pages in a new edition", comparisons.count)
+                ForEach(comparisons, id: \.1.original) { source, link in
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text(source.title + " · " + link.original.locator).fontWeight(.medium)
+                            Text(link.comparison).foregroundStyle(.secondary).font(.callout)
+                        }
+                        Spacer()
+                        Button("Compare editions…") { desk.panel = .edition(source, link) }
+                    }.tableSurface()
+                }
+            }
             if !desk.state.citationReviews.isEmpty {
                 SectionTitle("Changed references", desk.state.citationReviews.count)
                 ForEach(desk.state.citationReviews) { change in CitationReview(change: change) }

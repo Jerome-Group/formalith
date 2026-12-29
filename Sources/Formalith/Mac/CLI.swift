@@ -28,6 +28,7 @@ enum CLI {
     import FILE [--goal ID] [--root FILE] [--type TYPE] | discover QUERY [--arxiv]
     discover QUERY [--arxiv] --keep DOI_OR_URL [--goal ID] [--pdf]
     material SOURCE --base HASH (--attach FILE | --doi | --pdf)
+    editions SOURCE | edition SOURCE --base HASH --link ID (--page N | --keep-original) --reason TEXT
     cite MANUSCRIPT --base HASH --source ID --revision HASH [--file NAME --offset UTF16]
     working list PROJECT | working create PROJECT --base HASH
     working compare|apply PROJECT --base HASH --copy ID
@@ -100,7 +101,7 @@ enum CLI {
                 }
                 return await CommandService(library: library, instance: UUID(), owner: "reader").handle(request)
             }
-            let reads = ["show", "versions", "diff", "list", "context", "reviews", "margins", "readings", "validate", "storage", "receipt", "history", "discover", "models", "trace"]
+            let reads = ["show", "versions", "diff", "list", "context", "reviews", "margins", "readings", "editions", "validate", "storage", "receipt", "history", "discover", "models", "trace"]
             if reads.contains(request.command) && !(request.command == "discover" && arguments.contains("--keep")) {
                 return await CommandService(library: library, instance: UUID(), owner: "reader").handle(request)
             }

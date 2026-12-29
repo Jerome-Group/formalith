@@ -33,7 +33,10 @@ extension CommandService {
         case "models":
             let client = ProviderClient(codexExecutable: Device.codex)
             return try await .success(client.models(for: AgentOptions.load().route))
-        case "discover", "material", "cite":
+        case "editions":
+            guard let book = try item().record.content.source else { throw Problem.message("Choose a source.") }
+            return try .success((book.editionLinks ?? []).map { EditionSummary(id: $0.id, link: $0) })
+        case "discover", "material", "cite", "edition":
             return try await literature(request, args: args, state: state)
         case "import":
             let url = try args.url(args.argument(1))

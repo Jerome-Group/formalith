@@ -154,6 +154,19 @@ extension Record {
                     throw Problem.message("A transcription has no matching page in this edition.")
                 }
             }
+            if let links = source.editionLinks {
+                try unique(links)
+                for link in links {
+                    let pages = link.candidates + [link.currentPage].compactMap { $0 }
+                    guard source.isPDF, link.original.record == id, (link.original.page ?? 0) > 0,
+                          link.original.sourceDigest?.count == 64, link.destination == source.original,
+                          link.original.sourceDigest != link.destination, link.original.region == nil,
+                          link.original.quote.isEmpty, link.comparison.nonempty != nil,
+                          pages.allSatisfy({ $0 > 0 && $0 <= source.pages }) else {
+                        throw Problem.message("This page comparison belongs to a different source or edition.")
+                    }
+                }
+            }
             try unique(source.units)
             for unit in source.units where unit.first < 1 || unit.last < unit.first || unit.last > source.pages {
                 throw Problem.message("The page range for \(unit.title) is outside this source.")
@@ -177,6 +190,19 @@ extension Record {
 }
 
 extension Saved {
+    func readingLocation(for ref: Reference) -> Reference? {
+        guard id == ref.record, let source = record.content.source, let page = ref.page,
+              page > 0, source.original != nil else { return nil }
+        if source.original == ref.sourceDigest, page <= max(source.pages, 1) {
+            let unit = source.units.first { $0.id == ref.unit && $0.first <= page && page <= $0.last }
+            return reference(page: page, unit: unit?.id, quote: ref.quote, region: ref.region)
+        }
+        guard let move = source.link(for: ref), let number = move.currentPage else { return nil }
+        let unit = source.units.last { $0.first <= number && number <= $0.last }
+        return reference(page: number, unit: unit?.id, quote: move.matched ? ref.quote : "",
+                         region: move.matched ? ref.region : nil)
+    }
+
     func reference(block: UUID? = nil, page: Int? = nil, unit: UUID? = nil, file: String? = nil,
                    line: Int? = nil, quote: String = "", region: SelectionRegion? = nil) -> Reference {
         var ref = Reference(record: id, revision: revision, block: block, page: page, unit: unit,

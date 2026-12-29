@@ -61,9 +61,13 @@ extension LibraryState {
             guard let attempt = exercise.attempts.first(where: { $0.id == ref.block }) else { return nil }
             return (target.reference(block: attempt.id, quote: attempt.summary), attempt.summary.utf8Data.digest)
         case .source(let source) where ref.sourceDigest != nil:
-            guard source.original == ref.sourceDigest, let digest = source.original else { return nil }
-            let transcript = ref.page.flatMap(source.transcription)?.text
-            var refreshed = ref
+            guard let digest = source.original else { return nil }
+            if let link = source.link(for: ref), case .original = link.route, let prior = ref.sourceDigest {
+                return (ref, "retained/" + prior + "/" + digest)
+            }
+            guard source.original == ref.sourceDigest || target.readingLocation(for: ref) != nil else { return nil }
+            var refreshed = target.readingLocation(for: ref) ?? ref
+            let transcript = refreshed.page.flatMap(source.transcription)?.text
             refreshed.revision = target.revision
             refreshed.sourceTitle = target.title
             if let transcript { refreshed.quote = transcript.clipped(4000) }
@@ -83,17 +87,23 @@ extension LibraryState {
         guard available(ref), let target = current[ref.record], !target.record.archived,
               conflicts[ref.record] == nil, waiting[ref.record] == nil,
               let (fresh, digest) = updated(ref, target), let basis = conditions(owner, target, block, digest) else {
-            step.issue = "The premise or its assumptions are unavailable or unresolved."
+            if current[ref.record]?.record.content.source?.link(for: ref)?.route == .choose {
+                step.issue = "Compare the cited page with the new edition before assessing this step."
+            } else {
+                step.issue = "The premise or its assumptions are unavailable or unresolved."
+            }
             return step
         }
         step.basis = basis
         if let previous = premise.accepted?.basis ?? premise.basis {
-            if previous.source != basis.source { step.issue = "The premise changed." }
+            if previous.source != basis.source {
+                step.issue = digest.hasPrefix("retained/") ? "Check this application against the retained earlier edition." : "The premise changed."
+            }
             else if previous.assumptions != basis.assumptions { step.issue = "Check the notation and decisions in the linked goals." }
             else if previous.step != basis.step { step.issue = "The step using this premise changed." }
         } else if ref.revision != target.revision {
             let samePassage = ref.block != nil && ref.quote == fresh.quote
-            if !samePassage && ref.sourceDigest == nil { step.issue = "The premise changed." }
+            if ref.sourceDigest != fresh.sourceDigest || (!samePassage && ref.sourceDigest == nil) { step.issue = "The premise changed." }
         }
         if step.issue != nil { step.changed = fresh }
         return step

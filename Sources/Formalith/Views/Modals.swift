@@ -6,6 +6,7 @@ struct Modal: View {
     var body: some View {
         switch panel {
         case .navigator: NavigatorSettings()
+        case .edition(let item, let link): EditionPanel(item: item, link: link)
         case .readingPath(let item): ReadingPathBuilder(item: item)
         case .readingHistory(let ref): ReadingHistory(passage: ref)
         case .gather(let initial): GatherPanel(initial: initial)
