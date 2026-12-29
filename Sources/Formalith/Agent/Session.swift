@@ -210,7 +210,9 @@ struct Session: Sendable {
         This task uses \(settings.access.rawValue) in this workspace. Only request the operations needed for this turn. A proposed edit still awaits review. If a question concerns a selected passage, open with a direct answer that can stand on that passage. Then show the reasoning. For study sessions the host retains an explained draft automatically. Summarize the key idea in the first paragraph before unfolding the details. End a teaching turn with a specific point to resume and a short check for understanding. Never infer mastery. Use save_note only for a distinct reusable result or if specifically requested.
         """
         return ProviderRequest(id: question.id, route: settings.route, model: settings.model, effort: settings.effort,
-                               instructions: guidance, input: input, tools: WorkspaceTools.tools)
+                               instructions: guidance, input: input, tools: WorkspaceTools.tools.filter {
+                                   settings.literature || !["find_literature", "keep_source"].contains($0.name)
+                               })
     }
 
     private func finish(_ turn: Turn, in started: Saved) throws -> Saved {

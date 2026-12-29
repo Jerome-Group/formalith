@@ -124,9 +124,14 @@ actor WorkspaceTools {
         access.insert(grant)
     }
 
+    func available(_ id: UUID) -> Bool {
+        context.excluded?.contains(id) != true && !(context.selectedReply == true && context.selection?.record == id)
+    }
+
     func read(_ id: UUID, reason: String) async throws -> Saved {
+        guard available(id) else { throw Problem.message("This record is outside the request.") }
         let item = try library.get(id)
-        guard !item.record.archived else { throw Problem.message("This record is archived.") }
+        guard !item.record.archived, item.kind != .proposal else { throw Problem.message("Choose an active workspace record.") }
         try await require("Read", item: item, reason: reason, covered: observed[id] == item.revision)
         observations[id] = observed[id] ?? item.revision
         observed[id] = item.revision
@@ -168,7 +173,9 @@ actor WorkspaceTools {
             let targetInfo = item.record.content.project?.proofTarget.map { "\nPreserve the target: " + $0 } ?? ""
             return "\(item.title) · \(item.id) @ \(item.revision)\(targetInfo)\n" + content
         case "search_workspace":
-            let entries = try library.read().active.filter { options.access == .full || observed[$0.id] == $0.revision }
+            let entries = try library.read().active.filter {
+                available($0.id) && $0.kind != .proposal && (options.access == .full || observed[$0.id] == $0.revision)
+            }
             let results = try PassageSearch.run(value("query"), library: library, entries: entries, literal: arguments["literal"].string == "yes")
             let rows = results.passages.prefix(10).map { "\($0.title) · \($0.reference.record) @ \($0.reference.revision) \($0.reference.locator)\n\($0.text)" }
             return (rows + results.unavailable.map { "Unavailable: " + $0 }).joined(separator: "\n\n")
@@ -208,6 +215,7 @@ actor WorkspaceTools {
             record.content = .goal(plan)
             return try await submit(record, target: item.ref, reason: reason, role: "reading")
         case "find_literature":
+            guard options.literature else { throw Problem.message("Enable literature search for this request first.") }
             let records = try await Catalog.discover(value("query"), via: arguments["catalog"].string == "arxiv" ? .arxiv : .crossref, limit: 5)
             for record in records { approvedDiscoveries[record.id] = record }
             return records.map { record in

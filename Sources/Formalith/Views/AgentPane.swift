@@ -213,6 +213,8 @@ struct AgentPane: View {
                     Picker("Permission for next task", selection: $desk.access) {
                         ForEach(AgentOptions.Access.allCases, id: \.self) { Text($0.rawValue) }
                     }
+                    Divider()
+                    Toggle("Search public literature", isOn: $desk.literature)
                 } label: {
                     Label(desk.access.rawValue, systemImage: desk.access == .full ? "lock.open" : "lock")
                         .foregroundStyle(desk.access == .full ? Color.rust : Color.secondary)
@@ -221,9 +223,8 @@ struct AgentPane: View {
                 Button(AgentOptions.load().route == .codexChatGPT ? "Codex" : "API · paid") { desk.visit(.settings) }.buttonStyle(.link)
                 Button("Context") { desk.panel = .context }.buttonStyle(.link)
             }.font(.caption)
-            if desk.access == .full {
-                Text("Next turn can read and edit the whole workspace. Code execution still asks. Review settings stay on.")
-                    .font(.caption).foregroundStyle(Color.rust)
+            if desk.literature {
+                Text("This request can send search terms to Crossref or arXiv.").font(.caption).foregroundStyle(Color.secondary)
             }
         }.tableSurface(11).padding(9)
     }

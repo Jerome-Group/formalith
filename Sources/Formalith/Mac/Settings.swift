@@ -74,6 +74,7 @@ struct AgentOptions: Sendable {
     var access: Access = .scoped
     var model: String?
     var effort: String?
+    var literature = false
     var reviewChanges = false
     var reviewDrafts = false
     var route: ProviderRoute = .codexChatGPT
@@ -81,9 +82,13 @@ struct AgentOptions: Sendable {
     var suggestionsModel: String?
     var suggestionEffort: String?
 
+    static var defaultAccess: Access {
+        Device.option("agent.access").flatMap(Access.init(rawValue:)) ?? .full
+    }
+
     static func load() -> AgentOptions {
         let defaults = UserDefaults.standard
-        var options = AgentOptions()
+        var options = AgentOptions(access: defaultAccess)
         options.model = Device.option("agent.model")
         options.effort = Device.option("agent.effort")
         options.reviewChanges = defaults.bool(forKey: "agent.review")

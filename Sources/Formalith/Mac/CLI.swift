@@ -53,7 +53,7 @@ enum CLI {
     Link a new note, project or exercise to --source ID [--revision HASH] [--block ID | --page N]
     On PDFs, --rect X,Y,WIDTH,HEIGHT uses points from the top left. --quote TEXT checks an exact passage.
     lean-goals ID --base HASH --line N --column N [--file NAME] | ask CHAT_ID QUESTION [--source ID --page N]
-    ask options: --mode MODE [--annotate | --reply-to ANNOTATION --base HASH] --review --full --goal ID
+    ask options: --mode MODE [--annotate | --reply-to ANNOTATION --base HASH] --review [--full | --scoped] [--literature] --goal ID
     ask and context: --step ID or --source ID [--revision HASH] [--unit ID --page N | --file NAME | --block ID]
                      --include ID,ID --exclude ID,ID
     For one exchange in a fresh chat use --source CHAT_ID --block TURN_ID [--revision HASH]

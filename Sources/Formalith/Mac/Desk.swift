@@ -61,7 +61,8 @@ final class Desk: ObservableObject {
     @Published var mode: TutorMode = .discuss
     @Published var additions: [Addition] = []
     var decisions: [UUID: CheckedContinuation<Bool, Never>] = [:]
-    @Published var access: AgentOptions.Access = .scoped
+    @Published var access = AgentOptions.defaultAccess
+    @Published var literature = false
     @Published var streaming: [UUID: String] = [:]
     @Published var activity: [UUID: String] = [:]
     @Published var jobs: [Job] = []
@@ -191,7 +192,8 @@ final class Desk: ObservableObject {
                 unsent = [:]
                 activeChat = nil
                 mode = .discuss
-                access = .scoped
+                access = AgentOptions.defaultAccess
+                literature = false
                 navigation = NavigationSet.load(workspace: lib.id)
                 loadArrangement(nil)
                 trust = []

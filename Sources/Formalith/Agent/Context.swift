@@ -20,7 +20,8 @@ struct ContextManifest: Codable, Sendable {
     var companions: [Reference]?
     var headsAtLaunch: [UUID: String]?
     var omitted = 0
-    var policyVersion: Int? = 4
+    var excluded: Set<UUID>?
+    var policyVersion: Int? = 5
     var textDigest: String?
     var citations: [Citation]?
 
@@ -152,7 +153,8 @@ extension LibraryState {
             case .note(let note):
                 label = "\(note.type.rawValue) · \(note.draft ? "draft" : "note")"
                 if let origin = note.originGoal, origin != goal {
-                    text = "Original goal \(current[origin]?.title ?? origin.uuidString). Check local notation and assumptions.\n"
+                    let home = request.excludes(origin) ? "another goal" : current[origin]?.title ?? "another goal"
+                    text = "Original goal: \(home). Check local notation and assumptions.\n"
                 }
                 for review in reviews[item.id] ?? [] {
                     if text.utf8.count >= budget * 4 || text.count >= budget { break }

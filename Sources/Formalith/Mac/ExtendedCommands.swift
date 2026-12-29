@@ -89,7 +89,12 @@ extension CommandService {
                 throw Problem.message("Unknown conversation mode.")
             }
             var options = AgentOptions.load()
+            if args.values.contains("--full") && args.values.contains("--scoped") {
+                throw Problem.message("Choose --full or --scoped.")
+            }
             if args.values.contains("--full") { options.access = .full }
+            if args.values.contains("--scoped") { options.access = .scoped }
+            options.literature = args.values.contains("--literature")
             if args.values.contains("--review") { options.reviewChanges = true }
             let question = try Question(id: request.operation, chat: chat.id, goal: context.goal,
                                         text: args.argument(2), mode: mode, selection: context.selection,

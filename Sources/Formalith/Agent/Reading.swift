@@ -11,10 +11,14 @@ struct ContextRequest: Hashable, Sendable {
     var question = ""
 
     func excludes(_ id: UUID) -> Bool {
-        excluded.contains(id) && id != selection?.record && !additional.contains(id)
+        excluded.contains(id)
     }
 
     func assemble(in library: Library, state: LibraryState, limit: Int = 32_000) throws -> ContextManifest {
+        guard excluded.isDisjoint(with: additional), selection.map({ !excludes($0.record) }) ?? true,
+              chat.map({ !excludes($0) }) ?? true else {
+            throw Problem.message("Remove the excluded attachment or start a different conversation.")
+        }
         var material = state
         var selected = selection
         var selectedReply = false
@@ -105,7 +109,7 @@ struct ContextRequest: Hashable, Sendable {
                                   label: "Companion reading", reference: link, text: text.clipped(2200), priority: 5))
         }
         var manifest = ContextManifest(workspace: library.id, goal: goal, selection: selected, selectedReply: selectedReply ? true : nil, passages: passages,
-                                       companions: attached.isEmpty ? nil : attached)
+                                       companions: attached.isEmpty ? nil : attached, excluded: excluded.isEmpty ? nil : excluded)
         let used = passages.reduce(0) { $0 + $1.text.count + 180 }
         material.assemble(&manifest, request: self, limit: limit - used)
         let ids = Set(manifest.revisions.keys).union(passages.map(\.reference.record))

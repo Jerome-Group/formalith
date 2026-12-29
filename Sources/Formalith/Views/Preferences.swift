@@ -5,6 +5,7 @@ import Engines
 struct Preferences: View {
     @EnvironmentObject var desk: Desk
     @State private var category = "Agent"
+    @AppStorage("agent.access") private var access = AgentOptions.Access.full.rawValue
     @AppStorage("agent.review") private var review = false
     @AppStorage("agent.drafts") private var drafts = false
     @AppStorage("agent.merge") private var merge = false
@@ -52,7 +53,10 @@ struct Preferences: View {
             Toggle("Offer agent assistance for unresolved sync conflicts", isOn: $merge)
             Text("Conflict assistance sends the versions you select when you ask for a merge. Your edit review policy applies. Without review, a successful merge becomes the current version automatically.")
                 .font(.callout).foregroundStyle(.secondary)
-            Text("Every task starts scoped. Opt in to full workspace access in the composer for a single request. No workspace setting grants access to outside folders or an unrestricted command prompt.")
+            Picker("Default workspace access", selection: $access) {
+                ForEach(AgentOptions.Access.allCases, id: \.self) { Text($0.rawValue).tag($0.rawValue) }
+            }.onChange(of: access) { _, value in desk.access = AgentOptions.Access(rawValue: value) ?? .scoped }
+            Text("Full access covers this workspace only. Scoped access asks before expanding the current context. Exclusions and review choices always apply. Running code needs permission. Enable public literature search separately for each request.")
                 .font(.callout).foregroundStyle(.secondary)
             LabeledText("Instructions for every agent on this Mac", $instructions, "Teaching preferences, notation or working style", lines: 3)
         }

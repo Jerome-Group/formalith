@@ -54,6 +54,7 @@ extension Desk {
             guard let chat, activity[chat.id] == nil else { throw Problem.message("Wait for this response, or start a separate conversation.") }
             var options = AgentOptions.load()
             options.access = access
+            options.literature = literature
             let question = Question(chat: chat.id, goal: goal, text: text, mode: mode, selection: attachment,
                                     additional: extraContext, excluded: excludedContext, annotate: annotate,
                                     replyingTo: annotate ? replyingTo : nil,
@@ -63,7 +64,8 @@ extension Desk {
             extraContext = []
             excludedContext = []
             attachment = nil
-            access = .scoped
+            access = AgentOptions.defaultAccess
+            literature = false
             activity[id] = "Preparing context…"
             streaming[id] = ""
             let stream = StreamBuffer()
