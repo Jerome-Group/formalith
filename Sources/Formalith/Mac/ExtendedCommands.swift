@@ -91,7 +91,7 @@ extension CommandService {
             let question = try Question(id: request.operation, chat: chat.id, goal: context.goal,
                                         text: args.argument(2), mode: mode, selection: context.selection,
                                         additional: context.additional, excluded: context.excluded,
-                                        annotate: reply != nil || args.values.contains("--annotate"), replyingTo: reply, options: options)
+                                        annotate: reply != nil || args.values.contains("--annotate"), replyingTo: reply, companions: context.companions, options: options)
             let answer = try await Session(library: library).ask(question)
             return try .success(answer.turn)
         case "trace":
@@ -174,6 +174,16 @@ extension CommandService {
                   guard let value = state.current[id] else { return false }
                   return !value.record.archived && ![Kind.conversation, .proposal].contains(value.kind)
               }) else { throw Problem.message("Include available records only and remove conflicting exclusions.") }
+        if let stepID = args.option("step") {
+            let key = try args.id(stepID)
+            guard let goal, let step = state.current[goal]?.record.content.goal?.path.first(where: { $0.id == key }),
+                  args.option("source") == nil, args.option("reply-to") == nil, let source = step.source,
+                  !request.excludes(source.record) else {
+                throw Problem.message("Choose one linked step in this goal, without a different source or an exclusion.")
+            }
+            request.selection = source
+            request.companions = (step.companions ?? []).filter { !request.excludes($0.record) }
+        }
         if let target = args.option("source") {
             let id = try args.id(target)
             guard var source = state.current[id], !request.excluded.contains(id) else {

@@ -220,6 +220,8 @@ struct EntryDetail: View {
                 if let idea = mark.idea.nonempty { MathText(idea) }
                 if let question = mark.question.nonempty { SectionTitle("Question"); MathText(question) }
                 if let answer = mark.answer.nonempty { SectionTitle("Saved answer"); MathText(answer) }
+                if mark.settled == true { Label("Settled", systemImage: "checkmark.circle") }
+                if let reply = mark.reply { ReferenceLink(reference: reply) }
                 if let conversation = mark.conversation {
                     NavigationLink("Open conversation", value: Destination.record(conversation))
                 }
@@ -233,7 +235,14 @@ struct EntryDetail: View {
                 ReferenceLink(reference: relation.to)
             }
         case .exercise(let exercise):
-            Panel { MathText(exercise.prompt) }
+            Panel {
+                MathText(exercise.prompt)
+                if let source = exercise.source { ReferenceLink(reference: source) }
+                if let draft = exercise.draft, draft.work.nonempty != nil {
+                    SectionTitle("Draft")
+                    MathText(draft.work)
+                }
+            }
             if !exercise.hints.isEmpty {
                 DisclosureGroup("Hints") {
                     ForEach(Array(exercise.hints.enumerated()), id: \.offset) { _, hint in MathText(hint) }
@@ -243,7 +252,10 @@ struct EntryDetail: View {
             ForEach(exercise.attempts) { attempt in
                 Panel {
                     Subtitle(attempt.date.formatted(date: .abbreviated, time: .shortened))
+                    Subtitle((attempt.support ?? .unspecified).label)
+                    if let question = attempt.question, question != exercise.prompt { MathText(question) }
                     MathText(attempt.work)
+                    if let source = attempt.source, source != exercise.source { ReferenceLink(reference: source) }
                     if attempt.feedback.nonempty != nil { MathText(attempt.feedback) }
                 }
             }
@@ -312,6 +324,13 @@ struct GoalReader: View {
     var body: some View {
         Subtitle([goal.kind.rawValue, goal.grouping.nonempty].compactMap { $0 }.joined(separator: " · "))
         if goal.objective.nonempty != nil { Panel { MathText(goal.objective) } }
+        if let syllabus = goal.syllabus {
+            Panel {
+                SectionTitle("Syllabus")
+                if let purpose = goal.syllabusUse?.nonempty { MathText(purpose) }
+                ReferenceLink(reference: syllabus)
+            }
+        }
         if !goal.path.isEmpty || goal.guidance.nonempty != nil {
             SectionTitle("Learning path")
             Panel {
@@ -320,6 +339,10 @@ struct GoalReader: View {
                     LabeledContent(milestone.title, value: milestone.stage.rawValue)
                     if let reason = milestone.reason.nonempty { Subtitle(reason) }
                     if let source = milestone.source { ReferenceLink(reference: source) }
+                    if let readings = milestone.companions, !readings.isEmpty {
+                        Subtitle("Read alongside")
+                        ForEach(readings, id: \.self) { ReferenceLink(reference: $0) }
+                    }
                     if milestone.id != goal.path.last?.id { Divider() }
                 }
             }
@@ -369,6 +392,7 @@ struct ConversationReader: View {
                     Subtitle(turn.provider.isEmpty ? "Saved question" : turn.status.rawValue.capitalized)
                 }
                 if let passage = turn.passage { ReferenceLink(reference: passage) }
+                ForEach(Array((turn.companions ?? []).enumerated()), id: \.offset) { _, ref in ReferenceLink(reference: ref) }
                 if !turn.context.isEmpty {
                     DisclosureGroup("Saved context") {
                         ForEach(Array(turn.context.enumerated()), id: \.offset) { _, ref in ReferenceLink(reference: ref) }

@@ -5,7 +5,7 @@ extension Proposal {
     init(candidate record: Record, target: Reference?, why: String, role: String, turn: UUID?, heads: [String] = []) throws {
         try record.validate()
         self.init(target: target, title: record.title,
-                  change: record.content.project.flatMap { $0.files[target?.file ?? $0.root]?.text } ?? record.text,
+                  change: record.content.project.flatMap { $0.files[target?.file ?? $0.root]?.text } ?? record.content.goal?.summaryWithPath ?? record.text,
                   explanation: why, turn: turn, heads: heads, role: role,
                   candidate: String(decoding: try Codec.encode(record), as: UTF8.self), attachments: record.assets)
     }

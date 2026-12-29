@@ -129,6 +129,12 @@ extension Record {
         switch content {
         case .goal(let goal):
             try unique(goal.path)
+            for step in goal.path {
+                let extra = step.companions ?? []
+                guard extra.count <= 3, Set(extra).count == extra.count, !extra.contains(where: { $0 == step.source }) else {
+                    throw Problem.message("Choose up to three different companion readings for each step.")
+                }
+            }
             if goal.parent == id { throw Problem.message("A goal cannot contain itself.") }
         case .subject(let subject):
             if subject.parent == id { throw Problem.message("A subject cannot contain itself.") }

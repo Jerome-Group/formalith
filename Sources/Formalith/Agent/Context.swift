@@ -15,6 +15,7 @@ struct ContextManifest: Codable, Sendable {
     var selection: Reference?
     var excerpts: [Excerpt] = []
     var passages: [Excerpt]?
+    var companions: [Reference]?
     var headsAtLaunch: [UUID: String]?
     var omitted = 0
     var policyVersion: Int? = 2
@@ -123,9 +124,16 @@ extension LibraryState {
                 Open questions: \(g.questions)
                 Learning preferences: \(g.guidance)
                 """
-                for step in g.path where step.stage != .done {
-                    text += "\n\(step.stage.rawValue): \(step.title) · \(step.reason)"
-                    if let source = step.source { text += " (\(source.record) @ \(source.revision) \(source.locator))" }
+                if let syllabus = g.syllabus {
+                    text += "\nSyllabus · \(g.syllabusUse?.nonempty ?? "Optional reference"). Use only for this purpose. \(passage(syllabus, length: 260))"
+                }
+                let steps = g.path.enumerated().filter { $0.element.stage != .done }
+                let groups = [[Milestone.Stage.revisit, .reading], [.next], [.discussed]]
+                for (index, step) in groups.flatMap({ stages in steps.filter { stages.contains($0.element.stage) } }) {
+                    if text.count >= budget { break }
+                    text += "\nStep \(index + 1) · \(step.stage.rawValue) · \(step.id) · \(step.title) · \(step.reason)"
+                    if let source = step.source { text += " (\(passage(source, length: 150)))" }
+                    for ref in step.companions ?? [] { text += "\nRead alongside \(passage(ref, length: 120))" }
                 }
             case .note(let note):
                 label = "\(note.type.rawValue) · \(note.draft ? "draft" : "note")"

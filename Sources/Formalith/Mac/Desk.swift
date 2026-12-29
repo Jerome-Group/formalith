@@ -28,8 +28,14 @@ final class Desk: ObservableObject {
     @Published var notice: Notice?
     @Published var activeChat: UUID?
     @Published var replyingTo: Reference?
+    @Published var readAlong: [Reference] = []
     @Published var attachment: Reference? {
-        didSet { if oldValue != attachment && replyingTo != nil { replyingTo = nil } }
+        didSet {
+            if oldValue != attachment {
+                if replyingTo != nil { replyingTo = nil }
+                if !readAlong.isEmpty { readAlong = [] }
+            }
+        }
     }
     @Published var extraContext: Set<UUID> = [] {
         didSet { if let ref = replyingTo, !extraContext.contains(ref.record) { replyingTo = nil } }

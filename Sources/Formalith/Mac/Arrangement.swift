@@ -27,6 +27,7 @@ struct UnsentMessage {
     var mode: TutorMode
     var attachment: Reference?
     var replyingTo: Reference?
+    var readings: [Reference]
     var additional: Set<UUID>
     var excluded: Set<UUID>
 }
@@ -78,7 +79,7 @@ extension Desk {
         guard activeChat != id || goal != nextGoal else { return }
         let key = ComposerKey(goal: goal, chat: activeChat)
         if !composer.isEmpty || attachment != nil || !extraContext.isEmpty || !excludedContext.isEmpty {
-            unsent[key] = UnsentMessage(text: composer, mode: mode, attachment: attachment, replyingTo: replyingTo, additional: extraContext, excluded: excludedContext)
+            unsent[key] = UnsentMessage(text: composer, mode: mode, attachment: attachment, replyingTo: replyingTo, readings: readAlong, additional: extraContext, excluded: excludedContext)
         } else {
             unsent[key] = nil
         }
@@ -91,6 +92,7 @@ extension Desk {
         extraContext = draft?.additional ?? []
         excludedContext = draft?.excluded ?? []
         replyingTo = draft?.replyingTo
+        readAlong = draft?.readings ?? []
     }
 
     func pin(_ id: UUID) {

@@ -245,6 +245,7 @@ extension Desk {
     func askAbout(_ ref: Reference, _ prompt: String? = nil, mode preset: TutorMode? = nil) {
         panel = nil
         replyingTo = nil
+        readAlong = []
         attachment = ref
         inspector = .chat
         inspect = true

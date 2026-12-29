@@ -139,7 +139,26 @@ struct GoalPage: View {
 
     private var path: some View {
         VStack(alignment: .leading, spacing: 15) {
-            Text("A step can be discussed and still need work. Link particular pages and keep a reason for each choice.").foregroundStyle(.secondary)
+            HStack {
+                Button("Build from chapters and lectures…") {
+                    desk.attempt { try desk.flush(); desk.panel = .readingPath(try desk.store().get(item.id)) }
+                }
+                Spacer()
+                SourceMenu(sources: desk.state.records(.source), title: "Syllabus") { ref in
+                    goal.syllabus = ref
+                    if goal.syllabusUse == nil { goal.syllabusUse = "Compare the order of topics with my chosen readings." }
+                }
+            }
+            if let syllabus = goal.syllabus {
+                HStack {
+                    ReferenceButton(ref: syllabus)
+                    Spacer()
+                    Button("Remove syllabus") { goal.syllabus = nil; goal.syllabusUse = nil }
+                }
+                LabeledText("How to use this syllabus", Binding(get: { goal.syllabusUse ?? "" }, set: { goal.syllabusUse = $0 }),
+                            "For example, suggest background for the lecturer’s examples.", lines: 2)
+            }
+            Text("Link a main reading and up to three companions. Discussed steps can still be unclear.").foregroundStyle(.secondary)
             ForEach(Array(goal.path.enumerated()), id: \.element.id) { index, step in
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(alignment: .firstTextBaseline) {
@@ -162,8 +181,19 @@ struct GoalPage: View {
                         LabeledText("Step", binding(step, \.title))
                         LabeledText("Why here", binding(step, \.reason))
                         HStack {
-                            SourceMenu(sources: desk.state.records(.source)) { ref in change(step.id) { $0.source = ref } }
-                            if step.source != nil { Button("Unlink") { change(step.id) { $0.source = nil } } }
+                            SourceMenu(sources: desk.state.records(.source)) { ref in
+                                change(step.id) { value in
+                                    value.source = ref
+                                    value.companions?.removeAll { $0 == ref }
+                                }
+                            }
+                            if step.source != nil {
+                                SourceMenu(sources: desk.state.records(.source), title: "Add companion") { ref in
+                                    guard ref != step.source, !(step.companions ?? []).contains(ref) else { return }
+                                    change(step.id) { $0.companions = (step.companions ?? []) + [ref] }
+                                }.disabled((step.companions ?? []).count >= 3)
+                                Button("Unlink") { change(step.id) { $0.source = nil; $0.companions = nil } }
+                            }
                             Spacer()
                             Button("Done") { editing = nil }
                         }
@@ -173,6 +203,16 @@ struct GoalPage: View {
                         if step.author != "You" { Badge(step.author, .lake) }
                         Spacer()
                         Button("Teach me") { start(step) }
+                    }
+                    ForEach(step.companions ?? [], id: \.self) { reading in
+                        HStack {
+                            Image(systemName: "plus").font(.caption2).foregroundStyle(.secondary)
+                            ReferenceButton(ref: reading)
+                            Spacer()
+                            if editing == step.id {
+                                Glyph("Remove companion", "minus.circle") { change(step.id) { $0.companions?.removeAll { $0 == reading } } }
+                            }
+                        }
                     }
                 }.tableSurface()
             }
@@ -194,8 +234,10 @@ struct GoalPage: View {
             change(step.id) { if $0.stage == .next { $0.stage = .reading } }
             try desk.flush()
             let ref = step.source ?? desk.state.current[item.id]?.ref ?? item.ref
-            if step.source != nil { desk.follow(ref) }
             desk.askAbout(ref, "Teach me this step in the author’s order. Start by explaining why we need it.\n\n" + step.title, mode: .teach)
+            if step.source != nil { desk.follow(ref, in: item.id) }
+            desk.readAlong = step.companions ?? []
+            for reading in desk.readAlong { desk.excludedContext.remove(reading.record) }
         }
     }
 
@@ -222,10 +264,11 @@ struct GoalPage: View {
 struct SourceMenu: View {
     @EnvironmentObject var desk: Desk
     let sources: [Saved]
+    var title = "Link source"
     var select: (Reference) -> Void
     var body: some View {
-        Menu("Link source") {
-            if let ref = desk.clip { Button("Last selected passage") { select(ref) }; Divider() }
+        Menu(title) {
+            if let ref = desk.clip, title == "Link source" || sources.contains(where: { $0.id == ref.record }) { Button("Last selected passage") { select(ref) }; Divider() }
             ForEach(sources) { item in
                 Menu(item.title) {
                     Button("Whole source") { select(item.ref) }

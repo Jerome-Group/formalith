@@ -88,6 +88,8 @@ struct Goal: Codable, Hashable, Sendable {
     var term = ""
     var path: [Milestone] = []
     var primarySource: UUID?
+    var syllabus: Reference?
+    var syllabusUse: String?
     var study: UUID?
     var guidance = ""
 
@@ -102,6 +104,7 @@ struct Milestone: Codable, Identifiable, Hashable, Sendable {
     var title: String
     var reason = ""
     var source: Reference?
+    var companions: [Reference]?
     var stage = Stage.next
     var author = "You"
 }
@@ -312,6 +315,7 @@ struct Turn: Codable, Identifiable, Hashable, Sendable {
     var answer = ""
     var passage: Reference?
     var annotation: Reference?
+    var companions: [Reference]?
     var status = Status.started
     var trace = ""
     var provider = ""
@@ -626,7 +630,12 @@ struct Record: Codable, Hashable, Identifiable, Sendable {
     var assets: [String] {
         var values: [String?] = []
         switch content {
-        case .goal(let value): values += value.path.map { $0.source?.region?.snapshot }
+        case .goal(let value):
+            values.append(value.syllabus?.region?.snapshot)
+            for step in value.path {
+                values.append(step.source?.region?.snapshot)
+                values += (step.companions ?? []).map { $0.region?.snapshot }
+            }
         case .source(let value):
             values += [value.original, value.citationAsset]
             values += value.substitutions.flatMap { [$0.original.region?.snapshot, $0.alternative.region?.snapshot] }
@@ -642,7 +651,10 @@ struct Record: Codable, Hashable, Identifiable, Sendable {
             for case .asset(let digest) in value.files.values { values.append(digest) }
             if let remote = value.remote { values += remote.files.values.map(Optional.some) }
         case .conversation(let value):
-            values += value.turns.flatMap { [$0.request, $0.passage?.region?.snapshot] }
+            for turn in value.turns {
+                values += [turn.request, turn.passage?.region?.snapshot]
+                values += (turn.companions ?? []).map { $0.region?.snapshot }
+            }
         case .result(let value): values += value.files.values.map(Optional.some) + [value.execution]
         case .note(let value):
             values += (value.sources + value.blocks.flatMap(\.citations)).compactMap { $0.region?.snapshot }

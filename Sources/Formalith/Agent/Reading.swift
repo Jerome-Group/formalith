@@ -7,6 +7,7 @@ struct ContextRequest: Hashable, Sendable {
     var chat: UUID?
     var additional = Set<UUID>()
     var excluded = Set<UUID>()
+    var companions: [Reference] = []
 
     func excludes(_ id: UUID) -> Bool {
         excluded.contains(id) && id != selection?.record && !additional.contains(id)
@@ -38,7 +39,10 @@ struct ContextRequest: Hashable, Sendable {
                 if ref.unit != nil, unit == nil { throw Problem.message("This unit is absent from the selected revision.") }
                 if ref.page == nil { ref.page = unit?.first }
                 if let page = ref.page {
-                    if source.isPDF && !(page > 0 && page <= source.pages) {
+                    if let unit, !(unit.first <= page && page <= unit.last) {
+                        throw Problem.message("This page is outside the selected unit.")
+                    }
+                    if page < 1 || page > max(source.pages, 1) {
                         throw Problem.message("This page is unavailable in the selected edition.")
                     }
                     if ref.quote.isEmpty && ref.region == nil, source.original != nil {
@@ -66,7 +70,34 @@ struct ContextRequest: Hashable, Sendable {
             }
             selected = ref
         }
-        var manifest = ContextManifest(workspace: library.id, goal: goal, selection: selected, passages: passages)
+        guard companions.count <= 3 else { throw Problem.message("Attach up to three companion readings.") }
+        var attached = [Reference]()
+        for ref in companions where !excludes(ref.record) {
+            let item = try library.dereference(ref)
+            guard let book = item.record.content.source, ref.sourceDigest == nil || ref.sourceDigest == book.original else {
+                throw Problem.message("Choose companion readings from available source editions.")
+            }
+            let unit = book.units.first { $0.id == ref.unit }
+            guard ref.unit == nil || unit != nil else { throw Problem.message("A companion unit is unavailable.") }
+            let page = ref.page ?? unit?.first ?? 1
+            guard (1...max(1, book.pages)).contains(page),
+                  unit.map({ $0.first <= page && page <= $0.last }) ?? true else {
+                throw Problem.message("Check the companion page and unit.")
+            }
+            var link = ref
+            link.page = page
+            link.sourceDigest = book.original
+            attached.append(link)
+            let text: String
+            if let quote = ref.quote.nonempty { text = quote }
+            else if ref.region != nil { text = "Inspect the selected image." }
+            else if book.original != nil { text = try library.text(from: book, page: page) }
+            else { text = "Only metadata is available. " + book.citation }
+            passages.append(.init(title: [item.title, unit?.title].compactMap { $0 }.joined(separator: " · "),
+                                  label: "Companion reading", reference: link, text: text.clipped(2200), priority: 5))
+        }
+        var manifest = ContextManifest(workspace: library.id, goal: goal, selection: selected, passages: passages,
+                                       companions: attached.isEmpty ? nil : attached)
         let used = passages.reduce(0) { $0 + $1.text.count + 180 }
         material.assemble(&manifest, request: self, limit: limit - used)
         let ids = Set(manifest.revisions.keys).union(passages.map(\.reference.record))

@@ -1,4 +1,5 @@
 import Foundation
+import Providers
 import XCTest
 @testable import Formalith
 
@@ -81,6 +82,35 @@ final class GuidanceTests: XCTestCase {
         let next = try lib.save(change, base: corrected.revision)
         XCTAssertFalse(try context(first.reference(page: 1)).text.contains("Second printing"))
         XCTAssertFalse(try context(next.reference(page: 1)).text.contains("Assume normality"))
+    }
+
+    func testReadingGapCannotBecomeACompletionOrWidenTheSelection() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let lib = try Library(dir, create: true)
+        let unit = SourceUnit(title: "Definitions", first: 1, last: 1)
+        let book = Source(filename: "lecture.txt", original: try lib.vault.put(Data("Cosets".utf8)), pages: 2, units: [unit])
+        let companion = try lib.save(Record(title: "Lecture", content: .source(book)))
+        let link = companion.reference(page: 1, unit: unit.id)
+        let outside = companion.reference(page: 2, unit: unit.id)
+        let step = Milestone(title: "Return to cosets", source: link, stage: .revisit)
+        let goal = try lib.save(Record(title: "Algebra", content: .goal(Goal(path: [step]))))
+        let state = try lib.read()
+        XCTAssertThrowsError(try ContextRequest(selection: outside).assemble(in: lib, state: state))
+        let context = try ContextRequest(goal: goal.id, companions: [link]).assemble(in: lib, state: state)
+        XCTAssertNil(context.revisions[companion.id])
+        let tools = WorkspaceTools(library: lib, task: UUID(), context: context, mode: .teach, options: AgentOptions(), hooks: AgentHooks())
+        let input: ProviderJSON = .object(["record": .string(companion.id.uuidString), "page": .string("2")])
+        do {
+            _ = try await tools.passage(input, reason: "Read further")
+            XCTFail("Only the attached page is available.")
+        } catch { XCTAssertTrue(error.localizedDescription.contains("Skipped")) }
+        do {
+            _ = try await tools.reviseReading(.object(["step": .string(step.id.uuidString), "revision": .string(goal.revision),
+                                                      "stage": .string("Completed"), "why": .string("We discussed it.")]))
+            XCTFail("The learner decides when a reading is complete.")
+        } catch { XCTAssertTrue(error.localizedDescription.contains("reader")) }
+        XCTAssertEqual(try lib.get(goal.id).revision, goal.revision)
     }
 
     func testTwoChatsOneRecordAndIndependentReReading() async throws {

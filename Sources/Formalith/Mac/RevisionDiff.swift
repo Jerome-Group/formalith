@@ -77,7 +77,7 @@ struct RevisionDiff: Encodable, Sendable {
             case nil: return ""
             }
         }
-        return record.text
+        return record.content.goal?.summaryWithPath ?? record.text
     }
 }
 

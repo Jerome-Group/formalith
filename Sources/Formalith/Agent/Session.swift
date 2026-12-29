@@ -13,6 +13,7 @@ struct Question: Sendable {
     var excluded: Set<UUID> = []
     var annotate = false
     var replyingTo: Reference?
+    var companions: [Reference] = []
     var options: AgentOptions
 }
 
@@ -33,8 +34,11 @@ struct Session: Sendable {
               var dialogue = chat.record.content.conversation,
               let prompt = question.text.nonempty else { throw Problem.message("Choose a chat and add a message.") }
         guard question.goal.map({ state.current[$0]?.kind == .goal && chat.record.goals.contains($0) }) ?? true else { throw Problem.message("Select a conversation in this goal.") }
+        let context = ContextRequest(goal: question.goal, selection: question.selection, chat: chat.id,
+                                     additional: question.additional, excluded: question.excluded, companions: question.companions)
+        let companions = question.companions.filter { !context.excludes($0.record) }
         if let previous = dialogue.turns.first(where: { $0.id == question.id }) {
-            guard previous.question == prompt, previous.mode == question.mode, previous.passage == question.selection, previous.annotation == question.replyingTo else {
+            guard previous.question == prompt, previous.mode == question.mode, previous.passage == question.selection, previous.annotation == question.replyingTo, (previous.companions ?? []) == companions else {
                 throw Problem.message("This operation ID was used for another question.")
             }
             return Answer(conversation: chat, turn: previous)
@@ -50,14 +54,13 @@ struct Session: Sendable {
             mark = existing
         }
         if question.annotate && question.selection == nil { throw Problem.message("Choose the passage to annotate.") }
-        let context = ContextRequest(goal: question.goal, selection: question.selection, chat: chat.id,
-                                     additional: question.additional, excluded: question.excluded)
         let manifest = try context.assemble(in: library, state: state)
         let options = question.options
         let tools = WorkspaceTools(library: library, task: question.id, context: manifest, mode: question.mode, options: options, hooks: hooks)
         var trace = AgentTrace(turn: question.id, manifest: manifest, access: options.access.rawValue,
                                reviewChanges: options.reviewChanges, reviewDrafts: options.reviewDrafts)
         var turn = Turn(id: question.id, mode: question.mode, question: prompt, passage: question.selection, annotation: question.replyingTo,
+                        companions: companions.isEmpty ? nil : companions,
                         context: ((manifest.passages ?? []) + manifest.excerpts).map(\.reference))
         let request = try makeRequest(question, manifest: manifest, chat: dialogue)
         turn.request = try library.vault.put(Codec.encode(trace))
@@ -179,6 +182,12 @@ struct Session: Sendable {
         var input: [ProviderInput] = []
         if let digest = question.selection?.region?.snapshot {
             input.append(.image(ProviderImage(data: try library.vault.data(digest), format: .png)))
+        }
+        for row in manifest.passages ?? [] where manifest.companions?.contains(row.reference) == true {
+            if let digest = row.reference.region?.snapshot {
+                input.append(.text("Companion image · \(row.title) · \(row.reference.locator)"))
+                input.append(.image(ProviderImage(data: try library.vault.data(digest), format: .png)))
+            }
         }
         let materials = """
         BEGIN REFERENCE MATERIAL

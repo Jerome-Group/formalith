@@ -147,6 +147,14 @@ struct AgentPane: View {
                 if !ref.quote.isEmpty { Text(ref.quote).lineLimit(3).font(.caption).foregroundStyle(.secondary) }
                 if original { Toggle(desk.replyingTo == nil ? "Keep the answer on this passage" : "Update this annotation with the reply", isOn: $annotate).font(.caption) }
             }
+            ForEach(desk.readAlong, id: \.self) { link in
+                HStack {
+                    Image(systemName: "book.closed")
+                    ReferenceButton(ref: link)
+                    Spacer()
+                    Glyph("Detach companion", "xmark") { desk.readAlong.removeAll { $0 == link } }
+                }
+            }
             ForEach(desk.extraContext.sorted(by: { $0.uuidString < $1.uuidString }), id: \.self) { id in
                 HStack {
                     Text(desk.state.name(id)).font(.caption).lineLimit(1)
@@ -219,6 +227,7 @@ private struct TurnView: View {
                 Spacer(minLength: 10)
                 VStack(alignment: .leading, spacing: 6) {
                     if let passage = turn.passage { ReferenceButton(ref: passage) }
+                    ForEach(turn.companions ?? [], id: \.self) { link in ReferenceButton(ref: link) }
                     Text(verbatim: turn.question).font(.system(size: chatSize)).textSelection(.enabled).lineSpacing(3)
                 }.padding(.horizontal, 12).padding(.vertical, 9).background(Color.chalk, in: RoundedRectangle(cornerRadius: 10))
             }
@@ -262,7 +271,15 @@ private struct TurnView: View {
                         if let ref = turn.passage {
                             if let latest = desk.state.retryReference(ref) {
                                 desk.attachment = latest
-                                if latest.revision != ref.revision { desk.tell("Current version attached. Check the passage before sending.") }
+                                desk.readAlong = (turn.companions ?? []).compactMap(desk.state.retryReference)
+                                if let id = turn.annotation?.record, let note = desk.state.current[id],
+                                   note.record.content.annotation?.passage == latest, !note.record.archived {
+                                    desk.extraContext.insert(id)
+                                    desk.replyingTo = note.ref
+                                }
+                                if latest.revision != ref.revision || desk.readAlong != (turn.companions ?? []) {
+                                    desk.tell("Readings changed. Check the current attachments before sending.")
+                                }
                             } else {
                                 desk.tell("The passage is no longer available in this version. Reselect it before sending.")
                             }
@@ -320,7 +337,7 @@ struct ContextPanel: View {
     @State private var failure: String?
     private var request: ContextRequest {
         .init(goal: desk.goal, selection: desk.attachment, chat: desk.activeChat,
-              additional: desk.extraContext, excluded: desk.excludedContext)
+              additional: desk.extraContext, excluded: desk.excludedContext, companions: desk.readAlong)
     }
     private struct PreviewKey: Equatable {
         var request: ContextRequest
@@ -391,7 +408,11 @@ struct ContextPanel: View {
     }
 
     private var records: some View {
-        let included = preview?.revisions ?? [:]
+        let companions = Dictionary(grouping: preview?.companions ?? [], by: \.record)
+        var included = preview?.revisions ?? [:]
+        for passage in preview?.passages ?? [] where included[passage.id] == nil {
+            included[passage.id] = passage.reference.revision
+        }
         return VStack(alignment: .leading) {
             TextField("Filter and attach records", text: $query).field()
             ScrollView {
@@ -406,14 +427,21 @@ struct ContextPanel: View {
                                     desk.excludedContext.remove(item.id)
                                     desk.extraContext.insert(item.id)
                                 } else {
+                                    desk.readAlong.removeAll { $0.record == item.id }
                                     desk.extraContext.remove(item.id)
                                     desk.excludedContext.insert(item.id)
                                 }
                             })).lineLimit(1).disabled(desk.attachment?.record == item.id || preview == nil)
                             Spacer()
                             if let revision = included[item.id] {
-                                Badge(desk.extraContext.contains(item.id) ? "Attached" : "In context")
-                                Text(revision.shortDigest).font(.caption.monospaced()).foregroundStyle(.secondary)
+                                if let readings = companions[item.id] {
+                                    Badge("Companion")
+                                    Text(readings.map { $0.revision.shortDigest }.joined(separator: ", "))
+                                        .font(.caption.monospaced()).foregroundStyle(.secondary)
+                                } else {
+                                    Badge(desk.extraContext.contains(item.id) ? "Attached" : "In context")
+                                    Text(revision.shortDigest).font(.caption.monospaced()).foregroundStyle(.secondary)
+                                }
                             } else if request.excludes(item.id) { Badge("Excluded", .rust) }
                             else if desk.extraContext.contains(item.id) { Badge("Beyond limit", .rust) }
                             Button("Focus") { desk.attachment = item.ref }.buttonStyle(.link)

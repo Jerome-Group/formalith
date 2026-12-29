@@ -115,6 +115,8 @@ struct ReaderPage: View {
             Menu {
                 Button("Ask about this page") { capturePage(ask: true) }
                 Button("Copy page reference") { capturePage() }
+                Button("Other readings of this page…") { investigate(item.reference(page: reader.page)) }
+                if let unit { Button("Other readings of this unit…") { investigate(item.reference(page: unit.first, unit: unit.id)) } }
                 Button(source.transcription(reader.page) == nil ? "Transcribe page…" : "Review transcription…") { openText() }
                 if reader.page < source.pages {
                     Button("Recognize missing text…") { openText(batch: true) }
@@ -192,6 +194,7 @@ struct ReaderPage: View {
                             .background(unit?.id == value.id ? Color.chalk : .clear, in: RoundedRectangle(cornerRadius: 6))
                             .contentShape(Rectangle())
                     }.buttonStyle(.plain).contextMenu {
+                        Button("Other readings…") { investigate(item.reference(page: value.first, unit: value.id)) }
                         Button("Attach unit") { desk.askAbout(item.reference(page: value.first, unit: value.id)) }
                         if desk.goal != nil { Button("Add to reading path") { addStep(page: value.first, unit: value) } }
                         Button("Remove unit") { source.units.removeAll { $0.id == value.id } }
@@ -242,6 +245,14 @@ struct ReaderPage: View {
         first = reader.page
         last = reader.page
         addingUnit = true
+    }
+
+    private func investigate(_ ref: Reference) {
+        desk.attempt {
+            try desk.flush()
+            let saved = try desk.store().get(item.id)
+            desk.panel = .readingHistory(saved.reference(page: ref.page, unit: ref.unit))
+        }
     }
 
     private func addStep(page: Int, unit: SourceUnit? = nil) {

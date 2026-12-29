@@ -51,11 +51,16 @@ actor WorkspaceTools {
                  ["record": id, "revision": "Exact revision hash that was read", "text": "Full replacement",
                   "file": "relative filename", "block": "block UUID", "why": why], optional: ["file", "block"]),
             tool("save_note", "Retain a concise, useful session draft with the selected source. Avoid duplicating the conversation.",
-                 ["title": "Descriptive title", "text": "Self-contained explanation in Markdown and LaTeX", "why": why]),
+                 ["title": "Descriptive title", "text": "Self-contained explanation in Markdown and LaTeX", "why": why,
+                  "kind": Note.Kind.allCases.map(\.rawValue).joined(separator: ", "),
+                  "role": Block.Role.allCases.map(\.rawValue).joined(separator: ", ")], optional: ["kind", "role"]),
             tool("link_records", "Save a tentative, explained conceptual relationship. Similarity alone cannot establish dependence.",
                  ["from": id, "to": id, "why": "Precise explanation of the relationship and its limits"]),
             tool("next_reading", "Suggest an editable next step for the current work goal tied to an exact source page.",
                  ["record": id, "page": "1-based page number", "title": "Specific next step", "why": why]),
+            tool("revise_reading", "Update or move one unfinished reading to reflect a gap or change of direction. Preserve its sources. Never assert mastery.",
+                 ["step": "Step UUID", "revision": "Current goal revision", "stage": "Up next, In progress, Discussed or Unclear",
+                  "title": "Revised title", "before": "Another step UUID to move this one before", "why": why], optional: ["stage", "title", "before"]),
             tool("find_literature", "Look up public Crossref or arXiv metadata. Send only bibliographic terms. Returns up to five references.",
                  ["query": "Public search terms", "catalog": "arxiv or crossref"]),
             tool("keep_source", "Add a useful source returned by find_literature to the current goal as metadata.",
@@ -136,18 +141,7 @@ actor WorkspaceTools {
         try check()
         switch tool {
         case "read_passage":
-            let target = try id()
-            let item: Saved
-            if let selected = context.selection, selected.record == target,
-               (arguments["revision"].string ?? selected.revision) == selected.revision,
-               changes[target] == nil {
-                item = try library.dereference(selected)
-            } else {
-                item = try await read(target, reason: reason)
-                if let revision = arguments["revision"].string, revision != item.revision {
-                    throw Problem.message("Attach that exact revision first.")
-                }
-            }
+            let item = try await passage(arguments, reason: reason)
             let content: String
             switch item.record.content {
             case .source(let source) where source.original != nil:
@@ -160,6 +154,7 @@ actor WorkspaceTools {
             case .note(let note):
                 content = note.blocks.filter { arguments["block"].string == nil || arguments["block"].string?.uppercased() == $0.id.uuidString }
                     .map { "\($0.id) · \($0.role.rawValue)\n\($0.text)" }.joined(separator: "\n\n")
+            case .goal(let goal): content = goal.summaryWithPath
             default: content = item.record.text
             }
             let targetInfo = item.record.content.project?.proofTarget.map { "\nPreserve the target: " + $0 } ?? ""
@@ -185,12 +180,8 @@ actor WorkspaceTools {
             var edited = item.record
             try edited.edit(text: value("text"), file: file, block: block, author: "Agent")
             return try await submit(edited, target: item.reference(block: block, file: file), reason: reason, role: "edit")
-        case "save_note":
-            let record = Record(title: try value("title"), content: .note(Note(originGoal: context.goal,
-                                blocks: [Block(text: try value("text"), citations: [context.selection].compactMap { $0 }, author: "Agent")],
-                                draft: true)), goals: goals)
-            let saved = try await publish(record, reason: reason, role: "draft")
-            return describe(saved)
+        case "save_note": return try await makeNote(arguments, reason: reason)
+        case "revise_reading": return try await reviseReading(arguments)
         case "link_records":
             let first = try await read(id("from"), reason: reason)
             let last = try await read(id("to"), reason: reason)

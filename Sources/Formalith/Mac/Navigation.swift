@@ -117,7 +117,7 @@ enum Inspector: String, CaseIterable, Codable {
 
 enum Panel: Identifiable {
     case exchange(Saved?)
-    case gather(UUID?), navigator, search, create(Kind), annotation(Reference), connect(Reference), inspect(String, String)
+    case readingPath(Saved), readingHistory(Reference), gather(UUID?), navigator, search, create(Kind), annotation(Reference), connect(Reference), inspect(String, String)
     case change(Saved, Saved, Reference)
     case previous(Saved, Reference), context, jobs, merge(UUID), premises(UUID, UUID), export(Saved), importFiles([URL])
     var id: String { String(describing: self).clipped(64) }
@@ -211,14 +211,14 @@ extension Desk {
         remember()
     }
 
-    func follow(_ ref: Reference) {
+    func follow(_ ref: Reference, in goal: UUID? = nil) {
         if state.current[ref.record]?.revision == ref.revision {
             panel = nil
             if ref.page != nil, sideDocument?.id == ref.record || location.screen.record == ref.record,
                state.current[ref.record]?.record.content.source?.isPDF == true {
                 focusSource.send(ref)
             } else {
-                visit(.item(ref.record), anchor: ref)
+                visit(.item(ref.record), goal: goal, anchor: ref)
             }
         } else {
             attempt {

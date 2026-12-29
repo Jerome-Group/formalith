@@ -14,6 +14,9 @@ enum CLI {
     list [--kind KIND] [--goal ID] | show ID [--revision HASH] | history ID
     new goal|subject|note|conversation|exercise|manuscript|python|sage|notebook|lean TITLE [--goal ID] [--text TEXT]
     new note TITLE [--template reading|concept|lemma|paper|counterexample|experiment|journal | --outline NOTE --revision HASH]
+    path GOAL --base HASH --readings JSON_ARRAY [--together] [--reason TEXT]
+    Each reading has record and revision. Supply optional unit and page.
+    readings SOURCE [--page N | --unit ID]
     collect (TITLE | --append NOTE --base HASH) --items ID[@HASH],ID[@HASH] [--goal ID] [--review]
     edit ID --base HASH (--text TEXT | --from PATH) [--file NAME | --block ID]
     bind NOTE --base HASH --block ID --source ID --revision HASH [--section ID | --page N] --reason TEXT [--requirement TEXT]
@@ -44,7 +47,7 @@ enum CLI {
     On PDFs, --rect X,Y,WIDTH,HEIGHT uses points from the top left. --quote TEXT checks an exact passage.
     lean-goals ID --base HASH --line N --column N [--file NAME] | ask CHAT_ID QUESTION [--source ID --page N]
     ask options: --mode MODE [--annotate | --reply-to ANNOTATION --base HASH] --review --full --goal ID
-    ask and context: --source ID [--revision HASH] [--unit ID --page N | --file NAME | --block ID]
+    ask and context: --step ID or --source ID [--revision HASH] [--unit ID --page N | --file NAME | --block ID]
                      --include ID,ID --exclude ID,ID
     trace CHAT_ID TURN_ID | review PROPOSAL_ID accept|decline --base HASH
     window show|close|fullscreen|normal|fit | window WIDTH HEIGHT
@@ -90,7 +93,7 @@ enum CLI {
                 }
                 return await CommandService(library: library, instance: UUID(), owner: "reader").handle(request)
             }
-            let reads = ["show", "versions", "diff", "list", "context", "reviews", "margins", "validate", "storage", "receipt", "history", "discover", "models", "trace"]
+            let reads = ["show", "versions", "diff", "list", "context", "reviews", "margins", "readings", "validate", "storage", "receipt", "history", "discover", "models", "trace"]
             if reads.contains(request.command) {
                 return await CommandService(library: library, instance: UUID(), owner: "reader").handle(request)
             }

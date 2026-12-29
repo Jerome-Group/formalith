@@ -204,7 +204,7 @@ struct ProposalPage: View {
 
     private func content(_ record: Record) -> some View {
         let value = showAll ? (try? Codec.encode(record, pretty: true)).map { String(decoding: $0, as: UTF8.self) } :
-            record.content.project.flatMap { $0.files[proposal.target?.file ?? $0.root]?.text } ?? record.text
+            record.content.project.flatMap { $0.files[proposal.target?.file ?? $0.root]?.text } ?? record.content.goal?.summaryWithPath ?? record.text
         return Text(verbatim: value ?? "").textSelection(.enabled).font(.system(size: 12, design: .monospaced))
             .frame(maxWidth: .infinity, alignment: .leading).tableSurface()
     }

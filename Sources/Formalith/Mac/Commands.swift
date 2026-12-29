@@ -303,6 +303,24 @@ struct CommandService: Sendable {
             var ref = try item().ref
             ref.revision = try args.required("revision")
             return try saved(library.dereference(ref).record, args.required("base"), "Restored")
+        case "path":
+            let target = try item()
+            let base = try args.required("base")
+            let readings = try Codec.decode([ReadingPart].self, args.required("readings").utf8Data)
+            let updated = try state.appendingPath(to: target, parts: readings, together: args.values.contains("--together"),
+                                                   reason: args.option("reason") ?? "", operation: op)
+            return try saved(updated, base)
+        case "readings":
+            let source = try item()
+            let page = try args.option("page").map { value -> Int in
+                guard let number = Int(value), number > 0 else { throw Problem.message("Choose a page.") }
+                return number
+            }
+            let unit = try args.option("unit").map(args.id)
+            guard let book = source.record.content.source, unit == nil || book.units.contains(where: { $0.id == unit }) else {
+                throw Problem.message("Choose a source or one of its units.")
+            }
+            return try .success(state.previousReadings(source.reference(page: page, unit: unit)))
         case "context":
             let target = try item()
             guard target.kind == .goal else { throw Problem.message("Select a goal.") }
