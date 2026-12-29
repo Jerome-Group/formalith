@@ -169,10 +169,11 @@ struct CommandService: Sendable {
             return try .success(library.history(args.id(args.argument(1))).map { RecordSummary($0) })
         case "receipt":
             let operation = try args.id(args.argument(1))
-            for id in Set(state.current.keys).union(state.conflicts.keys) {
-                if let revision = try library.vault.history(id).first(where: { $0.operation == operation }) {
-                    return try .success(RecordSummary(Saved(revision)))
+            if let revision = try library.vault.receipt(operation) {
+                if let result = state.current[revision.record], case .result(let run) = result.record.content, run.runRequest != nil {
+                    return try .success(RecordSummary(result))
                 }
+                return try .success(RecordSummary(Saved(revision)))
             }
             throw Problem.message("No complete receipt for that operation.")
         case "restore":
@@ -196,17 +197,7 @@ struct CommandService: Sendable {
             let mark = try Annotation(passage: source.reference(page: page, quote: args.required("quote")), idea: args.required("text"))
             return try saved(Record(id: op, title: "\(source.title) · p. \(page)", content: .annotation(mark), goals: goal.map { [$0] } ?? []))
         case "calculate", "run":
-            let runner = Runner(library)
-            let output: RunOutput
-            if request.command == "calculate" { output = try await runner.calculate(args.argument(1), goal: goal) }
-            else {
-                let target = try item()
-                guard target.revision == (try args.required("base")) else { throw Problem.message("The requested revision has changed.") }
-                output = try await runner.execute(target, kernel: args.option("kernel"))
-            }
-            var record = output.record
-            record.id = op
-            return try saved(record, nil, "Tool")
+            return try await executeOnce(request, args: args, goal: goal)
         case "lean-goals":
             let source = try item()
             guard case .project(let project) = source.record.content, project.language == .lean else { throw Problem.message("Open a Lean file.") }

@@ -365,6 +365,7 @@ struct ResultRecord: Codable, Hashable, Sendable {
     var files: [String: String] = [:]
     var execution: String?
     var comparison: Comparison?
+    var runRequest: String?
 
     struct Comparison: Codable, Hashable, Sendable {
         var condition: String

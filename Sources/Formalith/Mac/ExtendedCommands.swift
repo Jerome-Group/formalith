@@ -27,13 +27,15 @@ extension CommandService {
             for (index, value) in records.enumerated() {
                 try Task.checkCancellation()
                 var record = value
-                if index == 0 { record.id = request.operation }
-                let existing = state.current[record.id]
-                if let existing, let previous = try library.vault.history(existing.id).first(where: { $0.operation == request.operation }),
-                   existing.kind == record.kind, existing.title == record.title, record.assets == existing.record.assets {
-                    imported.append(RecordSummary(try Saved(previous)))
+                record.id = request.importID(at: index)
+                if let earlier = try library.vault.receipt(record.id) {
+                    let original = try Saved(earlier)
+                    guard earlier.author == "Import", record.wasImported(as: original.record) else {
+                        throw Problem.message("This import ID already names other content. Choose a new operation ID.")
+                    }
+                    imported.append(RecordSummary(original))
                 } else {
-                    let result = try library.save(record, author: "Import", operation: index == 0 ? request.operation : UUID())
+                    let result = try library.save(record, author: "Import", operation: record.id)
                     imported.append(RecordSummary(result))
                 }
             }

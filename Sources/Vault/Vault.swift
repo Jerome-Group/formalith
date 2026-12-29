@@ -93,6 +93,11 @@ public final class Vault: @unchecked Sendable {
         return try files.scan(workspace: id).snapshot
     }
 
+    public func receipt(_ operation: UUID) throws -> Revision? {
+        try checkIdentity()
+        return try files.scan(workspace: id).receipt(operation)
+    }
+
     public func history(_ record: UUID) throws -> [Revision] {
         try checkIdentity()
         return try files.scan(workspace: id).records[record]?.history ?? []
@@ -226,16 +231,12 @@ public final class Vault: @unchecked Sendable {
         return try files.locked {
             try checkIdentity()
             let graph = try files.scan(workspace: id)
-            let previous = graph.allRevisions.filter { $0.operation == operation }
-            if !previous.isEmpty {
-                guard previous.allSatisfy({
-                    $0.record == record && $0.parents == parents && $0.payload == payload
-                        && $0.assets == assetSet && $0.author == author
-                }) else { throw VaultError.operationReused(operation) }
-                guard let admitted = previous.first(where: { graph.records[record]?.admitted[$0.id] != nil }) else {
-                    throw VaultError.operationPending(operation)
+            if let previous = try graph.receipt(operation) {
+                guard previous.record == record, previous.parents == parents, previous.payload == payload,
+                      previous.assets == assetSet, previous.author == author else {
+                    throw VaultError.operationReused(operation)
                 }
-                return admitted
+                return previous
             }
             let actual = graph.records[record]?.heads.map(\.id) ?? []
             guard parents == actual else { throw VaultError.stale(record: record, expected: parents, actual: actual) }

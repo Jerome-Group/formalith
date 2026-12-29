@@ -68,7 +68,7 @@ enum CLI {
             if ["observe", "doctor", "jobs", "cancel", "select"].contains(request.command) {
                 if let reply = try? Writer.forward(request, to: library) { return reply }
                 if ["jobs", "cancel", "select"].contains(request.command) {
-                    throw Problem.message("Open this workspace in Formalith first.")
+                    throw Problem.message("No active writer for this workspace. Open the app or start a job.")
                 }
                 return await CommandService(library: library, instance: UUID(), owner: "reader").handle(request)
             }
@@ -79,7 +79,21 @@ enum CLI {
             guard let lease = try Writer(library: library) else { return try Writer.forward(request, to: library) }
             defer { withExtendedLifetime(lease) {} }
             _ = try library.reconcile()
-            return await CommandService(library: library, instance: lease.instance).handle(request)
+            let service = CommandService(library: library, instance: lease.instance)
+            guard ["run", "calculate", "ask", "lean-goals", "backup", "import", "exchange", "merge"].contains(request.command) else {
+                return await service.handle(request)
+            }
+            let job = CommandJob(service, request)
+            try lease.serve { await job.control($0) }
+            let interrupts = [SIGINT, SIGTERM, SIGHUP].map { code in
+                signal(code, SIG_IGN)
+                let source = DispatchSource.makeSignalSource(signal: code, queue: .global())
+                source.setEventHandler { Task { await job.stop() } }
+                source.resume()
+                return source
+            }
+            defer { interrupts.forEach { $0.cancel() } }
+            return await job.run()
         } catch { return Reply.failure(error, operation: operation) }
     }
 }

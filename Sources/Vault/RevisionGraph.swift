@@ -21,6 +21,19 @@ struct RevisionGraph {
         self.pending = pending.sorted()
     }
 
+    func receipt(_ operation: UUID) throws -> Revision? {
+        let matches = allRevisions.filter { $0.operation == operation }
+        guard let first = matches.first else { return nil }
+        guard matches.allSatisfy({ $0.record == first.record && $0.payload == first.payload && $0.parents == first.parents &&
+                                    $0.assets == first.assets && $0.author == first.author }) else {
+            throw VaultError.operationReused(operation)
+        }
+        guard let admitted = matches.first(where: { records[$0.record]?.admitted[$0.id] != nil }) else {
+            throw VaultError.operationPending(operation)
+        }
+        return admitted
+    }
+
     var snapshot: Snapshot {
         var current: [UUID: Revision] = [:]
         var conflicts: [UUID: [Revision]] = [:]
