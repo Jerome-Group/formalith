@@ -1,0 +1,86 @@
+import Foundation
+import XCTest
+@testable import Formalith
+
+final class MapTests: XCTestCase {
+    private var state = LibraryState()
+
+    private func add(_ name: String, _ content: Content, goals: [UUID] = [], subjects: [UUID] = []) -> Saved {
+        let item = Saved(record: Record(title: name, content: content, goals: goals, subjects: subjects),
+                         revision: UUID().uuidString, date: Date(), author: "You")
+        state.current[item.id] = item
+        return item
+    }
+
+    func testOverviewDrillsDownWithoutLosingUnfiledWorkOrScope() throws {
+        let broad = add("Algebra", .subject(Subject()))
+        let area = add("Representations", .subject(Subject(parent: broad.id)))
+        let goal = add("Count flags", .goal(Goal()), subjects: [area.id])
+        let note = add("Local notation", .note(Note()), goals: [goal.id], subjects: [area.id])
+        let loose = add("Unfiled", .exercise(Exercise()))
+        let top = MapGraph(state: state, root: nil)
+        XCTAssertEqual(Set(top.nodes.map(\.item.id)), [broad.id, loose.id])
+        XCTAssertEqual(MapGraph(state: state, root: nil, query: "notation").nodes.map(\.item.id), [note.id])
+        XCTAssertEqual(MapGraph(state: state, root: broad.id).nodes.map(\.item.id), [area.id])
+        XCTAssertTrue(MapGraph(state: state, root: area.id).nodes.contains { $0.item.id == goal.id })
+        let before = MapGraph(state: state, root: goal.id)
+        let key = try XCTUnwrap(before.nodes.first { $0.item.id == note.id }?.id)
+        state.current[note.id]?.record.importance[goal.id.uuidString] = 5
+        state.current[note.id]?.revision = "revised"
+        let changed = try XCTUnwrap(MapGraph(state: state, root: goal.id).nodes.first { $0.id == key })
+        XCTAssertEqual(changed.emphasis, 5)
+        XCTAssertTrue(ContextAttention(question: "", reading: nil).match(changed.item, in: goal.id).reasons.contains("Importance 5/5"))
+        XCTAssertEqual(MapGraph(state: state, root: note.id).ancestors.map(\.id), [broad.id, area.id, goal.id])
+    }
+
+    func testOneNeighbourRetainsExactEvidenceAndDistinctLinkMeanings() throws {
+        let original = Block(role: .definition, text: "A line")
+        let note = add("Definition", .note(Note(blocks: [original])))
+        let target = note.reference(block: original.id)
+        let step = Block(role: .proof, text: "Orbit count", citations: [target], premises: [Premise(reference: target, reason: "Action")])
+        let proof = add("Proof", .note(Note(blocks: [step], sources: [target])))
+        let claim = proof.reference(block: step.id)
+        let related = add("Compare", .relation(Relation(from: claim, to: target, tentative: true, reason: "Similar notation")))
+        let exploration = add("Why?", .conversation(Dialogue(origin: claim)))
+        let annotation = add("Comment", .annotation(Annotation(passage: claim)))
+        let graph = MapGraph(state: state, root: proof.id)
+        let branch = try XCTUnwrap(graph.nodes.first { $0.item.id == exploration.id })
+        XCTAssertEqual(branch.connections.first?.end, claim)
+        XCTAssertTrue(graph.nodes.contains { $0.item.id == annotation.id })
+        XCTAssertEqual(graph.nodes.filter { $0.item.id == note.id }.count, 1)
+        XCTAssertTrue(graph.nodes.contains { $0.ref == claim })
+        let nearby = MapGraph(state: state, root: proof.id, anchor: claim)
+        let links = try XCTUnwrap(nearby.nodes.first { $0.item.id == note.id }?.connections)
+        XCTAssertTrue(links.contains { $0.category == .premise && $0.end == target && !$0.tentative })
+        XCTAssertTrue(links.contains { $0.tentative && $0.link == related.id && $0.detail == "Similar notation" })
+        let filtered = MapGraph(state: state, root: proof.id, anchor: claim, tentative: false)
+        XCTAssertFalse(filtered.nodes.flatMap(\.connections).contains(where: \.tentative))
+        XCTAssertTrue(filtered.nodes.flatMap(\.connections).contains { $0.category == .premise })
+        state.current[note.id]?.revision = "new edition"
+        let newer = MapGraph(state: state, root: proof.id)
+        XCTAssertTrue(newer.nodes.flatMap(\.connections).contains { $0.end == target && $0.warning })
+        XCTAssertEqual(newer.nodes.map(\.id), MapGraph(state: state, root: proof.id).nodes.map(\.id))
+    }
+
+    func testSourceUnitAndTurnKeepOnlyMatchingPassagesAndNeverInferMissingCitations() throws {
+        let one = SourceUnit(title: "First", first: 1, last: 2)
+        let two = SourceUnit(title: "Second", first: 2, last: 3)
+        var source = Source()
+        source.pages = 3
+        source.units = [one, two]
+        let book = add("Chapter", .source(source))
+        let ref = book.reference(page: 2, unit: two.id)
+        let link = InlineLink(text: "Chapter", label: "Read", targets: [ref])
+        let ambiguous = InlineLink(text: "Maybe", label: "Read", targets: [ref, book.reference(page: 2, unit: one.id)])
+        let turn = Turn(mode: .teach, question: "Which part?", answer: "Chapter", status: .finished, inlineLinks: [link, ambiguous])
+        let chat = add("Lecture", .conversation(Dialogue(turns: [turn])))
+        let unit = MapGraph(state: state, root: book.id, anchor: ref)
+        let citation = try XCTUnwrap(unit.nodes.first { $0.item.id == chat.id }?.connections.first)
+        XCTAssertEqual(citation.start, chat.reference(block: turn.id))
+        XCTAssertEqual(citation.end, ref)
+        let earlier = MapGraph(state: state, root: book.id, anchor: book.reference(page: 1, unit: one.id))
+        XCTAssertFalse(earlier.nodes.contains { $0.item.id == chat.id })
+        let discussion = MapGraph(state: state, root: chat.id)
+        XCTAssertTrue(discussion.nodes.contains { $0.ref.block == turn.id })
+    }
+}
