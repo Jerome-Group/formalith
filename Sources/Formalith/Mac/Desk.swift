@@ -255,12 +255,13 @@ final class Desk: ObservableObject {
         epoch += 1
         var snapshot = snapshot
         for id in dirty { snapshot.current[id] = state.current[id] }
-        if snapshot.current != state.current || snapshot.conflicts != state.conflicts || snapshot.pending != state.pending ||
+        if snapshot.current != state.current || snapshot.admitted != state.admitted || snapshot.conflicts != state.conflicts || snapshot.pending != state.pending ||
             snapshot.citationReviews != state.citationReviews { state = snapshot }
     }
 
     func accept(_ item: Saved) {
         epoch += 1
+        state.admitted[item.id, default: []].insert(item.revision)
         if !dirty.contains(item.id) { state.current[item.id] = item }
     }
 

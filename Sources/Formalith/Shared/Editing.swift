@@ -175,7 +175,10 @@ extension Saved {
                    line: Int? = nil, quote: String = "", region: SelectionRegion? = nil) -> Reference {
         var ref = Reference(record: id, revision: revision, block: block, page: page, unit: unit,
                   file: file, line: line, quote: quote, region: region)
-        if case .source(let source) = record.content { ref.sourceDigest = source.original }
+        if case .source(let source) = record.content {
+            ref.sourceDigest = source.original
+            ref.sourceTitle = title
+        }
         return ref
     }
 }

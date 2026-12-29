@@ -26,13 +26,15 @@ enum CLI {
     Bundles include all inputs by default. Select files with --inputs JSON_ARRAY
     suggest ID --base HASH --offset UTF16 [--file NAME | --block ID] [--model NAME] [--effort LEVEL]
     transcribe SOURCE_ID --base HASH --page N [--through LAST | --text TEXT | --remove]
-    annotate SOURCE_ID --page N --quote TEXT --text IDEA [--goal ID]
+    annotate SOURCE_ID --page N [--quote TEXT] [--rect X,Y,WIDTH,HEIGHT] --text IDEA [--goal ID]
+    restore-original SOURCE_ID FILE --revision HASH --sha256 DIGEST
     develop CALCULATION_ID --base HASH --type python|notebook
     fix-build PROJECT_ID --base HASH [--review]
     calculate EXPRESSION [--goal ID] | run PROJECT_ID --base HASH [--kernel NAME]
     For Lean new/edit, set --declaration NAME and optionally --target TYPE
     attempt EXERCISE_ID --base HASH [--text WORK] [--support independent|guided|solution|unspecified]
-    Link a new project or exercise to --source ID [--revision HASH] [--block ID | --page N]
+    Link a new note, project or exercise to --source ID [--revision HASH] [--block ID | --page N]
+    On PDFs, --rect X,Y,WIDTH,HEIGHT uses points from the top left. --quote TEXT checks an exact passage.
     lean-goals ID --base HASH --line N --column N [--file NAME] | ask CHAT_ID QUESTION [--source ID --page N]
     ask options: --mode MODE --annotate --review --full --goal ID
     ask and context: --source ID [--revision HASH] [--unit ID --page N | --file NAME | --block ID]

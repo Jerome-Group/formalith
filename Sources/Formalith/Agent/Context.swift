@@ -17,6 +17,14 @@ struct ContextManifest: Codable, Sendable {
     var passages: [Excerpt]?
     var headsAtLaunch: [UUID: String]?
     var omitted = 0
+    var policyVersion: Int? = 2
+    var textDigest: String?
+    var citations: [Citation]?
+
+    struct Citation: Codable, Hashable, Sendable {
+        var reference: Reference
+        var status: String
+    }
 
     var text: String {
         var sections = [String]()
@@ -90,6 +98,19 @@ extension LibraryState {
             var label = record.kind.rawValue
             var text = ""
             var ref = item.ref
+            var references: [ContextManifest.Citation] = []
+            func passage(_ link: Reference, length: Int) -> String {
+                let status: String
+                if request.excludes(link.record) { status = "Excluded" }
+                else if !available(link) { status = "Unavailable" }
+                else { status = "Available" }
+                var safe = link
+                safe.quote = ""
+                references.append(.init(reference: safe, status: status))
+                let version = "\(link.record) @ \(link.revision) \(link.locator)"
+                if status != "Available" { return "\(version) · \(status). Do not infer the passage." }
+                return version + " " + link.quote.clipped(length)
+            }
             switch record.content {
             case .goal(let g):
                 text = """
@@ -111,14 +132,15 @@ extension LibraryState {
                 }
                 for review in reviews[item.id] ?? [] {
                     let premise = review.premise.current
-                    text += "Needs review · unresolved step \(review.block) · \(review.reason) Original \(premise.record) @ \(premise.revision): \(premise.quote). Now: \(review.changed?.quote ?? "missing or unresolved").\n"
+                    let updated = review.changed.map { passage($0, length: 700) } ?? "missing or unresolved"
+                    text += "Needs review · unresolved draft step \(review.block) · \(review.reason) Original \(passage(premise, length: 700)). Now: \(updated).\n"
                 }
                 let blocks = note.sessionRecord == true ? note.recentSections : note.blocks
                 if note.sessionRecord == true { text += "Recent draft entries, newest first. Discussion does not establish mastery.\n" }
                 for block in blocks {
                     text += "\(block.role.rawValue) \(block.id) [\(block.author)]: \(block.text)\n"
                     for citation in block.citations {
-                        text += "Citation \(citation.record) @ \(citation.revision) \(citation.locator) \(citation.quote.clipped(600))\n"
+                        text += "Citation \(passage(citation, length: 600))\n"
                     }
                 }
             case .source(let source):
@@ -137,7 +159,7 @@ extension LibraryState {
                 label = project.language.rawValue
                 text = "Entry file \(project.root). Files: \(project.files.keys.sorted().joined(separator: ", "))"
                 if let claim = project.basis {
-                    text += "\nSource of this investigation: \(claim.record) @ \(claim.revision) \(claim.locator) \(claim.quote.clipped(1200))"
+                    text += "\nSource of this investigation: \(passage(claim, length: 1200))"
                 }
                 if project.language == .lean {
                     text += "\nNamed declaration: \(project.declaration). Intended type: \(project.proofTarget ?? "unspecified"). Preserve the target."
@@ -148,7 +170,7 @@ extension LibraryState {
                     text += "\n\(file)\n\(value.clipped(8500))"
                 }
             case .annotation(let mark):
-                text = "\(mark.passage.record) @ \(mark.passage.revision) \(mark.passage.locator): \(mark.passage.quote.clipped(800))\nIdea: \(mark.idea)\nQuestion: \(mark.question)\nSaved answer: \(mark.answer)"
+                text = "\(passage(mark.passage, length: 800))\nIdea: \(mark.idea)\nQuestion: \(mark.question)\nSaved answer: \(mark.answer)"
             case .result(let run):
                 text = "\(run.action) · \(run.state.rawValue)\n\(run.source.clipped(600))\n\(run.output.clipped(1400))"
                 if let input = run.input, input.revision != current[input.record]?.revision { text += "\nHistorical result. Inputs changed." }
@@ -171,6 +193,10 @@ extension LibraryState {
             let excerpt = ContextManifest.Excerpt(title: record.title, label: label, reference: ref,
                                                    text: text.clipped(budget), priority: record.priority(in: goal))
             manifest.excerpts.append(excerpt)
+            if !references.isEmpty {
+                if manifest.citations == nil { manifest.citations = [] }
+                manifest.citations?.append(contentsOf: references)
+            }
             remaining -= excerpt.text.count + 150
         }
     }

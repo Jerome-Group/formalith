@@ -134,6 +134,9 @@ struct ReaderPage: View {
             }
             Spacer()
             Glyph("Keep as a reference", "paperclip") { useSelection { _ in desk.tell("Reference available in notes and links") } }
+            Glyph("Write a linked note", "note.text.badge.plus") {
+                useSelection { desk.noteFromReading($0, title: item.title) }
+            }
             Button("Annotate") { useSelection { desk.panel = .annotation($0) } }
             Button("Ask") { useSelection { desk.askAbout($0) } }.buttonStyle(.borderedProminent).keyboardShortcut("j", modifiers: [.command, .shift])
             Glyph("Clear selection", "xmark") { reader.selection = nil; reader.view?.clearSelection(); reader.tool = .text }

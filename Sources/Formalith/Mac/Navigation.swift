@@ -148,7 +148,7 @@ extension LibraryState {
     var reviewCount: Int { reviewSteps.count + proposals.count + conflicts.count + pending.count + citationReviews.count }
     func name(_ id: UUID?) -> String { id.flatMap { current[$0]?.title } ?? "All work" }
     func caption(_ ref: Reference) -> String {
-        let name = current[ref.record]?.title ?? "Unavailable"
+        let name = ref.sourceTitle ?? current[ref.record]?.title ?? "Unavailable"
         return [name, ref.locator.nonempty, ref.revision == current[ref.record]?.revision ? nil : ref.revision.shortDigest]
             .compactMap { $0 }.joined(separator: " · ")
     }

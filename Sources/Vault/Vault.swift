@@ -20,6 +20,7 @@ public struct Snapshot: Sendable, Equatable {
     public let current: [UUID: Revision]
     public let conflicts: [UUID: [Revision]]
     public let waiting: [UUID: [String]]
+    public let admitted: [UUID: Set<String>]
     public var pending: [String] { waiting.values.flatMap { $0 }.sorted() + transferIssues }
     var transferIssues: [String] = []
 }
@@ -125,6 +126,14 @@ public final class Vault: @unchecked Sendable {
         }
     }
 
+    public func restoreAsset(_ bytes: Data, record: UUID, revision: String, digest: String) throws -> URL? {
+        guard VaultFiles.digest(bytes) == digest else { throw VaultError.invalidDigest(digest) }
+        return try files.locked {
+            try checkIdentity()
+            return try files.restore(bytes, for: record, at: revision, asset: digest, workspace: id)
+        }
+    }
+
     public func data(_ digest: String) throws -> Data {
         try readAsset(digest, limit: nil)
     }
@@ -208,7 +217,7 @@ public final class Vault: @unchecked Sendable {
             let local = try reconcile(files.scan(workspace: id)).snapshot
             return Snapshot(
                 current: local.current, conflicts: local.conflicts,
-                waiting: local.waiting, transferIssues: Array(Set(incoming.issues.values.flatMap { $0 } + transferIssues)).sorted()
+                waiting: local.waiting, admitted: local.admitted, transferIssues: Array(Set(incoming.issues.values.flatMap { $0 } + transferIssues)).sorted()
             )
         }
     }

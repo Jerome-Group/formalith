@@ -44,6 +44,7 @@ struct Reference: Codable, Hashable, Sendable {
     var quote = ""
     var region: SelectionRegion?
     var sourceDigest: String?
+    var sourceTitle: String?
 
     var locator: String {
         var labels = [file, line.map { "line \($0)" }, page.map { "p. \($0)" }].compactMap { $0 }

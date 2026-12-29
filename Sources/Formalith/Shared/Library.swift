@@ -20,6 +20,7 @@ extension Saved {
 
 struct LibraryState: Sendable {
     var current: [UUID: Saved] = [:]
+    var admitted: [UUID: Set<String>] = [:]
     var conflicts: [UUID: [Saved]] = [:]
     var pending: [String] = []
     var waiting: [UUID: [String]] = [:]
@@ -29,6 +30,7 @@ struct LibraryState: Sendable {
     init() {}
 
     init(_ snapshot: Snapshot) {
+        admitted = snapshot.admitted
         pending = snapshot.pending
         waiting = snapshot.waiting
         for (id, version) in snapshot.current {
@@ -47,6 +49,10 @@ struct LibraryState: Sendable {
         }
     }
     var active: [Saved] { all.filter { !$0.record.archived } }
+
+    func available(_ ref: Reference) -> Bool {
+        current[ref.record]?.revision == ref.revision || admitted[ref.record]?.contains(ref.revision) == true
+    }
 
     func records(_ kind: Kind, goal: UUID? = nil) -> [Saved] {
         active.filter { $0.kind == kind && $0.record.belongs(to: goal) }

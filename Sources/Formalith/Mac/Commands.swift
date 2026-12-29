@@ -148,15 +148,24 @@ struct CommandService: Sendable {
             if let text = args.option("text") { try record.edit(text: text) }
             try bindProof(&record, customSource: kind == .lean && args.option("text") != nil)
             if args.option("source") != nil {
-                let ref = try contextRequest(args, state: state, goal: goal).selection
+                guard var ref = try contextRequest(args, state: state, goal: goal).selection else {
+                    throw Problem.message("Choose a source.")
+                }
+                if ref.sourceDigest != nil && ref.page != nil {
+                    ref = try library.pin(ref, rectangle: args.option("rect"), quote: args.option("quote"))
+                }
                 switch record.content {
+                case .note(var note):
+                    note.blocks[0].citations = [ref]
+                    note.sources = [ref]
+                    record.content = .note(note)
                 case .project(var project):
                     project.basis = ref
                     record.content = .project(project)
                 case .exercise(var exercise):
                     exercise.source = ref
                     record.content = .exercise(exercise)
-                default: throw Problem.message("A new project or exercise can take a source.")
+                default: throw Problem.message("Link a source to a new note, project or exercise.")
                 }
             }
             return try saved(record)
@@ -244,6 +253,13 @@ struct CommandService: Sendable {
                 return try .success(RecordSummary(Saved(revision)))
             }
             throw Problem.message("No complete receipt for that operation.")
+        case "restore-original":
+            let ref = try Reference(record: args.id(args.argument(1)), revision: args.required("revision"),
+                                    sourceDigest: args.required("sha256"))
+            let recovered = try library.restoreOriginal(args.url(args.argument(2)), for: ref)
+            let available = try library.read().available(ref)
+            return try .success(["source": ref.record.uuidString, "revision": ref.revision,
+                                 "available": available ? "yes" : "waiting", "preserved": recovered?.path ?? ""])
         case "restore":
             var ref = try item().ref
             ref.revision = try args.required("revision")
@@ -262,7 +278,8 @@ struct CommandService: Sendable {
             guard case .source(let value) = source.record.content, page > 0, page <= value.pages else {
                 throw Problem.message("Choose a page in the source.")
             }
-            let mark = try Annotation(passage: source.reference(page: page, quote: args.required("quote")), idea: args.required("text"))
+            let passage = try library.pin(source.reference(page: page), rectangle: args.option("rect"), quote: args.option("quote"))
+            let mark = try Annotation(passage: passage, idea: args.required("text"))
             return try saved(Record(id: op, title: "\(source.title) · p. \(page)", content: .annotation(mark), goals: goal.map { [$0] } ?? []))
         case "develop":
             let source = try item()

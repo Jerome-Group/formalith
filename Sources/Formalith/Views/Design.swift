@@ -172,14 +172,23 @@ struct ReferenceButton: View {
     @EnvironmentObject private var desk: Desk
     var ref: Reference
     var body: some View {
-        Button { desk.follow(ref) } label: {
-            Label(desk.state.caption(ref), systemImage: "arrow.up.left").font(.callout).lineLimit(2).multilineTextAlignment(.leading)
-        }.buttonStyle(.link).help(ref.quote.nonempty ?? ref.revision)
-            .contextMenu {
-                Button("Attach to question") { desk.askAbout(ref) }
-                Button("Copy quotation") { copyString(ref.quote) }.disabled(ref.quote.isEmpty)
-                Button("Copy revision") { copyString(ref.revision) }
-            }
+        if let digest = ref.sourceDigest, !desk.state.available(ref) {
+            VStack(alignment: .leading, spacing: 5) {
+                Label(desk.state.caption(ref), systemImage: "icloud.slash").lineLimit(2).foregroundStyle(Color.rust)
+                Text("Original unavailable · " + digest.shortDigest).font(.caption)
+                Button("Restore exact copy…") { desk.restoreOriginal(ref) }.buttonStyle(.link)
+            }.help(digest)
+        } else {
+            Button { desk.follow(ref) } label: {
+                Label(desk.state.caption(ref), systemImage: "arrow.up.left").font(.callout).lineLimit(2).multilineTextAlignment(.leading)
+            }.buttonStyle(.link).help(ref.quote.nonempty ?? ref.revision)
+                .contextMenu {
+                    Button("Attach to question") { desk.askAbout(ref) }
+                    Button("Copy quotation") { copyString(ref.quote) }.disabled(ref.quote.isEmpty)
+                    Button("Copy revision") { copyString(ref.revision) }
+                    if let digest = ref.sourceDigest { Button("Copy source digest") { copyString(digest) } }
+                }
+        }
     }
 }
 

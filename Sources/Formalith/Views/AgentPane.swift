@@ -324,6 +324,7 @@ struct ContextPanel: View {
     private struct PreviewKey: Equatable {
         var request: ContextRequest
         var heads: [UUID: String]
+        var waiting: [UUID: [String]]
     }
 
     var body: some View {
@@ -339,6 +340,17 @@ struct ContextPanel: View {
                 Toggle("Preview text", isOn: $inspecting)
             }
             if let failure { Text(failure).foregroundStyle(Color.rust) }
+            if let preview {
+                let missing = (preview.citations ?? []).filter { $0.status == "Unavailable" }
+                if !missing.isEmpty {
+                    Label("\(missing.count) unavailable citations. Their passages are omitted.", systemImage: "icloud.slash")
+                        .font(.callout).foregroundStyle(Color.rust)
+                }
+                if let digest = preview.textDigest {
+                    Button("Copy context digest · " + digest.shortDigest) { copyString(digest) }
+                        .buttonStyle(.link).font(.caption.monospaced())
+                }
+            }
             if inspecting {
                 ScrollView {
                     Text(verbatim: preview?.text ?? "").font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
@@ -363,9 +375,10 @@ struct ContextPanel: View {
                 Button("Done") { desk.panel = nil }.keyboardShortcut(.defaultAction)
             }
         }.sheetSurface(660)
-            .task(id: PreviewKey(request: request, heads: desk.state.current.mapValues(\.revision))) {
+            .task(id: PreviewKey(request: request, heads: desk.state.current.mapValues(\.revision), waiting: desk.state.waiting)) {
                 guard let library = desk.library else { return }
                 failure = nil
+                preview = nil
                 do {
                     let manifest = try await request.preview(in: library, state: desk.state)
                     try Task.checkCancellation()

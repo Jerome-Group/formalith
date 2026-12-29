@@ -70,6 +70,7 @@ struct ContextRequest: Hashable, Sendable {
         let used = passages.reduce(0) { $0 + $1.text.count + 180 }
         material.assemble(&manifest, request: self, limit: limit - used)
         let ids = Set(manifest.revisions.keys).union(passages.map(\.reference.record))
+            .union((manifest.citations ?? []).filter { $0.status != "Excluded" }.map(\.reference.record))
         manifest.headsAtLaunch = Dictionary(uniqueKeysWithValues: ids.map { ($0, state.current[$0]?.revision ?? "") })
         for index in manifest.excerpts.indices {
             let entry = manifest.excerpts[index]
@@ -77,6 +78,7 @@ struct ContextRequest: Hashable, Sendable {
                 manifest.excerpts[index].label += " · historical revision"
             }
         }
+        manifest.textDigest = manifest.text.utf8Data.digest
         return manifest
     }
 

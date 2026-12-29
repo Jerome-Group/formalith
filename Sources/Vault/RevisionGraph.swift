@@ -46,7 +46,7 @@ struct RevisionGraph {
                 current[record] = heads.first
             }
         }
-        return Snapshot(current: current, conflicts: conflicts, waiting: pending)
+        return Snapshot(current: current, conflicts: conflicts, waiting: pending, admitted: records.mapValues { Set($0.admitted.keys) })
     }
 }
 

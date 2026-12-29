@@ -263,6 +263,29 @@ final class VaultFiles {
         try validateAsset(digest)
     }
 
+    func restore(_ bytes: Data, for record: UUID, at version: String, asset: String, workspace: UUID) throws -> URL? {
+        let file = try revision(record, version)
+        let checked = try loadRevision(file, id: version, record: record, workspace: workspace, verify: true)
+        guard checked.assets.contains(asset) else { throw VaultError.invalidDigest(asset) }
+        let url = try object(asset, create: true)
+        var recovered: URL?
+        if try info(url) != nil {
+            let (actual, stamp) = try hash(url)
+            if actual == asset { return nil }
+            let folder = try directory(["Recovered"], create: true)
+            let copy = folder.appendingPathComponent("\(asset)-\(UUID().uuidString).damaged")
+            guard try info(url).map(Stamp.init) == stamp else { throw VaultError.corruptFile(url.path) }
+            guard renamex_np(url.path, copy.path, UInt32(RENAME_EXCL)) == 0 else {
+                throw VaultError.io(path: url.path, code: errno)
+            }
+            try syncDirectory(folder)
+            recovered = copy
+        }
+        try publish(bytes, to: url, asset: true)
+        try validateAsset(asset, verify: true)
+        return recovered
+    }
+
     func validateAsset(_ digest: String, verify: Bool = false) throws {
         let path = try object(digest)
         guard let info = try info(path) else { throw VaultError.missingAsset(digest) }
