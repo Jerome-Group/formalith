@@ -4,9 +4,9 @@ import Foundation
 struct RevisionGraph {
     var records: [UUID: RecordHistory] = [:]
     let allRevisions: [Revision]
-    private let pending: [String]
+    private let pending: [UUID: [String]]
 
-    init(found: [UUID: [Revision]], fileIssues: [String], unavailable: [String: String]) {
+    init(found: [UUID: [Revision]], fileIssues: [UUID: [String]], unavailable: [String: String]) {
         allRevisions = found.values.flatMap { $0 }.sorted { $0.id < $1.id }
         var pending = fileIssues
         for (record, candidates) in found {
@@ -15,10 +15,10 @@ struct RevisionGraph {
             for candidate in candidates where history.admitted[candidate.id] == nil {
                 let waiting = candidate.parents.filter { history.admitted[$0] == nil }
                     .map { "parent \($0)" } + candidate.assets.compactMap { unavailable[$0] }
-                pending.append("Revision \(candidate.id) is pending. \(waiting.joined(separator: " "))")
+                pending[record, default: []].append("Revision \(candidate.id) is pending. \(waiting.joined(separator: " "))")
             }
         }
-        self.pending = pending.sorted()
+        self.pending = pending.mapValues { $0.sorted() }
     }
 
     func receipt(_ operation: UUID) throws -> Revision? {
@@ -46,7 +46,7 @@ struct RevisionGraph {
                 current[record] = heads.first
             }
         }
-        return Snapshot(current: current, conflicts: conflicts, pending: pending)
+        return Snapshot(current: current, conflicts: conflicts, waiting: pending)
     }
 }
 

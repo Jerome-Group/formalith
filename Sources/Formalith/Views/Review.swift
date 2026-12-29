@@ -29,7 +29,21 @@ struct ReviewPage: View {
             if !desk.state.pending.isEmpty {
                 SectionTitle("Waiting for files", desk.state.pending.count)
                 Text("Keep the whole workspace available offline on this Mac. Incomplete material stays out of search and conversation context until it arrives.")
-                Text(desk.state.pending.joined(separator: "\n")).font(.callout).textSelection(.enabled).foregroundStyle(.secondary)
+                ForEach(desk.state.waiting.keys.sorted(by: { $0.uuidString < $1.uuidString }), id: \.self) { id in
+                    VStack(alignment: .leading, spacing: 7) {
+                        if let item = desk.state.current[id] {
+                            Button("Open \(item.title) · \(item.revision.shortDigest)") { desk.visit(.item(id)) }.buttonStyle(.link)
+                            Text("Edits use this last complete version. Formalith will compare them when the missing files arrive.")
+                        } else { Text("No complete version yet · \(id)").fontWeight(.medium) }
+                        DisclosureGroup("Missing data") {
+                            Text((desk.state.waiting[id] ?? []).joined(separator: "\n"))
+                                .font(.callout).textSelection(.enabled).foregroundStyle(.secondary)
+                        }
+                    }.tableSurface()
+                }
+                let grouped = Set(desk.state.waiting.values.joined())
+                let ungrouped = desk.state.pending.filter { !grouped.contains($0) }
+                if !ungrouped.isEmpty { Text(ungrouped.joined(separator: "\n")).font(.callout).textSelection(.enabled) }
             }
             if !desk.state.conflicts.isEmpty {
                 SectionTitle("Concurrent edits", desk.state.conflicts.count)

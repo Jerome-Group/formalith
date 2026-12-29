@@ -19,7 +19,9 @@ public struct Snapshot: Sendable, Equatable {
     /// A complete head or the unique common ancestor of conflicting heads.
     public let current: [UUID: Revision]
     public let conflicts: [UUID: [Revision]]
-    public let pending: [String]
+    public let waiting: [UUID: [String]]
+    public var pending: [String] { waiting.values.flatMap { $0 }.sorted() + transferIssues }
+    var transferIssues: [String] = []
 }
 
 public enum VaultError: LocalizedError, Equatable {
@@ -206,7 +208,7 @@ public final class Vault: @unchecked Sendable {
             let local = try reconcile(files.scan(workspace: id)).snapshot
             return Snapshot(
                 current: local.current, conflicts: local.conflicts,
-                pending: Array(Set(local.pending + incoming.issues + transferIssues)).sorted()
+                waiting: local.waiting, transferIssues: Array(Set(incoming.issues.values.flatMap { $0 } + transferIssues)).sorted()
             )
         }
     }

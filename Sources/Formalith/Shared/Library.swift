@@ -22,6 +22,7 @@ struct LibraryState: Sendable {
     var current: [UUID: Saved] = [:]
     var conflicts: [UUID: [Saved]] = [:]
     var pending: [String] = []
+    var waiting: [UUID: [String]] = [:]
     var citationReviews: [CitationChange] = []
     var refreshedKeys: [String] = []
 
@@ -29,6 +30,7 @@ struct LibraryState: Sendable {
 
     init(_ snapshot: Snapshot) {
         pending = snapshot.pending
+        waiting = snapshot.waiting
         for (id, version) in snapshot.current {
             do { current[id] = try Saved(version) }
             catch { pending.append("Cannot load \(id.uuidString.prefix(6)). \(error.localizedDescription)") }

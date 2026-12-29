@@ -65,6 +65,7 @@ final class VaultTests: XCTestCase {
 
         let pending = try local.snapshot()
         XCTAssertEqual(pending.current[record], first)
+        XCTAssertEqual(pending.waiting[record], pending.pending)
         XCTAssertTrue(pending.pending.contains { $0.contains(second.id) && $0.contains(digest) })
         XCTAssertEqual(try local.history(record), [first])
 

@@ -78,6 +78,15 @@ struct DocumentPage: View {
     var item: Saved
     var body: some View {
         VStack(spacing: 0) {
+            if let waiting = desk.state.waiting[item.id], !waiting.isEmpty {
+                HStack(spacing: 8) {
+                    Image(systemName: "icloud.and.arrow.down")
+                    Text("Using \(item.revision.shortDigest) while files arrive. Your edits stay on this version.")
+                        .lineLimit(2).help(waiting.joined(separator: "\n"))
+                    Spacer()
+                    Button("Inspect") { desk.visit(.inbox) }
+                }.padding(8).font(.callout).background(Color.rust.opacity(0.10))
+            }
             if item.record.archived {
                 HStack {
                     Label("In the archive", systemImage: "archivebox")

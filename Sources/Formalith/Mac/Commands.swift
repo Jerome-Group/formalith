@@ -63,6 +63,7 @@ struct Observation: Codable {
     var root: String
     var records: Int
     var pending: [String]
+    var readableWhilePending: [String: String]
     var conflicts: [UUID]
     var review: Int
     var tools: [String: String]
@@ -116,8 +117,9 @@ struct CommandService: Sendable {
         if let goal, state.current[goal]?.kind != .goal { throw Problem.message("Unknown work goal.") }
         switch request.command {
         case "init", "observe", "doctor":
+            let available = Dictionary(uniqueKeysWithValues: state.waiting.keys.map { ($0.uuidString, state.current[$0]?.revision ?? "unavailable") })
             return try .success(Observation(workspace: library.id, instance: instance, owner: owner, root: library.root.path,
-                                           records: state.current.count, pending: state.pending, conflicts: Array(state.conflicts.keys),
+                                           records: state.current.count, pending: state.pending, readableWhilePending: available, conflicts: Array(state.conflicts.keys),
                                            review: state.reviewSteps.count, tools: Device.installed, selection: selection, layout: layout, fullScreen: fullScreen, jobs: jobs))
         case "backup":
             let directory = try args.url(args.argument(1))

@@ -326,10 +326,10 @@ final class VaultFiles {
         return revision
     }
 
-    func inventory(workspace: UUID, verify: Bool = false) throws -> (records: [UUID: [Revision]], issues: [String]) {
+    func inventory(workspace: UUID, verify: Bool = false) throws -> (records: [UUID: [Revision]], issues: [UUID: [String]]) {
         let records = try directory(["records"])
         var found: [UUID: [Revision]] = [:]
-        var issues: [String] = []
+        var issues: [UUID: [String]] = [:]
         for name in try entries(records) {
             guard let record = UUID(uuidString: name), name == record.uuidString.lowercased() else { continue }
             let folder = records.appendingPathComponent(name, isDirectory: true)
@@ -343,11 +343,11 @@ final class VaultFiles {
                             loadRevision(url, id: id, record: record, workspace: workspace, verify: verify)
                         )
                     } catch {
-                        issues.append(error.localizedDescription)
+                        issues[record, default: []].append(error.localizedDescription)
                     }
                 }
             } catch {
-                issues.append(error.localizedDescription)
+                issues[record, default: []].append(error.localizedDescription)
             }
         }
         return (found, issues)
