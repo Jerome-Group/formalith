@@ -14,7 +14,9 @@ Follow a proof, read a conversation and work through an exercise offline. Formal
 
 Open matching copies on the same local network. On a Mac signed in to Codex with ChatGPT, choose **File → Connect iPhone or iPad → Start pairing**. In a PDF, note or conversation, choose **Ask on Mac**. On a phone, check the record menu. Scan the code or paste it and tap **Use code**. Keep this code private. Anyone with it and a matching copy can make requests during the session.
 
-Check the passage and formulas before tapping **Ask**. The Mac checks the workspace and saved version. It sends the excerpt and question to Codex with tools and editing disabled. This uses the Mac's subscription. There is no API fallback or account sign-in on the device. The answer closes with the sheet. The Mac records usage. **Stop access**, closing the workspace window, switching workspaces or two hours ends access. Reading works without a connection.
+Check the passage and formulas before tapping **Ask**. On first use, allow Local Network for Formalith on both devices. If the Mac firewall asks, allow incoming connections for Formalith. Leave the firewall on. If the request times out while you respond to a prompt, tap **Try again**. If the session ended, tap **Use another code** to pair again with the draft intact. Only send the question again when you are ready.
+
+The Mac checks the workspace and saved version. It sends the excerpt and question to Codex with tools and editing disabled. This uses the Mac's subscription. There is no API fallback or account sign-in on the device. The answer closes with the sheet. The Mac records usage. **Stop access**, closing the workspace window, switching workspaces or two hours ends access. Reading works without a connection.
 
 ## Build and run
 
@@ -52,4 +54,4 @@ With a dedicated booted simulator, run `bin/mobile verify "$SIMULATOR_UDID"`. Th
 
 For a presentation check, open the sample note **Counting a symmetry orbit** and the PDF **Symmetry and group actions**. Compare the sidebar and reading area on phone and tablet, test selection and region annotation, and inspect **Rotate the square → Saved results** for the saved Python transcript.
 
-On a large phone in portrait and a 13-inch iPad in landscape, import a multi-turn study and a proof. Follow a citation, open a different record through search and return twice. Check the page and paragraph, rotate, close and reopen. Try a saved exercise and a plan link under a reply. When testing pairing, send a synthetic passage, check the Mac usage entry, revoke access and retry. A disconnected reader should still work.
+On a large phone in portrait and a 13-inch iPad in landscape, import a multi-turn study and a proof. Follow a citation, open a different record through search and return twice. Check the page and paragraph, rotate, close and reopen. Try a saved exercise and a plan link under a reply. When testing pairing, send a synthetic passage, check the Mac usage entry, revoke access and retry. Check that the phone and iPad show both permission checks and offer a retry. Replace the code and confirm that the passage and question remain intact and no new request was sent. A disconnected reader should still work.

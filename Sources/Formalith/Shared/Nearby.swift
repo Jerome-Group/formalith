@@ -32,7 +32,7 @@ enum NearbyFailure: String, LocalizedError, Codable {
         case .pairing: "Use the pairing code shown in Formalith on your Mac."
         case .workspace: "Open the same workspace on both devices and pair again."
         case .length: "Select a shorter passage and enter a short question."
-        case .disconnected: "Check the local network and Local Network permission on both devices. Pair again if the Mac session ended."
+        case .disconnected: "No reply from your Mac. Check that both devices share a network and allow Local Network for Formalith. On the Mac, check that Formalith can accept incoming connections. If pairing ended, use a new code."
         case .unavailable: "This version is missing, in conflict or excluded on the Mac. Check the record and merge any changes."
         case .busy: "The Mac is already answering a question. Try again in a moment."
         case .account: "Select the Codex subscription and check sign-in on the Mac."

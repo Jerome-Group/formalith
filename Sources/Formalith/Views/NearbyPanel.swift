@@ -23,7 +23,7 @@ struct NearbyPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             SheetTop("Connect iPhone or iPad")
-            Text("Ask about a passage using Codex on this Mac. Open the same workspace on both devices and join the same local network.")
+            Text("Open the same workspace on both devices and join the same network. Allow Local Network for Formalith on both devices. If the Mac firewall asks, allow incoming connections for Formalith.")
             if let host = desk.nearbyHost {
                 PairingDetails(host: host)
             } else {
