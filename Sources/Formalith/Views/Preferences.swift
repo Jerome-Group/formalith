@@ -11,6 +11,7 @@ struct Preferences: View {
     @AppStorage("note.font") private var size = 17.0
     @AppStorage("editor.font") private var codeSize = 14.0
     @AppStorage("editor.wrap") private var wrap = true
+    @AppStorage("citation.alerts") private var alerts = "Review only"
     @AppStorage("tex.auto") private var auto = true
     @AppStorage("editor.preview") private var suggestions = false
     @State private var refresh = 0
@@ -63,6 +64,10 @@ struct Preferences: View {
             HStack { Text("Source size"); Slider(value: $codeSize, in: 10...24, step: 1); Text("\(Int(codeSize)) pt").monospacedDigit() }
             Toggle("Wrap long lines", isOn: $wrap)
             Toggle("Rebuild LaTeX after editing a manuscript I’ve built in this session", isOn: $auto)
+            Picker("Citation alerts", selection: $alerts) {
+                ForEach(["Every change", "Review only", "None"], id: \.self) { Text($0) }
+            }.pickerStyle(.segmented)
+            Text("Unchanged bibliography entries for the same source update automatically. Review keeps uncertain matches even with alerts off. The original cited edition stays in history.").font(.callout).foregroundStyle(.secondary)
             Toggle("Request inline suggestions after a pause in a trusted editor", isOn: $suggestions)
             Text("Automatic suggestions send the surrounding text to your selected provider. An API account may charge for each request. Review and insert each suggestion explicitly.").font(.callout).foregroundStyle(.secondary)
         }

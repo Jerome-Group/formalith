@@ -323,6 +323,9 @@ struct Project: Codable, Hashable, Sendable {
         var id = UUID()
         var source: Reference
         var key: String
+        var metadata: Reference?
+        var pinned: Bool?
+        var current: Reference { metadata ?? source }
     }
 
     struct Remark: Codable, Identifiable, Hashable, Sendable {

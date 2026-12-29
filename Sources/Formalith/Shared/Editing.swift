@@ -195,3 +195,20 @@ extension Source {
         return (clean.nonempty ?? "ref") + "-" + record.id.uuidString.prefix(6).lowercased()
     }
 }
+
+extension Project {
+    func managedBibliography(for key: String, entry: String) -> String? {
+        var location: String?
+        let label = NSRegularExpression.escapedPattern(for: key)
+        guard let pattern = try? NSRegularExpression(pattern: #"(?i)@\w+\s*[{(]\s*"# + label + #"\s*,"#) else { return nil }
+        for (file, value) in files where file.lowercased().hasSuffix(".bib") {
+            guard let text = value.text else { continue }
+            let count = pattern.numberOfMatches(in: text, range: NSRange(location: 0, length: text.utf16.count))
+            guard count > 0 else { continue }
+            guard location == nil, count == 1, let range = text.range(of: entry, options: .literal),
+                  range.lowerBound == text.startIndex || text[text.index(before: range.lowerBound)] == "\n" else { return nil }
+            location = file
+        }
+        return location
+    }
+}

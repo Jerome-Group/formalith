@@ -124,7 +124,13 @@ struct CitationPanel: View {
                                 Text(source.title).fontWeight(.medium).lineLimit(2)
                                 Text(source.record.content.source?.citation ?? "").foregroundStyle(.secondary).lineLimit(2)
                                 if let existing = project.citations.first(where: { $0.source.record == source.id }) {
-                                    Text(existing.key + (source.revision != existing.source.revision ? " · Earlier revision" : " · Already cited")).font(.caption.monospaced())
+                                    Text(existing.key + (existing.pinned == true ? " · Pinned" : " · Already cited")).font(.caption.monospaced())
+                                    if existing.source.revision != source.revision { ReferenceButton(ref: existing.source) }
+                                    Button(existing.pinned == true ? "Resume automatic updates" : "Pin bibliography entry") {
+                                        guard let index = project.citations.firstIndex(of: existing) else { return }
+                                        project.citations[index].pinned = existing.pinned != true
+                                        desk.attempt { try desk.flush(); Task { await desk.refresh() } }
+                                    }.buttonStyle(.link).font(.caption)
                                 }
                             }
                             Spacer()

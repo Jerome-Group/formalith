@@ -42,6 +42,10 @@ struct ReviewPage: View {
                     }.tableSurface()
                 }
             }
+            if !desk.state.citationReviews.isEmpty {
+                SectionTitle("Changed references", desk.state.citationReviews.count)
+                ForEach(desk.state.citationReviews) { change in CitationReview(change: change) }
+            }
             let steps = desk.state.reviewSteps
             if !steps.isEmpty {
                 SectionTitle("Changed premises", steps.count)
@@ -288,6 +292,52 @@ struct MergePanel: View {
                     desk.visit(.item(merged.id))
                 }
             }
+        }
+    }
+}
+
+private struct CitationReview: View {
+    @EnvironmentObject var desk: Desk
+    let change: CitationChange
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ReferenceButton(ref: change.manuscript)
+            Text(change.reason)
+            HStack {
+                Text("Existing").subhead()
+                ReferenceButton(ref: change.citation.current)
+            }
+            HStack {
+                Text("Incoming").subhead()
+                ReferenceButton(ref: change.latest)
+            }
+            DisclosureGroup("Compare proposed BibTeX · " + change.citation.key) {
+                OutputText(text: change.replacement)
+                Button("Copy entry") { copyString(change.replacement) }
+            }
+            HStack {
+                Button("Keep current entry") { resolve(false) }.help("Pause updates for this reference. Resume them from Cite a source.")
+                if change.file != nil {
+                    Button("Use new metadata") { resolve(true) }
+                } else {
+                    Button("Open bibliography") {
+                        let file = desk.state.current[change.manuscript.record]?.record.content.project?.files.keys.sorted()
+                            .first { $0.lowercased().hasSuffix(".bib") }
+                        var ref = change.manuscript
+                        ref.file = file
+                        desk.follow(ref)
+                    }
+                }
+            }
+        }.tableSurface()
+    }
+
+    private func resolve(_ update: Bool) {
+        desk.attempt {
+            try desk.flush()
+            desk.accept(try desk.store().decideCitation(change, update: update))
+            Task { await desk.refresh() }
         }
     }
 }

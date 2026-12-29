@@ -143,7 +143,7 @@ struct Notice: Identifiable {
 
 extension LibraryState {
     var proposals: [Saved] { records(.proposal).filter { if case .proposal(let p) = $0.record.content { return p.state == .waiting }; return false } }
-    var reviewCount: Int { reviewSteps.count + proposals.count + conflicts.count + pending.count }
+    var reviewCount: Int { reviewSteps.count + proposals.count + conflicts.count + pending.count + citationReviews.count }
     func name(_ id: UUID?) -> String { id.flatMap { current[$0]?.title } ?? "All work" }
     func caption(_ ref: Reference) -> String {
         let name = current[ref.record]?.title ?? "Unavailable"

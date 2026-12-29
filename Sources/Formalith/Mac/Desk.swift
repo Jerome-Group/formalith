@@ -132,6 +132,7 @@ final class Desk: ObservableObject {
                 writer = lease
                 library = lib
                 state = snapshot
+                announceCitations(snapshot, earlier: [])
                 epoch += 1
                 location = Location()
                 tabs = []
@@ -223,12 +224,25 @@ final class Desk: ObservableObject {
         do {
             let snapshot = try await Task.detached(priority: .utility) { try library.reconcile() }.value
             guard epoch == before, dirty.isEmpty, self.library === library else { return }
+            let old = state.citationReviews
             adopt(snapshot)
             lastSync = Date()
             if explicit { tell(snapshot.pending.isEmpty ? "Checked local changes" : "Waiting for \(snapshot.pending.count) files") }
+            announceCitations(snapshot, earlier: old)
         } catch {
             if explicit { report(error) }
             else { status = "Folder unavailable · \(error.localizedDescription)" }
+        }
+    }
+
+    private func announceCitations(_ snapshot: LibraryState, earlier: [CitationChange]) {
+        let policy = UserDefaults.standard.string(forKey: "citation.alerts") ?? "Review only"
+        guard policy != "None" else { return }
+        let added = snapshot.citationReviews.filter { !earlier.contains($0) }
+        if !added.isEmpty {
+            tell("Check \(added.count) changed citation\(added.count == 1 ? "" : "s") in Review")
+        } else if policy == "Every change", !snapshot.refreshedKeys.isEmpty {
+            tell("Updated bibliography · " + snapshot.refreshedKeys.joined(separator: ", ").clipped(120))
         }
     }
 
@@ -236,7 +250,8 @@ final class Desk: ObservableObject {
         epoch += 1
         var snapshot = snapshot
         for id in dirty { snapshot.current[id] = state.current[id] }
-        if snapshot.current != state.current || snapshot.conflicts != state.conflicts || snapshot.pending != state.pending { state = snapshot }
+        if snapshot.current != state.current || snapshot.conflicts != state.conflicts || snapshot.pending != state.pending ||
+            snapshot.citationReviews != state.citationReviews { state = snapshot }
     }
 
     func accept(_ item: Saved) {

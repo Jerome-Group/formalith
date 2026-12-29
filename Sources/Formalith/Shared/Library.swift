@@ -22,6 +22,8 @@ struct LibraryState: Sendable {
     var current: [UUID: Saved] = [:]
     var conflicts: [UUID: [Saved]] = [:]
     var pending: [String] = []
+    var citationReviews: [CitationChange] = []
+    var refreshedKeys: [String] = []
 
     init() {}
 
@@ -93,8 +95,8 @@ final class Library: Sendable {
     }
 
     func read() throws -> LibraryState { try LibraryState(vault.snapshot()) }
-    func reconcile() throws -> LibraryState { try LibraryState(vault.reconcile()) }
-    func merge(_ other: URL) throws -> LibraryState { try LibraryState(vault.merge(from: other)) }
+    func reconcile() throws -> LibraryState { try refreshReferences(in: LibraryState(vault.reconcile())) }
+    func merge(_ other: URL) throws -> LibraryState { try refreshReferences(in: LibraryState(vault.merge(from: other))) }
 
     func history(_ id: UUID) throws -> [Saved] {
         try vault.history(id).map(Saved.init).sorted { $0.date > $1.date }
@@ -219,5 +221,94 @@ extension LibraryState {
             }
             return false
         }
+    }
+}
+
+struct CitationChange: Hashable, Identifiable, Sendable {
+    var manuscript: Reference
+    var citation: Project.Citation
+    var latest: Reference
+    var reason: String
+    var replacement: String
+    var file: String?
+    var id: UUID { citation.id }
+}
+
+extension Library {
+    private func refreshReferences(in incoming: LibraryState) throws -> LibraryState {
+        var state = incoming
+        let eligible = incoming.records(.manuscript)
+        for manuscript in eligible where incoming.conflicts[manuscript.id] == nil {
+            guard case .project(var project) = manuscript.record.content else { continue }
+            var held: [CitationChange] = []
+            var updated: [String] = []
+            for (i, cite) in project.citations.enumerated() where cite.pinned != true {
+                let ref = cite.current
+                guard let item = incoming.current[ref.record], item.revision != ref.revision,
+                      !item.record.archived, incoming.conflicts[item.id] == nil,
+                      case .source(let source) = item.record.content else { continue }
+                let entry = source.bibtex(title: item.title, key: cite.key)
+                var check = CitationChange(manuscript: manuscript.ref, citation: cite, latest: item.ref,
+                                           reason: "The earlier source has not arrived.", replacement: entry)
+                guard let old = try? dereference(ref), case .source(let previous) = old.record.content else {
+                    held.append(check)
+                    continue
+                }
+                let sameBytes = source.original != nil && previous.original == source.original
+                let sameDOI = previous.doi.nonempty != nil && source.doi.lowercased() == previous.doi.lowercased()
+                let identityChanged = !sameDOI && previous.doi.nonempty != nil && source.doi.nonempty != nil
+                let editionChanged = previous.edition.nonempty != nil && previous.edition != source.edition
+                let oldEntry = previous.bibtex(title: old.title, key: cite.key)
+                let changedCopy = previous.original != source.original && previous.original != nil
+                if oldEntry == entry && !changedCopy { continue }
+                check.file = project.managedBibliography(for: cite.key, entry: oldEntry)
+                if identityChanged || editionChanged || changedCopy || !(sameBytes || sameDOI) {
+                    check.reason = "Confirm that this source still supports the passage. Its edition, original or identifying metadata changed."
+                } else if let file = check.file, let text = project.files[file]?.text {
+                    project.files[file] = .text(text.replacingOccurrences(of: oldEntry, with: entry))
+                    project.citations[i].metadata = item.ref
+                    updated.append(cite.key)
+                    continue
+                } else {
+                    check.reason = "The bibliography entry was moved, duplicated or edited. Compare it before changing the manuscript."
+                }
+                held.append(check)
+            }
+            if !updated.isEmpty {
+                var record = manuscript.record
+                record.content = .project(project)
+                let revised = try save(record, base: manuscript.revision, author: "Bibliography")
+                state.current[revised.id] = revised
+                for i in held.indices { held[i].manuscript = revised.ref }
+                state.refreshedKeys += updated
+            }
+            state.citationReviews += held
+        }
+        return state
+    }
+
+    func decideCitation(_ check: CitationChange, update: Bool) throws -> Saved {
+        let manuscript = try get(check.manuscript.record)
+        var record = manuscript.record
+        guard manuscript.revision == check.manuscript.revision, case .project(var project) = record.content,
+              let index = project.citations.firstIndex(of: check.citation) else {
+            throw Problem.message("The manuscript changed. Check for new versions first.")
+        }
+        if update {
+            let item = try get(check.latest.record)
+            let old = try dereference(check.citation.current)
+            guard item.revision == check.latest.revision, case .source(let source) = item.record.content,
+                  case .source(let prior) = old.record.content else { throw Problem.message("The reference changed. Check for new versions first.") }
+            let before = prior.bibtex(title: old.title, key: check.citation.key)
+            let after = source.bibtex(title: item.title, key: check.citation.key)
+            guard let file = project.managedBibliography(for: check.citation.key, entry: before),
+                  let text = project.files[file]?.text else { throw Problem.message("Keep the edited bibliography or update its entry by hand.") }
+            project.files[file] = .text(text.replacingOccurrences(of: before, with: after))
+            project.citations[index].metadata = item.ref
+        } else {
+            project.citations[index].pinned = true
+        }
+        record.content = .project(project)
+        return try save(record, base: manuscript.revision)
     }
 }

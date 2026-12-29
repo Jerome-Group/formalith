@@ -22,7 +22,7 @@ extension Project {
     mutating func cite(_ item: Saved) throws -> String {
         guard language == .manuscript, let source = item.record.content.source,
               var main = files[root]?.text else { throw Problem.message("Choose a source and a LaTeX project.") }
-        if let existing = citations.first(where: { $0.source.record == item.id && $0.source.revision == item.revision }) {
+        if let existing = citations.first(where: { $0.source.record == item.id && ($0.current.revision == item.revision || $0.source.revision == item.revision) }) {
             return existing.key
         }
         let mainURL = root as NSString
