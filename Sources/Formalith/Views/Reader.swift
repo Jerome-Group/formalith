@@ -112,11 +112,16 @@ struct ReaderPage: View {
                 }
             }
             Spacer(minLength: 0)
+            if space.width >= 550, reader.canGoBack {
+                Glyph("Back in PDF", "arrow.uturn.backward", action: reader.back)
+            }
             if source.transcription(reader.page) != nil && space.width >= 550 {
                 Glyph("Read transcription", "text.viewfinder", active: true) { openText() }
             }
             Glyph("Find text", "magnifyingglass", active: find) { find.toggle(); searching = find }.keyboardShortcut("f")
             Menu {
+                PDFHistoryActions(history: reader)
+                Divider()
                 Button("Ask about this page") { capturePage(ask: true) }
                 Button("Copy page reference") { capturePage() }
                 Button("Other readings of this page…") { investigate(item.reference(page: reader.page)) }
@@ -284,8 +289,9 @@ struct ReaderPage: View {
             guard saved.record.content.source?.original == source.original else { throw Problem.message("The document changed. Select the passage again.") }
             var region = value.region
             if let bytes = value.image { region?.snapshot = try lib.vault.put(bytes) }
-            let unit = source.uniqueUnit(on: value.page, preferred: desk.location.anchor?.unit)
-            let ref = saved.reference(page: value.page, unit: unit?.id, quote: value.quote, region: region)
+            let unit = saved.record.content.source?.passageUnit(on: value.page, quote: value.quote,
+                                                                text: reader.document?.page(at: value.page - 1)?.string)
+            let ref = saved.reference(page: value.page, unit: unit, quote: value.quote, region: region)
             action(ref)
         }
     }
@@ -311,7 +317,7 @@ struct ReaderPage: View {
                 throw Problem.message("Reopen the page before attaching it.")
             }
             let text = source.transcription(reader.page)?.passage ?? reader.document?.page(at: reader.page - 1)?.string ?? ""
-            let clip = saved.reference(page: reader.page, unit: unit?.id, quote: text.clipped(9000))
+            let clip = saved.reference(page: reader.page, unit: source.uniqueUnit(on: reader.page)?.id, quote: text.clipped(9000))
             desk.clip = clip
             if ask { desk.askAbout(clip) }
             else { desk.tell("Page available in notes and links") }
@@ -343,11 +349,21 @@ struct ReaderPage: View {
 
 struct PDFControls: View {
     @ObservedObject var reader: ReaderController
+    @State private var pageInput = ""
+    @FocusState private var enteringPage: Bool
+
     var body: some View {
         HStack(spacing: 2) {
             Glyph("Previous page", "chevron.up") { reader.go(reader.page - 1) }.disabled(reader.page <= 1)
-            TextField("Page", value: $reader.page, format: .number.grouping(.never))
-                .frame(width: 40).multilineTextAlignment(.center).onSubmit { reader.go(reader.page) }
+            TextField("Page", text: $pageInput)
+                .frame(width: 40).multilineTextAlignment(.center)
+                .focused($enteringPage)
+                .onChange(of: reader.page, initial: true) { _, number in pageInput = String(number) }
+                .onChange(of: enteringPage) { _, active in if !active { pageInput = String(reader.page) } }
+                .onSubmit {
+                    if let number = Int(pageInput.trimmed) { reader.go(number) }
+                    pageInput = String(reader.page)
+                }
             Text("/ \(reader.document?.pageCount ?? 0)").monospacedDigit().font(.caption).foregroundStyle(.secondary)
             Glyph("Next page", "chevron.down") { reader.go(reader.page + 1) }.disabled(reader.page >= (reader.document?.pageCount ?? 0))
             Glyph("Zoom out", "minus") { reader.changeZoom(increase: false) }
@@ -358,6 +374,8 @@ struct PDFControls: View {
                         else { Text(mode.rawValue) }
                     }.disabled(mode == .pair && (reader.document?.pageCount ?? 0) < 2)
                 }
+                Divider()
+                PDFPaperPicker()
             } label: { Text("\(reader.zoom)%").font(.caption.monospacedDigit()) }
                 .menuStyle(.borderlessButton).frame(width: 57)
                 .help("Page layout · \(reader.fit?.rawValue ?? "Manual zoom")")

@@ -126,12 +126,6 @@ extension MobileDisk {
         let admittedBytes = try await local.data(original)
         guard admittedBytes == data else { throw Problem.message("Offline PDF bytes changed.") }
 
-        let printed = await PaperPrinter(data: admittedBytes).render(.init(page: 2, width: 360, textHeight: 18, scale: 2))
-        guard let printed, let first = printed.pieces.first,
-              printed.original(at: CGPoint(x: first.box.midX, y: first.box.midY)) == first.source,
-              printed.pieces.allSatisfy({ $0.box.minX >= -0.01 && $0.box.maxX <= 360.01 && $0.box.maxY <= printed.height })
-        else { throw Problem.message("Reading view lost the link from a line to the original page.") }
-
         let captured = try await Self.captureRegion(data, paper: paper)
         let passage = captured.passage
         let annotation = try await local.annotate(passage, title: "Cosets", idea: "Inspect the fibers", question: "",
@@ -221,6 +215,7 @@ extension MobileDisk {
 
         return [
             "sourceType": source.type.rawValue, "asset": original, "assetBytes": String(admittedBytes.count), "sourcePages": String(source.pages),
+            "nativePDFPage": String(passage.page ?? 0),
             "annotationQuote": passage.quote, "disjointNote": merged.record.text, "disjointTag": merged.record.tags.first ?? "",
             "annotationImageBytes": String(snapshot.count),
             "resolvedTitle": resolved.state.current[note.id]?.record.title ?? "", "historyCount": String(history.count),
@@ -258,20 +253,24 @@ extension MobileDisk {
               let selected = document.findString(quote).first, let page = selected.pages.first else {
             throw Problem.message("PDFKit could not find the sample passage.")
         }
+        try checkPhoneHistory(document)
         let control = ReaderControl()
-        let view = PDFView(frame: CGRect(x: 0, y: 0, width: 612, height: 792))
+        let view = ReadingPDFView(frame: CGRect(x: 0, y: 0, width: 612, height: 792))
         view.document = document
         view.displayMode = .singlePage
         view.layoutIfNeeded()
-        view.go(to: page)
-        view.layoutIfNeeded()
         control.view = view
+        control.jump(2)
+        view.layoutIfNeeded()
+        guard view.currentPage === page, control.page == 2 else {
+            throw Problem.message("A link did not open the saved PDF page.")
+        }
         view.setCurrentSelection(selected, animate: false)
-        guard control.passage(from: paper, unit: nil)?.passage.quote == quote else {
+        guard control.passage(from: paper)?.passage.quote == quote else {
             throw Problem.message("The PDFKit text selection did not retain the exact quote.")
         }
         let rect = view.convert(selected.bounds(for: page).insetBy(dx: -3, dy: -3), from: page)
-        guard let captured = control.region(from: paper, location: rect, unit: nil),
+        guard let captured = control.region(from: paper, location: rect),
               captured.passage.quote.trimmed == quote, captured.passage.page == 2,
               captured.snapshot.flatMap(UIImage.init(data:)) != nil else {
             throw Problem.message("The PDFKit region did not retain the exact page, quote and image.")
@@ -279,12 +278,57 @@ extension MobileDisk {
         page.rotation = 90
         view.layoutDocumentView()
         let turned = view.convert(selected.bounds(for: page).insetBy(dx: -3, dy: -3), from: page)
-        guard let rotated = control.region(from: paper, location: turned, unit: nil),
+        guard let rotated = control.region(from: paper, location: turned),
               rotated.passage.quote.trimmed == quote,
               let image = rotated.snapshot.flatMap(UIImage.init(data:)), image.size.height > image.size.width else {
             throw Problem.message("The selected line on a rotated page lost its image or orientation.")
         }
         return captured
+    }
+
+    @MainActor
+    private static func checkPhoneHistory(_ document: PDFDocument) throws {
+        let view = ReadingPDFView(frame: CGRect(x: 0, y: 0, width: 440, height: 760))
+        view.displayMode = .singlePageContinuous
+        view.autoScales = true
+        view.document = document
+        view.layoutIfNeeded()
+        let control = ReaderControl()
+        control.view = view
+        guard let first = document.page(at: 0), view.currentDestination?.page === first,
+              let second = document.page(at: 1),
+              let position = control.headingOffset(on: second, heading: "Orbits and stabilizers") else {
+            throw Problem.message("The phone lost the first page or the target heading.")
+        }
+        view.reader = control
+        let originalSection = UUID()
+        let nextSection = UUID()
+        control.unit = originalSection
+        control.jump(2, to: position, unit: nextSection)
+        view.layoutIfNeeded()
+        guard view.readingPage == 2, control.canGoBack else { throw Problem.message("The PDF jump lost its return destination.") }
+        guard control.fitWidth(ofText: true) else { throw Problem.message("Text zoom did not find the page.") }
+        control.back()
+        view.layoutIfNeeded()
+        guard view.readingPage == 1, control.unit == originalSection,
+              !control.canGoBack, control.canGoForward else {
+            throw Problem.message("PDF history returned to the wrong page on a tall phone.")
+        }
+        control.forward()
+        view.layoutIfNeeded()
+        guard view.readingPage == 2, control.unit == nextSection else {
+            throw Problem.message("Forward did not restore the last page on a tall phone.")
+        }
+        view.go(to: PDFDestination(page: first, at: first.pageRect(fromTopLeft: .zero).origin))
+        view.layoutIfNeeded()
+        guard control.unit == nil, view.readingPage == 1 else {
+            throw Problem.message("A native link kept the previous section.")
+        }
+        control.back()
+        view.layoutIfNeeded()
+        guard view.readingPage == 2, control.unit == nextSection else {
+            throw Problem.message("Back from a native link lost the section.")
+        }
     }
 
     private func secondBlock(_ note: Record) -> UUID? {

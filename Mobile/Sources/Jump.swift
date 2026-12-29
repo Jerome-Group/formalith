@@ -36,14 +36,20 @@ struct JumpList: View {
 
     private var matches: [Saved] {
         let terms = search.split(whereSeparator: \.isWhitespace).map(String.init)
-        let active = workspace.state.active
-        let titles = active.filter { item in terms.allSatisfy(item.title.localizedStandardContains) }
-        let ids = Set(titles.map(\.id))
-        return titles + active.filter { item in
-            guard !ids.contains(item.id) else { return false }
-            let searchable = ([item.title, item.record.text] + item.record.tags).joined(separator: " ")
-            return terms.allSatisfy(searchable.localizedStandardContains)
+        var titles: [Saved] = []
+        var passages: [Saved] = []
+        var connections: [Saved] = []
+        for item in workspace.state.active {
+            let titleMatch = terms.allSatisfy(item.title.localizedStandardContains)
+            if !titleMatch {
+                let text = ([item.title, item.record.text] + item.record.tags).joined(separator: " ")
+                guard terms.allSatisfy(text.localizedStandardContains) else { continue }
+            }
+            if item.kind == .relation { connections.append(item) }
+            else if titleMatch { titles.append(item) }
+            else { passages.append(item) }
         }
+        return titles + passages + connections
     }
 
     var body: some View {

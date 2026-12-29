@@ -5,6 +5,41 @@ import XCTest
 @testable import Formalith
 
 final class CatalogTests: XCTestCase {
+    @MainActor
+    func testHistoryFollowsTheActivePageWithinASpread() async throws {
+        let reader = ReaderController()
+        let view = CapturePDF(frame: CGRect(x: 0, y: 0, width: 1400, height: 940))
+        let document = PDFDocument()
+        for index in 0..<4 { document.insert(PDFPage(), at: index) }
+        reader.connect(view)
+        reader.document = document
+        view.displayMode = .twoUpContinuous
+        view.displaysAsBook = false
+        view.document = document
+        defer { reader.disconnect(view) }
+        reader.go(2)
+        let third = try XCTUnwrap(document.page(at: 2))
+        let destination = PDFDestination(page: third, at: third.pageRect(fromTopLeft: .zero).origin)
+        view.perform(PDFActionGoTo(destination: destination))
+        XCTAssertEqual(reader.page, 3)
+        reader.back()
+        XCTAssertEqual(reader.page, 2)
+        reader.forward()
+        XCTAssertEqual(reader.page, 3)
+        reader.back()
+        reader.go(4)
+        XCTAssertFalse(reader.canGoForward)
+        reader.back()
+        XCTAssertEqual(reader.page, 2)
+    }
+
+    func testPaperFollowsAppearanceUnlessOverridden() {
+        XCTAssertFalse(PDFPaper.automatic.isDark(in: .light))
+        XCTAssertTrue(PDFPaper.automatic.isDark(in: .dark))
+        XCTAssertFalse(PDFPaper.original.isDark(in: .dark))
+        XCTAssertTrue(PDFPaper.dark.isDark(in: .light))
+    }
+
     func testSharedPagesEndAtTheNextHeadingWithoutExtendingEarlierUnits() throws {
         let pages = [["1. Statements", "A"], ["Title", "B", "2. Proof", "C"], ["Title", "D", "3. Exercises", "E"]]
         let outline = ["1. Statements", "2. Proof", "3. Exercises"].enumerated().map {
@@ -19,6 +54,11 @@ final class CatalogTests: XCTestCase {
         source.units = units
         XCTAssertNil(source.uniqueUnit(on: 2))
         XCTAssertEqual(source.uniqueUnit(on: 2, preferred: units[1].id), units[1])
+        XCTAssertEqual(source.passageUnit(on: 2, quote: "B", text: page), units[0].id)
+        XCTAssertEqual(source.passageUnit(on: 2, quote: "C", text: page), units[1].id)
+        XCTAssertNil(source.passageUnit(on: 2, quote: "B\n2. Proof", text: page))
+        XCTAssertNil(source.passageUnit(on: 2, quote: "", text: page))
+        XCTAssertNil(source.passageUnit(on: 2, quote: "B", text: page + "\nB"))
     }
 
     func testFallbackHeadingsFollowSectionOrderAndAllowATerminalPeriod() {

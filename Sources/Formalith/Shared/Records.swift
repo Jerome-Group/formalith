@@ -228,6 +228,15 @@ struct Source: Codable, Hashable, Sendable {
         let choices = units.filter { $0.first <= page && $0.last >= page }
         return choices.count == 1 ? choices[0] : choices.first { $0.id == preferred }
     }
+
+    func passageUnit(on page: Int, quote: String, text: @autoclosure () -> String?) -> UUID? {
+        let choices = units.filter { $0.first <= page && page <= $0.last }
+        guard choices.count > 1 else { return choices.first?.id }
+        guard let quote = quote.nonempty, let text = text() else { return nil }
+        let matches = choices.filter { $0.passage(text, on: page).contains(quote) }
+        return matches.count == 1 ? matches.first?.id : nil
+    }
+
     var substitutions: [Substitution] = []
     var citationKey = ""
     var ruleVersion = 1

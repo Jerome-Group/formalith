@@ -246,3 +246,15 @@ struct StudyLinks: View {
         return values.filter { seen.insert($0).inserted }
     }
 }
+
+struct ReadingSizeControls: View {
+    @AppStorage("readingTextStep") private var step = 0
+
+    var body: some View {
+        ControlGroup {
+            Button("Smaller text", systemImage: "textformat.size.smaller") { step -= 1 }.disabled(step <= -2)
+            Button("Reset size", systemImage: "arrow.counterclockwise") { step = 0 }.disabled(step == 0)
+            Button("Larger text", systemImage: "textformat.size.larger") { step += 1 }.disabled(step >= 5)
+        }
+    }
+}
