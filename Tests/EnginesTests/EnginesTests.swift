@@ -90,11 +90,14 @@ final class EnginesTests: XCTestCase {
                 \documentclass{article}
                 \begin{document}
                 \input{notes/chapter}
+                See Sections~\ref{chapter} and~\ref{unwritten}.
                 \end{document}
                 """#.utf8),
-            "manuscript/notes/chapter.tex": Data(#"\section{Named chapter}"#.utf8),
+            "manuscript/notes/chapter.tex": Data(#"\section{Named chapter}\label{chapter}"#.utf8),
         ], root: "manuscript/main.tex")
         XCTAssertTrue(result.succeeded, result.run.standardError)
+        XCTAssertFalse(result.diagnostics.contains { $0.message.contains("chapter") })
+        XCTAssertTrue(result.diagnostics.contains { $0.message.contains("unwritten") })
         XCTAssertNotNil(result.latexmkVersion)
         XCTAssertNotNil(result.texEngineVersion)
         let map = try XCTUnwrap(result.navigation)

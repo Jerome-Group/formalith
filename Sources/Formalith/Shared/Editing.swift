@@ -15,14 +15,11 @@ extension Project {
             \begin{document}
             \maketitle
             \input{sections/introduction}
-            \bibliographystyle{plain}
-            \bibliography{references}
             \end{document}
             """#
             return Project(language: language, root: "main.tex", files: [
                 "main.tex": .text(source + "\n"),
-                "sections/introduction.tex": .text("\\section{Introduction}\nStart writing here.\n"),
-                "references.bib": .text("")
+                "sections/introduction.tex": .text("\\section{Introduction}\nStart writing here.\n")
             ])
         case .lean:
             let file = "import Mathlib.Basic.Real.Basic\n\ntheorem add_zero_example (x : ℝ) : x + 0 = x := by\n  simp\n"
