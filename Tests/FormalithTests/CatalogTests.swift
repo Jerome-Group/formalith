@@ -5,6 +5,34 @@ import XCTest
 @testable import Formalith
 
 final class CatalogTests: XCTestCase {
+    @MainActor
+    func testHistoryFollowsTheActivePageWithinASpread() async throws {
+        let reader = ReaderController()
+        let view = CapturePDF(frame: CGRect(x: 0, y: 0, width: 1400, height: 940))
+        let document = PDFDocument()
+        for index in 0..<4 { document.insert(PDFPage(), at: index) }
+        reader.connect(view)
+        reader.document = document
+        view.displayMode = .twoUpContinuous
+        view.displaysAsBook = false
+        view.document = document
+        defer { reader.disconnect(view) }
+        reader.go(2)
+        let third = try XCTUnwrap(document.page(at: 2))
+        let destination = PDFDestination(page: third, at: third.pageRect(fromTopLeft: .zero).origin)
+        view.perform(PDFActionGoTo(destination: destination))
+        XCTAssertEqual(reader.page, 3)
+        reader.back()
+        XCTAssertEqual(reader.page, 2)
+        reader.forward()
+        XCTAssertEqual(reader.page, 3)
+        reader.back()
+        reader.go(4)
+        XCTAssertFalse(reader.canGoForward)
+        reader.back()
+        XCTAssertEqual(reader.page, 2)
+    }
+
     func testPaperFollowsAppearanceUnlessOverridden() {
         XCTAssertFalse(PDFPaper.automatic.isDark(in: .light))
         XCTAssertTrue(PDFPaper.automatic.isDark(in: .dark))

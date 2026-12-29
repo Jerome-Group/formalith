@@ -43,33 +43,22 @@ final class ReaderControl: PDFNavigation {
     var unit: UUID?
     @ObservationIgnored var data = Data()
     @ObservationIgnored var start = PDFPosition(page: 1)
-    private var previous: [PDFPosition] = []
-    private var following: [PDFPosition] = []
+    private var history = PDFHistory<PDFPosition>()
 
-    var canGoBack: Bool { !previous.isEmpty }
-    var canGoForward: Bool { !following.isEmpty }
+    var canGoBack: Bool { history.canGoBack }
+    var canGoForward: Bool { history.canGoForward }
 
     func back() {
-        guard let here = position, let target = previous.popLast() else { return }
-        following.append(here)
-        restore(target)
+        if let position, let target = history.back(from: position) { restore(target) }
     }
 
     func forward() {
-        guard let here = position, let target = following.popLast() else { return }
-        previous.append(here)
-        restore(target)
-    }
-
-    private func leaving(_ here: PDFPosition) {
-        if previous.count >= 100 { previous.removeFirst() }
-        previous.append(here)
-        following.removeAll()
-        unit = nil
+        if let position, let target = history.forward(from: position) { restore(target) }
     }
 
     func followLink() {
-        if let position { leaving(position) }
+        if let position { history.leave(position) }
+        unit = nil
     }
 
     var position: PDFPosition? {
@@ -102,7 +91,7 @@ final class ReaderControl: PDFNavigation {
 
     func jump(_ page: Int, to offset: CGFloat = 0, unit: UUID? = nil) {
         guard let view, view.document?.page(at: page - 1) != nil, let here = position else { return }
-        leaving(here)
+        history.leave(here)
         restore(PDFPosition(page: page, offset: CGPoint(x: here.offset.x, y: offset),
                             visibleWidth: here.visibleWidth, unit: unit))
     }
@@ -490,7 +479,7 @@ private struct PDFPane: UIViewRepresentable {
                 Self.highlight(anchor, on: page, in: view)
             }
             view.reader = control
-            view.onExit = { [weak control, placeKey] in control?.position?.save(key: placeKey) }
+            view.placeKey = placeKey
             coordinator.observe(view)
             control.selection = view.currentSelection?.string?.nonempty != nil
         }
@@ -574,11 +563,11 @@ final class ReadingPDFView: PDFView {
     }
 
     weak var reader: ReaderControl?
-    var onExit: (() -> Void)?
+    var placeKey: String?
     var afterInitialLayout: ((ReadingPDFView) -> Void)?
 
     override func willMove(toWindow newWindow: UIWindow?) {
-        if newWindow == nil && window != nil { onExit?() }
+        if newWindow == nil, window != nil, let placeKey { reader?.position?.save(key: placeKey) }
         super.willMove(toWindow: newWindow)
     }
 

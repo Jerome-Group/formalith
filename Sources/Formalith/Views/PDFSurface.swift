@@ -49,34 +49,14 @@ enum PageOCR {
     }
 }
 
-@MainActor @Observable
-final class PDFHistory: NSObject, PDFNavigation {
-    private(set) var canGoBack = false
-    private(set) var canGoForward = false
-    private weak var view: PDFView?
-
-    func observe(_ view: PDFView?) {
-        let center = NotificationCenter.default
-        center.removeObserver(self, name: .PDFViewChangedHistory, object: self.view)
-        self.view = view
-        if let view {
-            center.addObserver(self, selector: #selector(changed), name: .PDFViewChangedHistory, object: view)
-        }
-        changed()
-    }
-
-    @objc private func changed() {
-        canGoBack = view?.canGoBack == true
-        canGoForward = view?.canGoForward == true
-    }
-
-    func back() { view?.goBack(nil) }
-    func forward() { view?.goForward(nil) }
-}
-
 @MainActor
-final class ReaderController: NSObject, ObservableObject, @preconcurrency PDFViewDelegate {
-    let history = PDFHistory()
+final class ReaderController: NSObject, ObservableObject, PDFNavigation, @preconcurrency PDFViewDelegate {
+    private struct Position {
+        let page: Int
+        let point: CGPoint
+    }
+
+    @Published private var history = PDFHistory<Position>()
     @Published var document: PDFDocument?
     @Published var page = 1
     @Published var selection: PageSelection?
@@ -107,6 +87,7 @@ final class ReaderController: NSObject, ObservableObject, @preconcurrency PDFVie
             error = "This PDF is locked or can’t be opened. Attach an unlocked copy to continue."
             return
         }
+        history = PDFHistory()
         found = nil
         focus = nil
         focusedPassage = nil
@@ -126,7 +107,6 @@ final class ReaderController: NSObject, ObservableObject, @preconcurrency PDFVie
         view = pdf
         pdf.reader = self
         pdf.delegate = self
-        history.observe(pdf)
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(pageChanged), name: .PDFViewPageChanged, object: pdf)
         center.addObserver(self, selector: #selector(zoomChanged), name: .PDFViewScaleChanged, object: pdf)
@@ -167,7 +147,6 @@ final class ReaderController: NSObject, ObservableObject, @preconcurrency PDFVie
     func disconnect(_ pdf: CapturePDF) {
         NotificationCenter.default.removeObserver(self, name: nil, object: pdf)
         if pdf === view {
-            history.observe(nil)
             view = nil
         }
     }
@@ -228,6 +207,43 @@ final class ReaderController: NSObject, ObservableObject, @preconcurrency PDFVie
         } catch { self.error = error.localizedDescription }
     }
 
+    var canGoBack: Bool { history.canGoBack }
+    var canGoForward: Bool { history.canGoForward }
+
+    private var position: Position? {
+        guard let view, let sheet = view.document?.page(at: page - 1) else { return nil }
+        let top = CGPoint(x: view.bounds.minX, y: view.isFlipped ? view.bounds.minY : view.bounds.maxY)
+        return Position(page: page, point: view.convert(top, to: sheet))
+    }
+
+    func back() {
+        if let position, let target = history.back(from: position) { restore(target) }
+    }
+
+    func forward() {
+        if let position, let target = history.forward(from: position) { restore(target) }
+    }
+
+    private func restore(_ target: Position) {
+        guard let view, let sheet = view.document?.page(at: target.page - 1) else { return }
+        arranging = true
+        defer { arranging = false }
+        view.clearSelection()
+        clearHighlight()
+        view.go(to: PDFDestination(page: sheet, at: target.point))
+        page = target.page
+    }
+
+    func visit(_ target: PDFPage?, display: () -> Void) {
+        guard !arranging, jump == nil, let target, let document, target.document === document,
+              let position else { display(); return }
+        history.leave(position)
+        arranging = true
+        defer { arranging = false }
+        display()
+        page = document.index(for: target) + 1
+    }
+
     func go(_ number: Int) {
         guard let view, let doc = view.document else { jump = number; return }
         let clamped = min(max(1, number), doc.pageCount)
@@ -260,7 +276,12 @@ final class ReaderController: NSObject, ObservableObject, @preconcurrency PDFVie
         let next = doc.findString(query, fromSelection: found, withOptions: options)
         found = next ?? doc.findString(query, fromSelection: nil, withOptions: options)
         searchStatus = found == nil ? "No match" : (next == nil ? "Wrapped" : "")
-        if let found { view.setCurrentSelection(found, animate: false); view.go(to: found) }
+        if let found {
+            visit(found.pages.first) {
+                view.setCurrentSelection(found, animate: false)
+                view.go(to: found)
+            }
+        }
     }
 
     func show(_ ref: Reference) {
@@ -338,6 +359,11 @@ final class ReaderController: NSObject, ObservableObject, @preconcurrency PDFVie
 final class CapturePDF: PDFView {
     weak var reader: ReaderController?
     var passageAction: ((PassageAction) -> Void)?
+
+    override func go(to destination: PDFDestination) {
+        guard let reader else { super.go(to: destination); return }
+        reader.visit(destination.page) { super.go(to: destination) }
+    }
 
     override func menu(for event: NSEvent) -> NSMenu? {
         guard let pick = reader?.selection, let passageAction else { return super.menu(for: event) }

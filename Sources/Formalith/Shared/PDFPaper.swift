@@ -8,6 +8,32 @@ enum PDFPaper: String {
     }
 }
 
+struct PDFHistory<Position> {
+    private var previous: [Position] = []
+    private var following: [Position] = []
+
+    var canGoBack: Bool { !previous.isEmpty }
+    var canGoForward: Bool { !following.isEmpty }
+
+    mutating func leave(_ here: Position) {
+        if previous.count >= 100 { previous.removeFirst() }
+        previous.append(here)
+        following.removeAll()
+    }
+
+    mutating func back(from here: Position) -> Position? {
+        guard let target = previous.popLast() else { return nil }
+        following.append(here)
+        return target
+    }
+
+    mutating func forward(from here: Position) -> Position? {
+        guard let target = following.popLast() else { return nil }
+        previous.append(here)
+        return target
+    }
+}
+
 @MainActor
 protocol PDFNavigation {
     var canGoBack: Bool { get }

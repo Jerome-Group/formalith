@@ -112,15 +112,15 @@ struct ReaderPage: View {
                 }
             }
             Spacer(minLength: 0)
-            if space.width >= 550, reader.history.canGoBack {
-                Glyph("Back in PDF", "arrow.uturn.backward", action: reader.history.back)
+            if space.width >= 550, reader.canGoBack {
+                Glyph("Back in PDF", "arrow.uturn.backward", action: reader.back)
             }
             if source.transcription(reader.page) != nil && space.width >= 550 {
                 Glyph("Read transcription", "text.viewfinder", active: true) { openText() }
             }
             Glyph("Find text", "magnifyingglass", active: find) { find.toggle(); searching = find }.keyboardShortcut("f")
             Menu {
-                PDFHistoryActions(history: reader.history)
+                PDFHistoryActions(history: reader)
                 Divider()
                 Button("Ask about this page") { capturePage(ask: true) }
                 Button("Copy page reference") { capturePage() }
@@ -349,11 +349,21 @@ struct ReaderPage: View {
 
 struct PDFControls: View {
     @ObservedObject var reader: ReaderController
+    @State private var pageInput = ""
+    @FocusState private var enteringPage: Bool
+
     var body: some View {
         HStack(spacing: 2) {
             Glyph("Previous page", "chevron.up") { reader.go(reader.page - 1) }.disabled(reader.page <= 1)
-            TextField("Page", value: $reader.page, format: .number.grouping(.never))
-                .frame(width: 40).multilineTextAlignment(.center).onSubmit { reader.go(reader.page) }
+            TextField("Page", text: $pageInput)
+                .frame(width: 40).multilineTextAlignment(.center)
+                .focused($enteringPage)
+                .onChange(of: reader.page, initial: true) { _, number in pageInput = String(number) }
+                .onChange(of: enteringPage) { _, active in if !active { pageInput = String(reader.page) } }
+                .onSubmit {
+                    if let number = Int(pageInput.trimmed) { reader.go(number) }
+                    pageInput = String(reader.page)
+                }
             Text("/ \(reader.document?.pageCount ?? 0)").monospacedDigit().font(.caption).foregroundStyle(.secondary)
             Glyph("Next page", "chevron.down") { reader.go(reader.page + 1) }.disabled(reader.page >= (reader.document?.pageCount ?? 0))
             Glyph("Zoom out", "minus") { reader.changeZoom(increase: false) }
