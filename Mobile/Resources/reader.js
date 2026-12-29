@@ -161,9 +161,7 @@ window.formalithRender = function (parts, size, anchor, layout = {}) {
         const section = document.createElement("section");
         section.className = "entry";
         if (part.id) section.id = part.id;
-        if (part.question != null) {
-            section.append(questionHeader(part));
-        } else if (part.label) {
+        if (part.question == null && part.label) {
             const label = document.createElement("span");
             label.className = "entry-label";
             label.textContent = part.label;
@@ -189,6 +187,7 @@ window.formalithRender = function (parts, size, anchor, layout = {}) {
         linkCitations(section, part.links, text => {
             window.webkit?.messageHandlers.citation?.postMessage({index, text});
         });
+        if (part.question != null) section.prepend(questionHeader(part));
         if (part.status) {
             const status = document.createElement("p");
             status.className = "status";

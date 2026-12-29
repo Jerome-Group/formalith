@@ -52,7 +52,14 @@ function linkCitations(root, links, follow) {
         event.stopPropagation();
         follow(selected.text);
       };
-      output.append(source.slice(start, position), button);
+      let before = source.slice(start, position);
+      if (key && selected.shortLabel) {
+        const page = selected.shortLabel.match(/^(p\. \d+)(?= · |$)/)?.[1];
+        if (page && before.endsWith(page + " ") && citationBoundary(before, before.length - page.length - 1, page)) {
+          before = before.slice(0, -page.length - 1);
+        }
+      }
+      output.append(before, button);
       start = position + selected.text.length;
     }
     if (start > 0) {

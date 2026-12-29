@@ -57,6 +57,12 @@ struct InlineLink: Codable, Hashable, Sendable {
 
     var resolved: Reference? { targets.count == 1 ? targets.first : nil }
 
+    func passageLabel(for mentionedEdition: String?) -> String? {
+        guard text.hasPrefix("[["), let ref = resolved, ref.revision == mentionedEdition, ref.page != nil,
+              let start = label.range(of: ref.locator)?.lowerBound else { return nil }
+        return String(label[start...])
+    }
+
     func displayLabel(in state: LibraryState) -> String {
         guard text.hasPrefix("[["), let ref = resolved, ref.block != nil,
               let item = state.current[ref.record], ref.revision == item.revision else { return label }
@@ -65,6 +71,14 @@ struct InlineLink: Codable, Hashable, Sendable {
 }
 
 extension Array where Element == InlineLink {
+    func namedEdition(in body: String) -> String? {
+        let editions = Set(compactMap { link -> String? in
+            guard let ref = link.resolved, link.text == ref.sourceTitle, body.contains(link.text) else { return nil }
+            return ref.revision
+        })
+        return editions.count == 1 ? editions.first : nil
+    }
+
     func displayText(_ body: String) -> String {
         var text = body
         for key in self where key.text.hasPrefix("[[") && key.resolved != nil {

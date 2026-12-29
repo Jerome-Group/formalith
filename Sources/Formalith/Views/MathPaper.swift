@@ -135,9 +135,11 @@ private struct PaperFrame: NSViewRepresentable {
             guard ready else { return }
             let paper = frame.paper
             let values: [[String: Any]] = paper.sections.enumerated().map { index, row in
+                let edition = row.links?.namedEdition(in: row.source)
                 let links = (row.links ?? []).enumerated().map { n, link in
                     let status = frame.states[index][n]
-                    return ["text": link.text, "label": frame.labels[index][n], "status": status == .current ? "" : status.rawValue]
+                    return ["text": link.text, "label": frame.labels[index][n], "shortLabel": link.passageLabel(for: edition) ?? "",
+                            "status": status == .current ? "" : status.rawValue]
                 }
                 return ["key": row.key?.uuidString ?? "", "source": row.links?.displayText(row.source) ?? row.source, "links": links]
             }

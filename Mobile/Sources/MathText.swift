@@ -26,19 +26,11 @@ struct MathPart: Encodable, Equatable {
         guard let references, !references.isEmpty else { return self }
         var part = self
         part.text = references.displayText(text)
-        let named = Set(references.compactMap { link -> String? in
-            guard let ref = link.resolved, link.text == ref.sourceTitle, text.contains(link.text) else { return nil }
-            return ref.revision
-        })
+        let edition = references.namedEdition(in: part.text)
         part.links = references.map { link in
             let status = link.status(in: state)
             let label = link.displayLabel(in: state)
-            var short: String?
-            if let ref = link.resolved, named.contains(ref.revision), ref.page != nil,
-               let start = label.range(of: ref.locator)?.lowerBound {
-                short = String(label[start...])
-            }
-            return Citation(text: link.text, label: label, shortLabel: short,
+            return Citation(text: link.text, label: label, shortLabel: link.passageLabel(for: edition),
                             status: status == .current ? "" : status.rawValue, target: link)
         }
         return part
