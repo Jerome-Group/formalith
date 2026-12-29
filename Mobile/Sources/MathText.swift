@@ -219,6 +219,15 @@ private struct MathWeb: UIViewRepresentable {
         guard citations as? [String] == ["Example · p. 2", "Theorem · Unavailable"] else {
             throw Problem.message("Offline references did not render their destinations and missing state.")
         }
+        let quoted = try await web.callAsyncJavaScript("""
+        formalithRender([{question: "Read Proposition 3.6", text: "Proposition 3.6, p. 5 [[R1:p5]]",
+            links: [{text:"Proposition 3.6", label: "Claim"}, {text:"[[R1:p5]]", label:"Paper · p. 5", shortLabel:"p. 5"}]}], 18, null);
+        return [document.querySelector('.question .citation') === null, document.querySelector('.entry > div').textContent.trim()];
+        """, contentWorld: .page)
+        guard let check = quoted as? [Any], check.count == 2, check[0] as? Bool == true,
+              check[1] as? String == "Proposition 3.6, p. 5" else {
+            throw Problem.message("Answer citations leaked into the question or repeated the page label: \(String(describing: quoted))")
+        }
         let readable = try await web.callAsyncJavaScript(#"""
         formalithRender([
             {text: "Read this."},
