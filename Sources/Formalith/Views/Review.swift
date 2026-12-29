@@ -204,7 +204,7 @@ struct ProposalPage: View {
                 Toggle("Full record", isOn: $showAll)
             }
             Text(proposal.title).serif(26)
-            Text(proposal.explanation).lineSpacing(3)
+            if let explanation = proposal.reviewExplanation { Text(explanation).lineSpacing(3) }
             if let obstacle {
                 Label(obstacle.message, systemImage: "exclamationmark.triangle").foregroundStyle(Color.rust)
                 if let id = obstacle.requiredReview {
@@ -258,11 +258,22 @@ struct ProposalPage: View {
         }
     }
 
+    @ViewBuilder
     private func content(_ record: Record) -> some View {
-        let value = showAll ? (try? Codec.encode(record, pretty: true)).map { String(decoding: $0, as: UTF8.self) } :
-            record.content.project.flatMap { $0.files[proposal.target?.file ?? $0.root]?.text } ?? record.content.goal?.outline(includeReferences: false) ?? record.text
-        return Text(verbatim: value ?? "").textSelection(.enabled).font(.system(size: 12, design: .monospaced))
-            .frame(maxWidth: .infinity, alignment: .leading).tableSurface()
+        if !showAll, let note = record.content.note {
+            MathPaper(sections: note.blocks.map(PaperSection.init), size: TextSize.note, current: nil)
+            let sources = note.reviewSources
+            if !sources.isEmpty {
+                DisclosureGroup("Sources") {
+                    ForEach(sources, id: \.self) { ReferenceButton(ref: $0) }
+                }
+            }
+        } else {
+            let value = showAll ? (try? Codec.encode(record, pretty: true)).map { String(decoding: $0, as: UTF8.self) } :
+                record.content.project.flatMap { $0.files[proposal.target?.file ?? $0.root]?.text } ?? record.content.goal?.outline(includeReferences: false) ?? record.text
+            Text(verbatim: value ?? "").textSelection(.enabled).font(.system(size: 12, design: .monospaced))
+                .frame(maxWidth: .infinity, alignment: .leading).tableSurface()
+        }
     }
 
     private func decide(_ accept: Bool, fileChat: Reference? = nil) {

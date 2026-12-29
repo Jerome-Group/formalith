@@ -24,8 +24,12 @@ extension WorkspaceTools {
             let text = try section.requiredValue("text")
             remaining -= text.utf8.count
             guard remaining >= 0 else { throw Problem.message("Keep a note within 200,000 bytes.") }
-            var block = Block(role: role, text: text, citations: sources, author: "Agent")
+            var block = Block(role: role, text: text, author: "Agent")
             if role != .code && role != .equation { block.inlineLinks = citations.bind(&block.text) }
+            for link in block.inlineLinks ?? [] where link.text.hasPrefix("[[") {
+                if let ref = link.resolved, !block.citations.contains(ref) { block.citations.append(ref) }
+            }
+            if block.inlineLinks == nil && extra.array?.isEmpty != false { block.citations = sources }
             blocks.append(block)
         }
         let note = Note(type: kind, originGoal: goalID, blocks: blocks, sources: sources, draft: true)

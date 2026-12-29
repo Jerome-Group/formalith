@@ -278,7 +278,8 @@ struct Session: Sendable {
         record.content = .note(note)
         let current = hooks.settings()
         try await hooks.prepare()
-        let result = try library.submit(record, target: prior?.ref, explanation: "Study draft from \(chat.title)", role: "draft",
+        let reason = prior == nil ? "Keep this explanation as a study draft." : "Add this exchange to the study draft."
+        let result = try library.submit(record, target: prior?.ref, explanation: reason, role: "draft",
                                         turn: turn.id, review: pending != nil || settings.reviewDrafts || settings.reviewChanges || current.reviewDrafts || current.reviewChanges)
         await hooks.changed(result)
         var linked = turn

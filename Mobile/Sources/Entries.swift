@@ -247,11 +247,19 @@ struct EntryDetail: View {
         case .proposal(let proposal):
             Panel {
                 Subtitle(proposal.state.rawValue.capitalized)
-                MathText(proposal.explanation)
+                if let explanation = proposal.reviewExplanation { MathText(explanation) }
                 if let premise = proposal.proposedPremise {
                     SectionTitle("Required premise")
                     ReferenceLink(reference: premise.reference)
                     if let requirement = premise.requirement { MathText(requirement) }
+                } else if let note = (try? proposal.proposedRecord())?.content.note {
+                    MathText(parts: note.blocks.map { MathPart($0).linking($0.inlineLinks, in: workspace.state) },
+                             open: { path.follow($0, in: workspace.state) })
+                    if !note.reviewSources.isEmpty {
+                        DisclosureGroup("Sources") {
+                            ForEach(note.reviewSources, id: \.self) { ReferenceLink(reference: $0) }
+                        }
+                    }
                 } else if proposal.change.nonempty != nil {
                     Text(proposal.change).font(.body.monospaced()).textSelection(.enabled)
                 }

@@ -7,6 +7,26 @@ final class CitationTests: XCTestCase {
         Saved(record: Record(title: title, content: content), revision: UUID().uuidString, date: Date(), author: "You")
     }
 
+    func testMarkerIdentitySpansSectionsWithoutSendingPrivateReferencesToWebKit() throws {
+        let first = Reference(record: UUID(), revision: "private version", page: 2)
+        var other = first
+        other.page = 3
+        var markers = CitationMarkers()
+        func links(_ key: String, _ target: Reference) -> [ReadingCitation] {
+            [ReadingCitation(InlineLink(text: key, label: "Book", targets: [target]), in: LibraryState())]
+        }
+        let one = markers.assign(links("[[R1]]", first))
+        let two = markers.assign(links("[[R1]]", other))
+        let again = markers.assign(links("[[T2]]", first))
+        XCTAssertEqual((one + two + again).compactMap(\.marker), [1, 2, 1])
+        other.page = 2
+        other.revision = "second version"
+        XCTAssertEqual(markers.assign(links("[[R1]]", other)).first?.marker, 3)
+        let data = String(decoding: try Codec.encode(one), as: UTF8.self)
+        XCTAssertFalse(data.contains(first.record.uuidString))
+        XCTAssertFalse(data.contains(first.revision))
+    }
+
     func testGroupingLeavesProposalsAndOlderWorkInSight() {
         let items = ["First", "Second", "Third", "Last"].map { save($0, .note(Note())) }
         var state = LibraryState()

@@ -50,7 +50,8 @@ struct MathPaper: View {
                 Text(sections.map(\.source).joined(separator: "\n\n")).textSelection(.enabled)
             }
         } else {
-            let citations = sections.map { $0.links?.readingCitations(in: desk.state) ?? [] }
+            var markers = CitationMarkers()
+            let citations = sections.map { markers.assign($0.links?.readingCitations(in: desk.state) ?? []) }
             PaperFrame(paper: self, citations: citations, open: { desk.openCitation($0) }, height: $height, failed: $unavailable)
                 .frame(maxWidth: .infinity).frame(height: max(18, height))
                 .accessibilityLabel("Typeset mathematics")
@@ -143,7 +144,7 @@ private struct PaperFrame: NSViewRepresentable {
             let values: [[String: Any]] = paper.sections.enumerated().map { index, row in
                 let links = frame.citations[index].map { citation -> [String: Any] in
                     ["text": citation.text, "label": citation.label, "status": citation.status,
-                     "page": citation.page ?? "", "coveredBy": citation.coveredBy]
+                     "page": citation.page ?? "", "coveredBy": citation.coveredBy, "marker": citation.marker ?? 0]
                 }
                 return ["key": row.key?.uuidString ?? "", "source": row.source, "links": links, "role": row.role?.rawValue ?? ""]
             }

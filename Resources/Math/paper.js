@@ -27,6 +27,7 @@ function render(sections, size, reading, current) {
     if (paper.children[index] !== item) paper.insertBefore(item, paper.children[index] || null);
   });
   for (const stale of existing.values()) stale.remove();
+  numberCitations(paper);
   measure();
   document.fonts.ready.then(() => {
     measure();

@@ -22,7 +22,7 @@ On surprises, check doctor, selected tool paths, receipts, missing assets and co
 
 For notes and conversations, run the Typeset notes and replies journey. Compare a saved reference with its destination after following it in each reader. Check the chat offset in `observe` at the question and again after following the reply.
 
-For teaching, keep the same source, question, mode, model and effort across builds. Check the mathematical inference, requested stopping point and exact destination of every link. For a multi-section note inspect the proposal before acceptance, reopen the note and check its independent sections. Use `usage` for observed costs and `trace` for the actual source and tool calls.
+For teaching, keep the same source, question, mode, model and effort across builds. Check the mathematical inference, requested stopping point and exact destination of every link. For a multi-section note inspect both destinations in a pending draft, return to it and verify it still awaits a decision. Reopen the accepted note and check its independent sections. Use `usage` for observed costs and `trace` for the actual source and tool calls.
 
 For changes to PDF reading, follow the Reader row on Mac, phone and tablet. Use a page with text, a diagram and a working internal link. Compare the actual paper in both appearances with the same document in original colors. A correct page number alone cannot establish what is visible.
 
