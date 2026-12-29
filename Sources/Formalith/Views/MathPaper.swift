@@ -50,7 +50,8 @@ struct MathPaper: View {
                 Text(sections.map(\.source).joined(separator: "\n\n")).textSelection(.enabled)
             }
         } else {
-            let citations = sections.map { $0.links?.readingCitations(in: desk.state) ?? [] }
+            var markers = CitationMarkers()
+            let citations = sections.map { markers.assign($0.links?.readingCitations(in: desk.state) ?? []) }
             PaperFrame(paper: self, citations: citations, open: { desk.openCitation($0) }, height: $height, failed: $unavailable)
                 .frame(maxWidth: .infinity).frame(height: max(18, height))
                 .accessibilityLabel("Typeset mathematics")
@@ -143,7 +144,7 @@ private struct PaperFrame: NSViewRepresentable {
             let values: [[String: Any]] = paper.sections.enumerated().map { index, row in
                 let links = frame.citations[index].map { citation -> [String: Any] in
                     ["text": citation.text, "label": citation.label, "status": citation.status,
-                     "page": citation.page ?? "", "coveredBy": citation.coveredBy]
+                     "page": citation.page ?? "", "coveredBy": citation.coveredBy, "marker": citation.marker ?? 0]
                 }
                 return ["key": row.key?.uuidString ?? "", "source": row.source, "links": links, "role": row.role?.rawValue ?? ""]
             }
@@ -175,7 +176,10 @@ private struct PaperFrame: NSViewRepresentable {
             case "citation":
                 if let value = body["value"] as? [String: String], let key = value["id"], let text = value["text"],
                    let row = frame.paper.sections.first(where: { ($0.key?.uuidString ?? "") == key }),
-                   let link = row.links?.first(where: { $0.text == text }) { frame.open(link) }
+                   let link = row.links?.first(where: { $0.text == text }) {
+                    if let id = row.key { frame.paper.onPick?(id, false) }
+                    frame.open(link)
+                }
             case "link":
                 if let link = body["value"] as? String, let url = URL(string: link),
                    ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil { NSWorkspace.shared.open(url) }

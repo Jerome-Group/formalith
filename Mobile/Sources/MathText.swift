@@ -65,7 +65,12 @@ struct MathText: View {
     init(parts: [MathPart], anchor: UUID? = nil, article: StudyArticle? = nil, outline: ReadingOutline? = nil,
          open: ((InlineLink) -> Void)? = nil,
          select: ((MathSelection?) -> Void)? = nil) {
-        self.parts = parts
+        var markers = CitationMarkers()
+        self.parts = parts.map { part in
+            var copy = part
+            copy.links = markers.assign(part.links)
+            return copy
+        }
         self.article = article
         self.outline = outline
         self.anchor = anchor
@@ -236,6 +241,17 @@ private struct MathWeb: UIViewRepresentable {
                                           ["[1]", "Example · p. 2"]] else {
             throw Problem.message("Citations need compact repeated links, full accessible destinations and visible warnings.")
         }
+        let numbering = try await web.callAsyncJavaScript("""
+        formalithRender([
+            {text: "[[R1]]", links: [{text:"[[R1]]", label:"Page 2", marker:12}]},
+            {text: "[[R1]] and [[T2]]", links: [{text:"[[R1]]", label:"Page 3", marker:18},
+                                                  {text:"[[T2]]", label:"Page 2", marker:12}]}
+        ], 18, null);
+        return [...document.querySelectorAll('button.marker')].map(button => button.textContent);
+        """, contentWorld: .page)
+        guard numbering as? [String] == ["[1]", "[2]", "[1]"] else {
+            throw Problem.message("Number visible citations by destination across the whole note.")
+        }
         let declaration = try await web.callAsyncJavaScript(#"""
         formalithRender([{text:"Use `exampleOne` next to `[[R1]]`.\n\n```\nexampleOne\n```",
             links:[{text:"exampleOne", label:"Lemma.lean · line 2"}, {text:"[[R1]]", label:"Source"}]}], 16, null);
@@ -246,10 +262,10 @@ private struct MathWeb: UIViewRepresentable {
         }
         let quoted = try await web.callAsyncJavaScript("""
         const title = {text:"Proposition 3.6", label:"Claim"};
-        const key = {text:"[[R1:p5]]", label:"Paper · p. 5", page:"5", coveredBy:[title.text]};
+        const key = {text:"[[R1:p5]]", label:"Paper · p. 5", page:"5", coveredBy:[title.text], marker:19};
         const body = "Proposition 3.6, p. 5 [[R1:p5]]";
         formalithRender([{question: "Read Proposition 3.6", text: body, links: [title, key]},
-            {text:body, links:[title, {...key, status:"Earlier version"}]},
+            {text:body, links:[title, {...key, status:"Earlier version", marker:20}]},
             {text:body, links:[title, {...key, coveredBy:[]}]},
             {text:body.replace("p. 5", "p. 6"), links:[title, key]},
             {text:"**Proposition 3.6** on printed p. 5. [[R1:p5]]", links:[title, key]},
@@ -259,8 +275,9 @@ private struct MathWeb: UIViewRepresentable {
         """, contentWorld: .page)
         guard let check = quoted as? [Any], check.count == 2, check[0] as? Bool == true,
               let rows = check[1] as? [String], rows.count == 6, rows[0] == "Proposition 3.6",
-              rows[1].contains("Earlier version"), rows[2] == "Proposition 3.6 [1]", rows[3].contains("p. 6"),
-              rows[4] == "Proposition 3.6.", rows[5].contains("§7") else {
+              rows[1] == "Proposition 3.6, p. 5 [1] · Earlier version",
+              rows[2] == "Proposition 3.6 [2]", rows[3] == "Proposition 3.6, p. 6 [2]",
+              rows[4] == "Proposition 3.6.", rows[5] == "Proposition 3.6, p. 5, §7 [2]" else {
             throw Problem.message("Answer citations hid distinct destinations or repeated a linked page: \(String(describing: quoted))")
         }
         let typeset = try await web.callAsyncJavaScript(#"""
@@ -305,6 +322,18 @@ private struct MathWeb: UIViewRepresentable {
               layout["reachable"] as? Bool == true, layout["contained"] as? Bool == true,
               layout["legible"] as? Bool == true, layout["four"] as? Bool == true else {
             throw Problem.message("Text size or wide formula navigation failed: \(String(describing: readable)).")
+        }
+        let labels = try await web.callAsyncJavaScript(#"""
+        const examples = [
+            {id: "ok", role: "Example", label: "Example", text: "**First case.** A map."},
+            {id: "no", role: "Example", label: "Example", text: "**Second case.** A conflict."}
+        ];
+        formalithRender(examples, 16, null, {reader: true});
+        return indexArticle([...document.querySelectorAll(".entry")], examples)
+            .map(item => [item.id, item.caption, item.title]);
+        """#, contentWorld: .page)
+        guard labels as? [[String]] == [["ok", "Example", "First case."], ["no", "Example", "Second case."]] else {
+            throw Problem.message("Readers must be able to distinguish the two examples in Contents.")
         }
         let outline = try await web.callAsyncJavaScript(#"""
         formalithRender([

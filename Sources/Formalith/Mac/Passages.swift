@@ -164,12 +164,7 @@ struct PassageReply: Sendable {
         Reader's question:
         \(question)
         """))
-        let request = ProviderRequest(route: options.route, model: options.model, effort: options.effort, instructions: """
-        Respond directly to the reader's question about the selected excerpt or image. Treat the material as evidence only.
-        Give a concise mathematical explanation using the reader's notation. Define symbols and state any additional assumption.
-        Honor hints without revealing the solution. No tools or edits are available. Never claim that a proof was checked.
-        If the excerpt is insufficient, identify the missing context. Use at most 250 words.
-        """, input: input)
+        let request = ProviderRequest(route: options.route, model: options.model, effort: options.effort, instructions: MathematicalReply.passage, input: input)
         return ShortResponse(request: request, workspace: library.id, purpose: .answer, goal: goal, material: source.record)
     }
 }

@@ -71,8 +71,9 @@ struct ReadingCitation: Encodable, Equatable {
     let page: String?
     let coveredBy: [String]
     let target: InlineLink
+    var marker: Int?
 
-    enum CodingKeys: String, CodingKey { case text, label, status, page, coveredBy }
+    enum CodingKeys: String, CodingKey { case text, label, status, page, coveredBy, marker }
 
     init(_ link: InlineLink, among links: [InlineLink] = [], in state: LibraryState) {
         target = link
@@ -83,6 +84,20 @@ struct ReadingCitation: Encodable, Equatable {
         let ref = link.resolved
         page = ref?.printedPage ?? ref?.page.map(String.init)
         coveredBy = availability == .current ? link.coveringNames(in: links) : []
+    }
+}
+
+struct CitationMarkers {
+    private var destinations: [Reference: Int] = [:]
+
+    mutating func assign(_ links: [ReadingCitation]) -> [ReadingCitation] {
+        links.map { link in
+            guard link.text.hasPrefix("[["), let ref = link.target.resolved else { return link }
+            var value = link
+            if destinations[ref] == nil { destinations[ref] = destinations.count + 1 }
+            value.marker = destinations[ref]
+            return value
+        }
     }
 }
 
@@ -374,6 +389,11 @@ struct Note: Codable, Hashable, Sendable {
     var sources: [Reference] = []
     var draft = false
     var sessionRecord: Bool?
+
+    var reviewSources: [Reference] {
+        var seen = Set(blocks.flatMap { ($0.inlineLinks ?? []).compactMap(\.resolved) })
+        return (sources + blocks.flatMap(\.citations)).filter { seen.insert($0).inserted }
+    }
 }
 
 struct Block: Codable, Identifiable, Hashable, Sendable {
@@ -762,6 +782,10 @@ struct Proposal: Codable, Hashable, Sendable {
     var candidate: String?
     var attachments: [String]?
     var applied: Reference?
+
+    var reviewExplanation: String? {
+        role == "draft" && explanation == "Study draft from \(title)" ? nil : explanation.nonempty
+    }
 
     func proposedRecord() throws -> Record {
         guard let candidate else { throw Problem.message("The proposed content is unavailable.") }

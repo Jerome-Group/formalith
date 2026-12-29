@@ -21,6 +21,8 @@ Choose **Create Workspace** and select an empty folder outside the code checkout
 
 **Start with a question.** With Codex connected, choose **Ask** and try “Teach me to count lines through the origin over the field with three elements. Save a short plan and one exercise. Leave the solution to me.” Open the saved work under the reply or explore its **Attention map**. Choose **Scoped** before sending if you want the agent to ask before exploring beyond the current material.
 
+Ask for a first hint, a particular inference or a worked example. You can also ask for one note with a definition, theorem, proof and counterexample. Each section can carry its own inline links. Choose **Settings → Agent** to set notation and teaching preferences for workspace chats on this Mac.
+
 **Start offline.** Choose **Add the example to this workspace**. Open **When can we multiply cosets?** Read [Multiplying cosets](Resources/Examples/Cosets.pdf), then find the step that moves one factor past another in **Independence of representatives**. Open **Review** with ⇧⌘R. The premise changed from normality in the whole group to normality in a subgroup. Which conjugation still needs checking?
 
 The example includes an exercise, a Sage computation, a [Lean theorem](Resources/Examples/Representatives.lean) and a [manuscript](Resources/Examples/Cosets.tex). Reading, writing notes and inspecting the correction work offline without an account.

@@ -3,14 +3,36 @@ import Providers
 
 extension WorkspaceTools {
     func makeNote(_ arguments: ProviderJSON, reason: String) async throws -> String {
-        guard let kind = Note.Kind(rawValue: arguments["kind"].string ?? "Study"),
-              let role = Block.Role(rawValue: arguments["role"].string ?? "Paragraph") else {
-            throw Problem.message("Choose an available note kind and section role.")
+        guard let kind = Note.Kind(rawValue: arguments["kind"].string ?? "Study") else {
+            throw Problem.message("Choose an available note kind.")
+        }
+        let extra = arguments["sections"]
+        guard extra == .null || extra.array != nil else {
+            throw Problem.message("Give additional sections as an ordered list of roles and text.")
+        }
+        guard (extra.array?.count ?? 0) < Self.maxNoteSections else {
+            throw Problem.message("Use at most \(Self.maxNoteSections) sections in one note.")
         }
         let sources = [context.selection].compactMap { $0 } + (context.companions ?? [])
-        var block = Block(role: role, text: try arguments.requiredValue("text"), citations: sources, author: "Agent")
-        block.inlineLinks = citations.bind(&block.text)
-        let note = Note(type: kind, originGoal: goalID, blocks: [block], sources: sources, draft: true)
+        var remaining = 200_000
+        var blocks: [Block] = []
+        for section in [arguments] + (extra.array ?? []) {
+            let name = section["role"] == .null && blocks.isEmpty ? Block.Role.paragraph.rawValue : section["role"].string
+            guard let name, let role = Block.Role(rawValue: name) else {
+                throw Problem.message("Choose an available role for section \(blocks.count + 1).")
+            }
+            let text = try section.requiredValue("text")
+            remaining -= text.utf8.count
+            guard remaining >= 0 else { throw Problem.message("Keep a note within 200,000 bytes.") }
+            var block = Block(role: role, text: text, author: "Agent")
+            if role != .code && role != .equation { block.inlineLinks = citations.bind(&block.text) }
+            for link in block.inlineLinks ?? [] where link.text.hasPrefix("[[") {
+                if let ref = link.resolved, !block.citations.contains(ref) { block.citations.append(ref) }
+            }
+            if block.inlineLinks == nil && extra.array?.isEmpty != false { block.citations = sources }
+            blocks.append(block)
+        }
+        let note = Note(type: kind, originGoal: goalID, blocks: blocks, sources: sources, draft: true)
         let record = Record(title: try arguments.requiredValue("title"), content: .note(note), goals: goalIDs)
         return try await saveDraft(record, reason: reason)
     }

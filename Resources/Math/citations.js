@@ -41,7 +41,6 @@ function linkCitations(root, links, follow) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode: node => node.parentElement.closest("a, button, pre, .katex, .question, .prompt") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
   });
-  const numbers = new Map();
   const destinations = new WeakMap();
   const nodes = [];
   while (walker.nextNode()) nodes.push(walker.currentNode);
@@ -79,9 +78,9 @@ function linkCitations(root, links, follow) {
       button.className = "citation";
       button.title = selected.label;
       if (key) {
-        if (!numbers.has(selected.text)) numbers.set(selected.text, numbers.size + 1);
         button.classList.add("marker");
-        button.textContent = "[" + numbers.get(selected.text) + "]";
+        button.destination = selected.marker || selected;
+        button.textContent = "[1]";
         button.setAttribute("aria-label", selected.label + (selected.status ? " · " + selected.status : ""));
       } else {
         button.textContent = selected.text;
@@ -107,5 +106,15 @@ function linkCitations(root, links, follow) {
       output.querySelectorAll("button").forEach(keepPunctuation);
       node.replaceWith(output);
     }
+  }
+}
+
+function numberCitations(root) {
+  const numbers = new Map();
+  for (const button of root.querySelectorAll("button.citation.marker")) {
+    const destination = button.destination;
+    if (!numbers.has(destination)) numbers.set(destination, numbers.size + 1);
+    const text = "[" + numbers.get(destination) + "]";
+    if (button.firstChild.nodeValue !== text) button.firstChild.nodeValue = text;
   }
 }

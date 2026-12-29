@@ -209,6 +209,7 @@ struct NotePage: View {
     }
 
     private func pick(_ id: UUID, _ edit: Bool) {
+        desk.selectSection(id, in: item)
         active = id
         if edit { editing = true }
     }

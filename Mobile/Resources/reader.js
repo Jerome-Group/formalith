@@ -35,6 +35,8 @@ let timer;
 function indexArticle(sections, parts) {
     stops = [];
     const items = [];
+    const labels = new Map();
+    for (const {label} of parts) if (label) labels.set(label, (labels.get(label) ?? 0) + 1);
     function add(node, title, caption, nested) {
         if (!node.id) node.id = "part-" + stops.length;
         stops.push(node);
@@ -50,7 +52,14 @@ function indexArticle(sections, parts) {
             add(section, headingText(section.querySelector(".prompt")), part.label);
         } else if (!i || part.label || part.role === "Heading") {
             const name = part.label || (part.role === "Heading" ? headingText(section.querySelector("h2")) : "Beginning");
-            add(section, name.slice(0, 140));
+            const paragraph = section.querySelector(".statement");
+            const lead = paragraph?.querySelector("strong:not(.statement-name), em:not(.statement-name)");
+            if (labels.get(name) > 1 && paragraph) {
+                const text = headingText(lead || paragraph).replace(statementName, "").trim();
+                add(section, text || name, text ? name : null);
+            } else {
+                add(section, name.slice(0, 140));
+            }
         }
         if (part.role === "Heading") return;
         for (const heading of headings) add(heading, headingText(heading), null, true);
@@ -63,6 +72,7 @@ function indexArticle(sections, parts) {
         }
     });
     window.webkit?.messageHandlers.outline?.postMessage(items);
+    return items;
 }
 
 function topOf(node) {
@@ -153,6 +163,7 @@ window.formalithRender = function (parts, size, anchor, layout = {}) {
         return section;
     });
     target.replaceChildren(...sections);
+    numberCitations(target);
     if (layout.heading) {
         const title = document.createElement("h1");
         setInline(title, layout.heading);

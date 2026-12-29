@@ -61,7 +61,7 @@ struct Preferences: View {
             }.onChange(of: access) { _, value in desk.access = AgentOptions.Access(rawValue: value) ?? .scoped }
             Text("Full access covers this workspace only. Scoped access asks before expanding the current context. Exclusions and review choices always apply. Running code needs permission. Enable public literature search separately for each request.")
                 .font(.callout).foregroundStyle(.secondary)
-            LabeledText("Instructions for every agent on this Mac", $instructions, "Teaching preferences, notation or working style", lines: 3)
+            LabeledText("Workspace chat instructions", $instructions, "Notation, pace or working style for chats on this Mac", lines: 3)
         }
     }
 

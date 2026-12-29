@@ -57,8 +57,16 @@ extension Question {
         return result
     }
 
+    private var requestsHintOnly: Bool {
+        normalized.contains(#/\b(?:(?:just|only) (?:a |one |the first |a single )?hint|hint only)\b/#)
+    }
+
+    private var requestsAction: Bool {
+        normalized.contains(#/(?:^|[,;.!?\n]|\b(?:and|then|also)\b)\s*(?:(?:can|could|would) you\s+)?(?:(?:please|also)\s+)?(?:create|add|save|file|record|edit|formalize|formalise|run|compute|calculate|plan|update|keep|attach|link)\b/#)
+    }
+
     var readOnly: Bool {
-        normalized.contains(#/\b(?:do not|don't|never) (?:save|edit|modify|change) (?:anything(?! else)|any files|the workspace)\b|\b(?:read[ -]only|no (?:edits|changes)(?: to the workspace)?|without (?:saving|editing) anything|(?:do not|don't|never) (?:save|edit)(?=[.!?,]|$))\b/#)
+        (requestsHintOnly && !requestsAction) || normalized.contains(#/\b(?:do not|don't|never) (?:save|edit|modify|change) (?:anything(?! else)|any files|the workspace)\b|\b(?:read[ -]only|no (?:edits|changes)(?: to the workspace)?|without (?:saving|editing) anything|(?:do not|don't|never) (?:save|edit)(?=[.!?,]|$))\b/#)
     }
 
     var limitsExtras: Bool {
@@ -103,7 +111,7 @@ extension Question {
     }
 
     var retainDraft: Bool {
-        !readOnly && !limitsExtras && !forbidsNotes && !normalized.contains(#/\b(?:do not|don't|never) (?:save|file|retain|record)\b|\bno (?:edits|notes|(?:new )?drafts)\b|\b(?:just (?:a |one )?hint|hint only|only a hint)\b/#)
+        mode != .hint && !requestsHintOnly && !readOnly && !limitsExtras && !forbidsNotes && !normalized.contains(#/\b(?:do not|don't|never) (?:save|file|retain|record)\b|\bno (?:edits|notes|(?:new )?drafts)\b/#)
     }
 }
 
