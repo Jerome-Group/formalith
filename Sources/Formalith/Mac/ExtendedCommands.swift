@@ -12,6 +12,22 @@ extension CommandService {
         switch request.command {
         case "exchange":
             return try await exchange(request, args: args, goal: goal)
+        case "suggest":
+            let target = try item()
+            guard target.revision == (try args.required("base")), let offset = Int(try args.required("offset")) else {
+                throw Problem.message("Use a current revision and a UTF-16 offset.")
+            }
+            let file = args.option("file") ?? target.record.content.project?.root
+            let query = try InsertionRequest(item: target, file: file, block: args.option("block").map(args.id), offset: offset)
+            var settings = AgentOptions.load()
+            if let model = args.option("model") { settings.suggestionsModel = model }
+            if let effort = args.option("effort") { settings.suggestionEffort = effort }
+            let suggestion = try await query.complete(options: settings)
+            try await prepare()
+            guard try library.get(target.id).revision == target.revision else {
+                throw Problem.message("The editor changed. Request a fresh suggestion.")
+            }
+            return try .success(suggestion)
         case "transcribe": return try await transcribe(request, args: args)
         case "models":
             let client = ProviderClient(codexExecutable: Device.codex)

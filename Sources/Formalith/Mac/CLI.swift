@@ -23,6 +23,7 @@ enum CLI {
       from compare. Push also requires --files JSON_ARRAY_OF_REVIEWED_PATHS.
     export ID NEW_DIRECTORY [--format original|json|bib|ris|pdf|reviewPDF|overleaf|bundle]
     Bundles include all inputs by default. Select files with --inputs JSON_ARRAY
+    suggest ID --base HASH --offset UTF16 [--file NAME | --block ID] [--model NAME] [--effort LEVEL]
     transcribe SOURCE_ID --base HASH --page N [--through LAST | --text TEXT | --remove]
     annotate SOURCE_ID --page N --quote TEXT --text IDEA [--goal ID]
     develop CALCULATION_ID --base HASH --type python|notebook
@@ -85,7 +86,7 @@ enum CLI {
             defer { withExtendedLifetime(lease) {} }
             _ = try library.reconcile()
             let service = CommandService(library: library, instance: lease.instance)
-            guard ["run", "calculate", "fix-build", "ask", "lean-goals", "backup", "import", "transcribe", "exchange", "merge"].contains(request.command) else {
+            guard ["run", "calculate", "fix-build", "ask", "lean-goals", "backup", "import", "suggest", "transcribe", "exchange", "merge"].contains(request.command) else {
                 return await service.handle(request)
             }
             let job = CommandJob(service, request)

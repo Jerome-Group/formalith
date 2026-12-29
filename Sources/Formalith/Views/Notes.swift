@@ -179,6 +179,9 @@ struct NotePage: View {
                 Glyph("Inline formula", "function") { cursor.surround("$", "$") }
                 Glyph("Fraction", "divide") { cursor.surround("\\frac{", "}{}") }
                 Spacer()
+                Glyph("Suggest insertion", "text.badge.plus") {
+                    cursor.assistance.request(item.id, desk: desk, cursor: cursor, block: block.id)
+                }
                 Glyph("Move up", "arrow.up") { note.blocks.swapAt(index, index - 1) }.disabled(index == 0)
                 Glyph("Move down", "arrow.down") { note.blocks.swapAt(index, index + 1) }.disabled(index + 1 >= note.blocks.count)
                 Glyph("Remove section", "trash") { remove(block) }.disabled(note.blocks.count == 1)
@@ -189,6 +192,8 @@ struct NotePage: View {
                           cursor: cursor, positionKey: block.id.uuidString, language: block.role == .equation ? "tex" : "md", onRun: { insert(.paragraph) })
                 .id(block.id).background(Color(nsColor: .textBackgroundColor))
                 .onAppear { DispatchQueue.main.async { cursor.text?.window?.makeFirstResponder(cursor.text) } }
+                .onDisappear { cursor.assistance.dismiss() }
+            InsertionBar(cursor)
         }
     }
 

@@ -288,13 +288,13 @@ final class Desk: ObservableObject {
         }
     }
 
-    func flush() throws {
+    func flush(assisted: UUID? = nil, by author: String = "You") throws {
         guard !dirty.isEmpty else { return }
         let lib = try store()
         for id in Array(dirty) {
             guard let current = state.current[id] else { throw Problem.message("Unsaved record unavailable.") }
             do {
-                let value = try lib.save(current.record, base: current.revision)
+                let value = try lib.save(current.record, base: current.revision, author: id == assisted ? author : "You")
                 dirty.remove(id)
                 accept(value)
             } catch {

@@ -217,6 +217,7 @@ public struct ProviderCompletion: Codable, Equatable, Sendable {
     public let execution: ProviderExecution
     public let text: String
     public let finishReason: String
+    public var reportedTokens: Int64? = nil
 }
 
 public enum ProviderEvent: Equatable, Sendable {

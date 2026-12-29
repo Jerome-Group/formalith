@@ -92,18 +92,15 @@ struct ProjectPage: View {
             }
         }
         .onChange(of: desk.location.anchor) { _, next in session.setup(item, anchor: next) }
-        .onChange(of: session.path) { _, _ in session.dismissSuggestion(); session.cancelInspection(); session.insight = nil }
+        .onChange(of: session.path) { _, _ in session.cursor.assistance.dismiss(); session.cancelInspection(); session.insight = nil }
         .onChange(of: project.files) { before, after in
             session.invalidateIfNeeded(project)
-            session.dismissSuggestion()
             if after[path] == nil { session.path = project.root }
             if manuscript && auto && before != after { session.queueBuild(item.id, desk: desk) }
             if proof && before != after { session.insight = nil }
             if proof && session.live { session.inspect(item, wait: true) }
-            if suggestions && trustedSuggestions && before[path] != after[path] && session.showing != .notebook {
-                session.suggest(item.id, desk: desk, wait: true)
-            }
         }
+        .onChange(of: trustedSuggestions) { _, active in if !active { session.cursor.assistance.dismiss() } }
         .onDisappear { session.pause() }
     }
 
@@ -138,7 +135,7 @@ struct ProjectPage: View {
             if proof { Glyph("Inspect goal at cursor", "scope", active: session.live) { execute(.inspect) } }
             Menu {
                 Button("Ask about selection") { ask() }
-                Button("Suggest insertion…") { session.suggest(item.id, desk: desk, wait: false) }
+                Button("Suggest insertion…") { session.cursor.assistance.request(item.id, desk: desk, cursor: session.cursor, file: path) }
                 if suggestions {
                     Toggle("Automatic suggestions for this document", isOn: $trustedSuggestions)
                 }
@@ -250,7 +247,11 @@ struct ProjectPage: View {
             if file?.text != nil {
                 EditorSurface(value: text, cursor: session.cursor, positionKey: path, language: (path as NSString).pathExtension.lowercased(),
                               wrap: wrap, fontSize: fontSize, completions: project.symbols, errors: errors,
-                              onRun: { execute(.run(nil, nil)) }).id(path)
+                              onTyping: {
+                                  if suggestions && trustedSuggestions {
+                                      session.cursor.assistance.request(item.id, desk: desk, cursor: session.cursor, file: path, automatic: true)
+                                  }
+                              }, onRun: { execute(.run(nil, nil)) }).id(path)
                     .background(Color(nsColor: .textBackgroundColor))
             } else if case .asset(let hash) = file {
                 if path.lowercased().hasSuffix(".pdf"), let lib = desk.library {
@@ -260,18 +261,7 @@ struct ProjectPage: View {
                     Spacer()
                 }
             }
-            if let suggestion = session.suggestion {
-                VStack(alignment: .leading, spacing: 7) {
-                    OutputText(text: suggestion.text)
-                    HStack {
-                        Text(suggestion.model).subhead()
-                        Spacer()
-                        Button("Dismiss") { session.dismissSuggestion() }
-                        Button("Insert") { session.insertSuggestion(in: item, desk: desk) }
-                            .keyboardShortcut(.return, modifiers: [.command, .option])
-                    }
-                }.padding(10).background(Color.chalk)
-            }
+            InsertionBar(session.cursor)
         }
     }
 
@@ -406,7 +396,7 @@ private struct ProjectStatus: View {
                     }.buttonStyle(.link)
                 }
             }
-            if session.suggesting || session.inspecting { ProgressView().controlSize(.mini) }
+            if session.inspecting { ProgressView().controlSize(.mini) }
             Spacer()
             if let input = desk.state.results(for: item.id).first?.1 {
                 let stale = input.input?.revision != item.revision || desk.dirty.contains(item.id)
@@ -416,7 +406,6 @@ private struct ProjectStatus: View {
                 .buttonStyle(.plain)
         }.padding(.horizontal, 11).frame(height: 28).background(Color.margin)
             .onChange(of: cursor.location) { _, _ in
-                if session.suggestion?.position != cursor.location && session.suggestion != nil { session.dismissSuggestion() }
                 if session.live { session.inspect(item, wait: true) }
             }
     }

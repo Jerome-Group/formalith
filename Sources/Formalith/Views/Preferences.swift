@@ -154,6 +154,8 @@ private struct ProviderSettings: View {
     @AppStorage("agent.model") private var model = ""
     @AppStorage("agent.apiModel") private var apiModel = ""
     @AppStorage("agent.suggestions") private var suggestions = ""
+    @AppStorage("agent.apiSuggestions") private var apiSuggestions = ""
+    @AppStorage("agent.suggestionEffort") private var suggestionEffort = "low"
     @AppStorage("agent.effort") private var effort = ""
     @State private var secret = ""
     @State private var status = ""
@@ -196,7 +198,29 @@ private struct ProviderSettings: View {
                     ForEach(advertised?.efforts ?? ["low", "medium", "high", "xhigh"], id: \.self) { Text($0) }
                 }
             }
-            LabeledText("Suggestion model", $suggestions, "Use main model")
+            HStack {
+                LabeledText("Suggestion model", api ? $apiSuggestions : $suggestions, "Use main model")
+                if !models.isEmpty {
+                    Menu("Choose") {
+                        ForEach(models, id: \.id) { entry in
+                            Button(entry.displayName) {
+                                if api { apiSuggestions = entry.id }
+                                else { suggestions = entry.id; suggestionEffort = entry.efforts.first ?? "" }
+                            }
+                        }
+                    }.fixedSize()
+                }
+            }
+            if !api {
+                let picked = suggestions.isEmpty ? model : suggestions
+                let entry = models.first { $0.id == picked || (picked.isEmpty && $0.isDefault) }
+                Picker("Suggestion effort", selection: $suggestionEffort) {
+                    Text("Model default").tag("")
+                    ForEach(entry?.efforts ?? ["low", "medium", "high", "xhigh"], id: \.self) { Text($0) }
+                }
+            }
+            Text("Suggestions use a short excerpt from this file or note section, without chat history or tools. A 15-second timeout limits the wait. Insert each suggestion explicitly.")
+                .font(.callout).foregroundStyle(.secondary)
             HStack {
                 Button("Check account and list models") { load() }.disabled(loading)
                 if loading { ProgressView().controlSize(.small) }

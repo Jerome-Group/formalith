@@ -300,6 +300,7 @@ struct Turn: Codable, Identifiable, Hashable, Sendable {
     var status = Status.started
     var trace = ""
     var provider = ""
+    var reportedTokens: Int64?
     var request: String?
     var context: [Reference] = []
     var tools: [String] = []

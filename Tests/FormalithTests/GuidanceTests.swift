@@ -3,6 +3,24 @@ import XCTest
 @testable import Formalith
 
 final class GuidanceTests: XCTestCase {
+    func testInsertionExcerptsRespectTheSelectedSectionAndUnicodeBoundaries() throws {
+        let left = String(repeating: "𝕊ℚ", count: 820)
+        let right = String(repeating: "∑", count: 555)
+        let selected = Block(text: left + right)
+        let record = Record(title: "Operators", content: .note(Note(blocks: [Block(text: "Other"), selected])))
+        let saved = Saved(record: record, revision: "base", date: Date(), author: "You")
+        func request(_ offset: Int) throws -> InsertionRequest {
+            try InsertionRequest(item: saved, file: nil, block: selected.id, offset: offset)
+        }
+        let result = try request(left.utf16.count)
+        XCTAssertTrue(left.hasSuffix(result.before))
+        XCTAssertTrue(right.hasPrefix(result.after))
+        XCTAssertLessThanOrEqual(result.before.utf8.count + result.after.utf8.count, 5750)
+        XCTAssertEqual(result.target.block, selected.id)
+        XCTAssertThrowsError(try request(1))
+        XCTAssertThrowsError(try request(.max))
+    }
+
     func testExerciseCarriesWorkAndKeepsUnopenedMaterialOutOfContext() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }

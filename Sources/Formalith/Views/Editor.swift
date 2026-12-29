@@ -8,6 +8,7 @@ final class EditorCursor: ObservableObject {
     @Published var location = 0
     weak var text: CodeTextView?
     var pendingLine: Int?
+    let assistance = EditorAssistance()
     private var selections: [String: NSRange] = [:]
 
     func attach(_ view: CodeTextView, key: String) {
@@ -16,8 +17,13 @@ final class EditorCursor: ObservableObject {
         let value = view.string as NSString
         let range = selections[key] ?? NSRange(location: 0, length: 0)
         let valid = NSMaxRange(range) <= value.length ? range : NSRange(location: value.length, length: 0)
-        let selection = valid.length > 0 ? value.rangeOfComposedCharacterSequences(for: valid) : valid
-        view.setSelectedRange(selection)
+        view.setSelectedRange(Self.validSelection(valid, in: value))
+    }
+
+    static func validSelection(_ range: NSRange, in value: NSString) -> NSRange {
+        if range.length > 0 { return value.rangeOfComposedCharacterSequences(for: range) }
+        guard range.location < value.length else { return NSRange(location: value.length, length: 0) }
+        return NSRange(location: value.rangeOfComposedCharacterSequence(at: range.location).location, length: 0)
     }
 
     func update(_ view: NSTextView) {
@@ -26,6 +32,7 @@ final class EditorCursor: ObservableObject {
         let value = view.string as NSString
         guard range.location != NSNotFound, NSMaxRange(range) <= value.length else { return }
         if let key = text?.key { selections[key] = range }
+        if location != range.location || range.length != 0 { assistance.dismiss() }
         let before = value.substring(to: range.location) as NSString
         let row = before.components(separatedBy: "\n").count
         let offset = before.range(of: "\n", options: .backwards)
@@ -112,9 +119,26 @@ final class CodeTextView: NSTextView {
     var key = ""
     var words: [String] = []
     var onRun: (() -> Void)?
+    var ghost: Insertion? { didSet { needsDisplay = true } }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard let ghost, let window, let font, !hasMarkedText(),
+              selectedRange() == NSRange(location: ghost.offset, length: 0),
+              let line = ghost.text.split(separator: "\n", omittingEmptySubsequences: false).first,
+              !line.isEmpty else { return }
+        let source = string as NSString
+        guard ghost.offset == source.length || (ghost.offset < source.length && source.character(at: ghost.offset) == 10) else { return }
+        let caret = convert(window.convertFromScreen(firstRect(forCharacterRange: selectedRange(), actualRange: nil)), from: nil)
+        let width = visibleRect.maxX - caret.minX - 5
+        guard width > 28 else { return }
+        let box = NSRect(x: caret.minX + 1, y: caret.minY, width: width, height: caret.height)
+        (String(line) as NSString).draw(with: box, options: [.truncatesLastVisibleLine],
+                                       attributes: [.font: font, .foregroundColor: NSColor.secondaryLabelColor])
+    }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if event.modifierFlags.intersection(.deviceIndependentFlagsMask).contains(.command),
+        if event.modifierFlags.intersection([.command, .control, .shift, .option]) == .command,
            event.keyCode == 36, let onRun, window?.firstResponder === self { onRun(); return true }
         return super.performKeyEquivalent(with: event)
     }
@@ -147,6 +171,7 @@ struct EditorSurface: NSViewRepresentable {
     var fontSize: CGFloat = TextSize.editor
     var completions: [String] = []
     var errors: Set<Int> = []
+    var onTyping: (() -> Void)?
     var onRun: (() -> Void)?
 
     func makeCoordinator() -> Delegate { Delegate(self) }
@@ -216,11 +241,11 @@ struct EditorSurface: NSViewRepresentable {
             let start = min(view.selectedRange().location, value.utf16.count)
             delegate.applying = true
             view.string = value
-            view.setSelectedRange(NSRange(location: start, length: 0))
+            view.setSelectedRange(EditorCursor.validSelection(NSRange(location: start, length: 0), in: value as NSString))
             view.undoManager?.removeAllActions(withTarget: view)
             delegate.applying = false
             delegate.paint(view)
-            DispatchQueue.main.async { cursor.update(view) }
+            DispatchQueue.main.async { cursor.assistance.dismiss(); cursor.update(view) }
         } else if repaint { delegate.paint(view) }
     }
 
@@ -258,8 +283,10 @@ struct EditorSurface: NSViewRepresentable {
 
         func textDidChange(_ notification: Notification) {
             guard !applying, let view = notification.object as? CodeTextView else { return }
+            parent.cursor.assistance.dismiss()
             parent.value = view.string
             parent.cursor.update(view)
+            if !parent.cursor.assistance.inserting { parent.onTyping?() }
             redraw?.cancel()
             redraw = Task { [weak self, weak view] in
                 do { try await Task.sleep(for: .milliseconds(90)) } catch { return }

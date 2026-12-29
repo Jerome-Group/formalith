@@ -244,6 +244,7 @@ final class CodexWire: @unchecked Sendable {
         ])
         let turnRPC = try begin("turn/start", turnParams, evidence: (request, .codexTurn, emitter))
         var execution: ProviderExecution?
+        var reportedTokens: Int64?
         var finalMessages: [String] = []
         var streamedText = ""
         var handledCalls: [String: ProviderToolResult] = [:]
@@ -278,6 +279,8 @@ final class CodexWire: @unchecked Sendable {
                   observedTurnID != nil, observedTurnID == execution.turnID else { continue }
 
             switch frame["method"].string {
+            case "thread/tokenUsage/updated":
+                reportedTokens = params["tokenUsage"]["total"]["totalTokens"].integer ?? reportedTokens
             case "model/rerouted":
                 throw ProviderError.modelRejected
             case "item/agentMessage/delta":
@@ -316,7 +319,7 @@ final class CodexWire: @unchecked Sendable {
                 switch params["turn"]["status"].string {
                 case "completed":
                     let text = finalMessages.isEmpty ? streamedText : finalMessages.joined(separator: "\n\n")
-                    emitter.yield(.completed(.init(execution: execution, text: text, finishReason: "completed")))
+                    emitter.yield(.completed(.init(execution: execution, text: text, finishReason: "completed", reportedTokens: reportedTokens)))
                     return
                 case "interrupted": throw CancellationError()
                 default: throw ProviderError.protocolFailure("Codex could not complete the turn. Check model and account access.")

@@ -254,6 +254,10 @@ private struct TurnView: View {
                         }
                     }
                     Spacer()
+                    if let tokens = turn.reportedTokens {
+                        Text("\(tokens.formatted()) tokens").font(.caption2).foregroundStyle(.secondary)
+                            .help("Token total reported for this Codex thread. Billing and plan usage may differ.")
+                    }
                     Text(turn.date, style: .time).font(.caption2).foregroundStyle(.tertiary)
                 }
             }

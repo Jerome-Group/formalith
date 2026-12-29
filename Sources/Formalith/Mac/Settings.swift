@@ -79,6 +79,7 @@ struct AgentOptions: Sendable {
     var route: ProviderRoute = .codexChatGPT
     var instructions = ""
     var suggestionsModel: String?
+    var suggestionEffort: String?
 
     static func load() -> AgentOptions {
         let defaults = UserDefaults.standard
@@ -89,11 +90,14 @@ struct AgentOptions: Sendable {
         options.reviewDrafts = defaults.bool(forKey: "agent.drafts")
         options.instructions = Device.option("agent.instructions") ?? ""
         options.suggestionsModel = Device.option("agent.suggestions")
+        options.suggestionEffort = (defaults.string(forKey: "agent.suggestionEffort") ?? "low").nonempty
         if defaults.bool(forKey: "agent.useAPI") {
             let configured = Device.option("agent.endpoint") ?? "https://api.openai.com/v1"
             let endpoint = URL(string: configured) ?? URL(fileURLWithPath: "/invalid-endpoint")
             options.route = .openAICompatible(OpenAIEndpoint(baseURL: endpoint))
             options.model = Device.option("agent.apiModel")
+            options.suggestionsModel = Device.option("agent.apiSuggestions")
+            options.suggestionEffort = nil
             options.effort = nil
         }
         return options

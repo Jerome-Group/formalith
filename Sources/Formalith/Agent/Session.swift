@@ -85,6 +85,7 @@ struct Session: Sendable {
                 case .completed(let completion):
                     turn.provider = Self.provider(completion.execution)
                     turn.answer = completion.text
+                    turn.reportedTokens = completion.reportedTokens
                     turn.trace = [completion.execution.sessionID, completion.execution.turnID, completion.finishReason].compactMap { $0 }.joined(separator: " · ")
                     completed = true
                 }
