@@ -4,6 +4,7 @@ import Providers
 struct AgentPane: View {
     @EnvironmentObject var desk: Desk
     var expanded = false
+    var starting = false
     @AppStorage("agent.font") private var chatSize = TextSize.conversation
     @State private var annotate = false
     @State private var preload = 12
@@ -17,6 +18,43 @@ struct AgentPane: View {
     private var original: Bool { desk.replyingTo != nil || desk.attachment.flatMap { desk.state.current[$0.record] }?.kind == .source }
 
     var body: some View {
+        Group {
+            if starting { start }
+            else { discussion }
+        }
+            .onChange(of: desk.focusMessage, initial: true) { _, wantsFocus in
+                if wantsFocus {
+                    desk.focusMessage = false
+                    DispatchQueue.main.async { typing = true }
+                }
+            }
+            .onChange(of: desk.attachment) { _, updated in
+                if updated != nil { typing = true; annotate = desk.replyingTo != nil }
+            }
+    }
+
+    private var start: some View {
+        PaperScroll(maxWidth: 685) {
+            VStack(alignment: .leading, spacing: 9) {
+                Brand(size: 38)
+                Text("What would you like to understand?").serif(29)
+                Text("Ask a question, paste an exercise or bring in a paper. You can ask for a study plan as you go.")
+                    .foregroundStyle(.secondary).lineSpacing(3)
+            }.padding(.top, max(0, (desk.viewport.height - 710) * 0.27)).padding(.horizontal, 10)
+            VStack(spacing: 2) {
+                composer
+                ChatModels()
+            }
+            HStack(spacing: 14) {
+                Button { desk.chooseImport() } label: { Label("Import", systemImage: "square.and.arrow.down") }
+                Button("Find literature") { desk.visit(.discover) }
+                Button("Add worked example") { desk.addExample() }
+                    .help("Add a reading, a proof and a computation about multiplying cosets")
+            }.buttonStyle(.link).padding(.horizontal, 10)
+        }.onAppear { DispatchQueue.main.async { typing = true } }
+    }
+
+    private var discussion: some View {
         VStack(spacing: 0) {
             HStack(spacing: 5) {
                 Menu {
@@ -50,6 +88,14 @@ struct AgentPane: View {
             }
             Divider()
             messages
+            if let ref = desk.openMaterial {
+                HStack(spacing: 5) {
+                    Image(systemName: "viewfinder")
+                    Text("Using " + desk.state.caption(ref)).font(.caption).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 0)
+                    Glyph("Exclude document", "xmark") { desk.excludedContext.insert(ref.record) }
+                }.padding(.horizontal, 12).padding(.vertical, 2).foregroundStyle(Color.jade).background(Color.chalk)
+            }
             if !desk.extraContext.isEmpty || desk.attachment != nil {
                 ViewThatFits(in: .vertical) {
                     attached.fixedSize(horizontal: false, vertical: true)
@@ -59,15 +105,6 @@ struct AgentPane: View {
             }
             composer
         }.background(expanded ? Color.parchment : Color(nsColor: .textBackgroundColor).opacity(0.65))
-            .onChange(of: desk.focusMessage, initial: true) { _, wantsFocus in
-                if wantsFocus {
-                    desk.focusMessage = false
-                    DispatchQueue.main.async { typing = true }
-                }
-            }
-            .onChange(of: desk.attachment) { _, updated in
-                if updated != nil { typing = true; annotate = desk.replyingTo != nil }
-            }
     }
 
     private var studyMenu: some View {
@@ -154,24 +191,34 @@ struct AgentPane: View {
     private var introduction: some View {
         VStack(alignment: .leading, spacing: 13) {
             Brand(size: 33).padding(.top, 25)
-            Text("Work through it").serif(22)
-            Text(desk.goal == nil ? "Select a passage, or attach a note or project to give the agent context." :
-                    "This chat starts with the current goal, notation, decisions and open questions. A new message starts a new task.")
-                .foregroundStyle(.secondary).lineSpacing(3)
-            if let goal = desk.goal { Button(desk.state.name(goal)) { desk.visit(.item(goal)) }.buttonStyle(.link).lineLimit(2) }
-            Divider()
-            ForEach([TutorMode.teach, .example, .proof], id: \.self) { preset in
-                let label = preset == .teach ? "Explain the point of this step" : preset == .example ? "Show me with numbers" : "Check the missing assumption"
-                Button {
-                    desk.mode = preset
-                    desk.composer = label + ". "
-                    if desk.attachment == nil, let item = desk.selected, item.kind != .conversation { desk.attachment = item.ref }
-                    typing = true
-                } label: {
-                    Label(label, systemImage: "arrow.up.left").font(.callout).multilineTextAlignment(.leading)
-                }.buttonStyle(.plain).foregroundStyle(Color.jade)
+            Text(desk.openMaterial == nil ? "Ask a question" : "Read together").serif(22)
+            if let goal = desk.goal {
+                Button(desk.state.name(goal)) { desk.visit(.item(goal)) }.buttonStyle(.link).lineLimit(2)
+            }
+            if desk.access == .scoped && desk.attachment == nil {
+                Text("Attach a passage or document to read it in this chat.").foregroundStyle(.secondary)
+            }
+            if desk.composer.isEmpty {
+                Divider()
+                if desk.openMaterial?.page != nil {
+                    draft("Study in order", "Make an editable plan from the sections of this text. Teach me in order, starting at the first definition. Cite each passage.")
+                    draft("Explain this page", "Explain this page from its definitions. Use a small example and show why each step matters.")
+                } else {
+                    draft("Explain the point of this step")
+                    draft("Show me with numbers")
+                }
+                draft("Check my attempt", "Check my attempt and tell me where I first need another assumption. Leave the solution to me. ")
             }
         }.padding(5)
+    }
+
+    private func draft(_ label: String, _ request: String? = nil) -> some View {
+        Button {
+            desk.composer = request ?? label + ". "
+            typing = true
+        } label: {
+            Label(label, systemImage: "arrow.up.left").font(.callout).multilineTextAlignment(.leading)
+        }.buttonStyle(.plain).foregroundStyle(Color.jade)
     }
 
     private var attached: some View {

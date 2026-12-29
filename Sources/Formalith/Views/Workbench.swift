@@ -67,7 +67,9 @@ private struct Destination: View {
     @EnvironmentObject var desk: Desk
     var body: some View {
         switch desk.location.screen {
-        case .home: Dashboard()
+        case .home:
+            if desk.starting { AgentPane(expanded: true, starting: true) }
+            else { Dashboard() }
         case .collection(let kind): CollectionPage(collection: kind)
         case .item(let id):
             if let item = desk.state.current[id] { DocumentPage(item: item) }
@@ -230,7 +232,7 @@ private struct WorkspaceBar: View {
             }
             if desk.focusMode { Button("Exit focus") { desk.focusMode = false }.buttonStyle(.link) }
             ArrangementMenu()
-            if desk.selected?.kind != .conversation { Glyph("Toggle inspector", "sidebar.right", active: desk.inspect) { desk.inspect.toggle() } }
+            if !desk.starting, desk.selected?.kind != .conversation { Glyph("Toggle inspector", "sidebar.right", active: desk.inspect) { desk.inspect.toggle() } }
         }.padding(.horizontal, 12).frame(height: 37).background(Color.margin)
     }
 }
@@ -241,7 +243,7 @@ struct NewMenu: View {
     var body: some View {
         Menu {
             ForEach(kinds, id: \.self) { kind in
-                Button { desk.panel = .create(kind) } label: { Label(kind.label, systemImage: kind.symbol) }
+                Button { desk.begin(kind) } label: { Label(kind.label, systemImage: kind.symbol) }
             }
             if kinds.contains(.manuscript) {
                 Divider()

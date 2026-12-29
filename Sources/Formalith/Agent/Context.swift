@@ -21,7 +21,7 @@ struct ContextManifest: Codable, Sendable {
     var headsAtLaunch: [UUID: String]?
     var omitted = 0
     var excluded: Set<UUID>?
-    var policyVersion: Int? = 6
+    var policyVersion: Int? = 7
     var textDigest: String?
     var citations: [Citation]?
 
@@ -233,7 +233,8 @@ extension LibraryState {
                     text += "\nMatching unit: \(unit.title), \(unit.label)"
                     if ref.unit == nil { ref.unit = unit.id; ref.page = unit.first }
                 }
-                for unit in source.units.filter({ $0.id != relevance.unit && $0.id != ref.unit }).prefix(24) {
+                if !source.units.isEmpty { text += "\nOutline (PDF pages, in source order):" }
+                for unit in source.units.prefix(24) {
                     text += "\n\(unit.label) · \(unit.title)"
                 }
             case .relation(let link):

@@ -108,7 +108,9 @@ extension Desk {
     }
 
     var display: WorkspaceLayout {
-        WorkspaceLayout(size: viewport, choices: panelChoices, document: selected?.kind, pair: sideDocument != nil,
+        var choices = panelChoices
+        if starting { choices.inspector = false }
+        return WorkspaceLayout(size: viewport, choices: choices, document: selected?.kind, pair: sideDocument != nil,
                         screen: location.screen, focus: focusMode)
     }
 

@@ -122,8 +122,10 @@ extension Desk {
 
     func modelChat() throws -> UUID {
         if let chat, chat.record.belongs(to: goal) { return chat.id }
+        let expand = starting
         let item = try add(Record.make(kind: .conversation, title: "New chat", goal: goal), navigate: false)
         activeChat = item.id
+        if expand { visit(.item(item.id)) }
         return item.id
     }
 }

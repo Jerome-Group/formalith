@@ -83,13 +83,15 @@ extension Desk {
         guard let text = (override ?? composer).nonempty else { return }
         attempt {
             try flush()
-            _ = try modelChat()
+            let material = nextContext.selection
+            let idToOpen = try modelChat()
+            if location.screen == .home { visit(.item(idToOpen), goal: goal) }
             guard let chat, activity[chat.id] == nil else { throw Problem.message("Wait for this response, or start a separate conversation.") }
             var options = AgentOptions.load()
             options.applyModels(workspace: try store().id, chat: chat.id, project: modelProject, goal: modelGoal)
             options.access = access
             options.literature = literature
-            let question = Question(chat: chat.id, goal: goal ?? chat.record.goals.first, text: text, mode: mode, selection: attachment,
+            let question = Question(chat: chat.id, goal: goal ?? chat.record.goals.first, text: text, mode: mode, selection: material,
                                     additional: extraContext, excluded: excludedContext, annotate: annotate,
                                     replyingTo: annotate ? replyingTo : nil,
                                     companions: visibleReadings, options: options,
@@ -128,9 +130,15 @@ extension Desk {
             }) { [self] library in
                 let answer = try await Session(library: library, hooks: hooks).ask(question)
                 if activeChat == id, goal == nil, let created = answer.conversation.record.goals.first,
-                   composer.isEmpty, attachment == nil, location.screen == .home || location.screen == .item(id) {
-                    visit(.item(created))
-                    chooseChat(answer.conversation, expanded: false)
+                   composer.isEmpty, attachment == nil, extraContext.isEmpty, excludedContext.isEmpty {
+                    if location.screen == .home || location.screen == .item(id) {
+                        visit(.item(created))
+                        chooseChat(answer.conversation, expanded: false)
+                    } else if let material, selected?.id == material.record,
+                              selected?.record.goals.contains(created) == true {
+                        visit(location.screen, goal: created, anchor: location.anchor)
+                        chooseChat(answer.conversation, expanded: false)
+                    }
                 }
                 if answer.conversation.id != id { tell("Response saved in \(answer.conversation.title)") }
                 if answer.turn.status == .failed { tell("Agent stopped · \(answer.turn.trace)") }

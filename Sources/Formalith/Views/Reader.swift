@@ -85,7 +85,10 @@ struct ReaderPage: View {
             bookmark.sourceTitle = nil
             if let data = try? Codec.encode(bookmark) { UserDefaults.standard.set(data, forKey: bookmarkKey) }
         }
-        .onChange(of: reader.page) { _, page in UserDefaults.standard.set(page, forKey: positionKey) }
+        .onChange(of: reader.page) { _, page in
+            UserDefaults.standard.set(page, forKey: positionKey)
+            desk.readingPages[item.id] = page
+        }
     }
 
     private var tools: some View {
@@ -328,6 +331,7 @@ struct ReaderPage: View {
                     .flatMap { try? Codec.decode(Reference.self, $0) }
                     .flatMap { $0.record == item.id && $0.page == start ? item.readingLocation(for: $0) : nil }
                 let anchor = desk.location.anchor.flatMap { item.readingLocation(for: $0) } ?? stored
+                desk.readingPages[item.id] = anchor?.page ?? max(1, start)
                 reader.load(data, page: start, anchor: anchor.map(item.readingAnchor))
                 reader.updateMarks(marks)
             } else if ["txt","md","tex","csv","org","rst"].contains((source.filename as NSString).pathExtension.lowercased()) {

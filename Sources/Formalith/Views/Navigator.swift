@@ -124,7 +124,7 @@ struct Navigator: View {
         if rows.isEmpty && !desk.state.records(kind).isEmpty {
             Button("No matches · Edit filters") { desk.panel = .navigator }.buttonStyle(.link).padding(.leading, 9)
         } else if rows.isEmpty {
-            Button { desk.panel = .create(kind) } label: {
+            Button { desk.begin(kind) } label: {
                 Label(kind == .goal ? "Add a goal" : "Add a subject", systemImage: "plus").foregroundStyle(.secondary)
             }.buttonStyle(.plain).padding(.horizontal, 9).padding(.vertical, 6)
         } else {

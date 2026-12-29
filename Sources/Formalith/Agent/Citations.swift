@@ -129,7 +129,7 @@ extension Saved {
         return ref
     }
 
-    fileprivate func pageTargets(number: Int?, physical: Bool, section: String?) -> [Reference] {
+    func pageTargets(number: Int?, physical: Bool, section: String?) -> [Reference] {
         guard let source = record.content.source, source.pages > 0 else { return [] }
         let positions: [Int]
         if let number {

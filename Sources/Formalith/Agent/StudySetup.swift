@@ -5,6 +5,7 @@ struct StudyHome {
     let goal: UUID
     let subjects: [UUID]
     let pending: Bool
+    let reading: Reference?
 }
 
 extension WorkspaceTools {
@@ -25,23 +26,36 @@ extension WorkspaceTools {
             return home.pending ? "Awaiting review of the study plan." : try describe(library.get(home.goal))
         }
         let state = try library.read()
-        let source = try context.selection.map { try library.dereference($0) }
+        let material = try await studyMaterial(input, reason: reason)
+        let source = material?.item
         let reading = source?.record.content.source
-        let plan = try steps.enumerated().map { offset, line in
-            let parts = line.components(separatedBy: " | ")
-            let page = Int(parts.first ?? "")
-            var ref: Reference?
-            if let page, parts.count > 1 {
-                guard let source, let reading, (1...reading.pages).contains(page) else {
-                    throw Problem.message("Use a PDF page of the attached edition, or omit the page prefix.")
-                }
-                ref = source.reference(page: page, unit: reading.uniqueUnit(on: page, preferred: context.selection?.unit)?.id)
-            } else if offset == 0 {
-                ref = context.selection
+        let plan: [Milestone]
+        if steps == ["@sections"] {
+            guard let source, let reading, !reading.units.isEmpty, reading.units.count <= 80 else {
+                throw Problem.message("Choose a source with 1–80 sections, or name the desired steps and PDF pages.")
             }
-            let name = page != nil && parts.count > 1 ? parts.dropFirst().joined(separator: " | ") : line
-            guard let name = name.nonempty else { throw Problem.message("Give each step a title.") }
-            return Milestone(title: name, reason: reason, source: ref, author: "Agent")
+            plan = try reading.units.map { unit in
+                let ref = source.reference(page: unit.first, unit: unit.id)
+                guard source.contains(ref) else { throw Problem.message("The outline has an unavailable section.") }
+                return Milestone(title: unit.title, reason: reason, source: ref, author: "Agent")
+            }
+        } else {
+            plan = try steps.enumerated().map { offset, line in
+                let parts = line.components(separatedBy: " | ")
+                let prefix = parts.count > 1 ? parts[0].trimmed : ""
+                let page = Int(prefix)
+                let section = line.firstMatch(of: #/§\s*(\d+(?:\.\d+)*)\b/#).map { String($0.1) }
+                let usesPrefix = page != nil || prefix.hasPrefix("§")
+                guard let name = (usesPrefix ? parts.dropFirst().joined(separator: " | ") : line).nonempty else {
+                    throw Problem.message("Give each step a title.")
+                }
+                var ref: Reference?
+                if page != nil || section != nil {
+                    ref = try material?.target(page: page, section: section)
+                    if ref == nil { throw Problem.message("Supply the source record for a page or section.") }
+                } else if offset == 0 { ref = material?.reference }
+                return Milestone(title: name, reason: reason, source: ref, author: "Agent")
+            }
         }
 
         var existing: Saved?
@@ -86,7 +100,7 @@ extension WorkspaceTools {
         } else {
             saved = try await publish(record, target: existing?.ref, reason: reason, role: "plan")
         }
-        home = StudyHome(goal: record.id, subjects: subjects, pending: saved.kind == .proposal)
+        home = StudyHome(goal: record.id, subjects: subjects, pending: saved.kind == .proposal, reading: material?.reference)
         if let source, reading != nil, source.revision == state.current[source.id]?.revision,
            !source.record.goals.contains(record.id) {
             var filed = source.record
@@ -114,7 +128,14 @@ extension WorkspaceTools {
         let title = try input.requiredValue("title")
         let prompt = try input.requiredValue("prompt")
         let hints = (input["hints"].string ?? "").split(separator: "\n").compactMap { String($0).nonempty }
-        let exercise = Exercise(prompt: prompt, hints: hints, source: context.selection)
+        let material = try await studyMaterial(input, reason: reason)
+        let raw = input["page"].string?.nonempty
+        let page = raw.flatMap(Int.init)
+        let section = input["section"].string?.replacingOccurrences(of: "§", with: "").nonempty
+        guard raw == nil || page != nil else { throw Problem.message("Use a numbered PDF page.") }
+        guard material != nil || page == nil && section == nil else { throw Problem.message("Choose a source for this exercise.") }
+        let ref = try material?.target(page: page, section: section)
+        let exercise = Exercise(prompt: prompt, hints: hints, source: ref)
         let record = Record(title: title, content: .exercise(exercise), goals: goalIDs)
         return try await saveDraft(record, reason: reason)
     }
@@ -131,5 +152,37 @@ extension WorkspaceTools {
             return "Already in this study. " + describe(same)
         }
         return try await describe(publish(record, reason: reason, role: "draft"))
+    }
+}
+
+private struct StudyMaterial {
+    let item: Saved
+    let reference: Reference
+
+    func target(page: Int?, section: String?) throws -> Reference {
+        guard page != nil || section != nil else { return reference }
+        let choices = item.pageTargets(number: page, physical: true, section: section)
+        guard choices.count == 1, let target = choices.first, item.contains(target) else {
+            throw Problem.message("Choose a single PDF page and a section containing that page in the supplied source.")
+        }
+        return target
+    }
+}
+
+private extension WorkspaceTools {
+    func studyMaterial(_ input: ProviderJSON, reason: String) async throws -> StudyMaterial? {
+        let anchor = home?.reading ?? context.selection
+        if let key = input["record"].string?.nonempty {
+            guard let id = UUID(uuidString: key), available(id) else { throw Problem.message("Choose an available source.") }
+            if id != anchor?.record {
+                let item = try await read(id, reason: reason)
+                guard item.kind == .source else { throw Problem.message("Choose a source record.") }
+                return StudyMaterial(item: item, reference: item.ref)
+            }
+        }
+        guard let anchor else { return nil }
+        let item = try library.dereference(anchor)
+        guard item.contains(anchor) else { throw Problem.message("This study reference is no longer available.") }
+        return StudyMaterial(item: item, reference: anchor)
     }
 }

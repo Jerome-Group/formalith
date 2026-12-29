@@ -29,8 +29,15 @@ final class Desk: ObservableObject {
     @Published var panel: Panel?
     @Published var focusMessage = false
 
+    var starting: Bool { location.screen == .home && state.current.isEmpty }
+
+    func begin(_ kind: Kind) {
+        if kind == .conversation { newChat(expanded: true) }
+        else { panel = .create(kind) }
+    }
+
     func focusAgent() {
-        if selected?.kind != .conversation { inspect = true; inspector = .chat }
+        if !starting, selected?.kind != .conversation { inspect = true; inspector = .chat }
         focusMessage = true
     }
     @Published var notice: Notice?
@@ -49,8 +56,29 @@ final class Desk: ObservableObject {
         didSet { if let ref = replyingTo, !extraContext.contains(ref.record) { replyingTo = nil } }
     }
     @Published var excludedContext: Set<UUID> = []
+    @Published var readingPages = [UUID: Int]()
+
+    var openMaterial: Reference? {
+        guard access == .full, attachment == nil, extraContext.isEmpty, retryOf == nil, let item = selected,
+              !item.record.archived, !excludedContext.contains(item.id), !item.record.refers(to: excludedContext) else { return nil }
+        let anchor = location.anchor.flatMap { $0.record == item.id ? $0 : nil }
+        switch item.record.content {
+        case .source(let source):
+            guard source.pages > 0 else { return item.ref }
+            let page = min(max(1, readingPages[item.id] ?? anchor?.page ?? 1), source.pages)
+            return item.reference(page: page, unit: source.uniqueUnit(on: page, preferred: anchor?.unit)?.id)
+        case .note(let note):
+            let block = note.blocks.first { $0.id == activeBlock } ?? note.blocks.first { $0.id == anchor?.block }
+            return item.reference(block: block?.id)
+        case .project(let project):
+            return item.reference(file: anchor?.file ?? project.root, line: anchor?.line)
+        case .exercise, .result, .annotation: return item.ref
+        default: return nil
+        }
+    }
+
     var nextContext: ContextRequest {
-        ContextRequest(goal: goal, selection: attachment, chat: activeChat,
+        ContextRequest(goal: modelGoal, selection: attachment ?? openMaterial, chat: activeChat,
                        additional: extraContext, excluded: excludedContext, companions: readAlong, question: composer.trimmed,
                        fullWorkspace: access == .full)
     }
@@ -202,6 +230,7 @@ final class Desk: ObservableObject {
                 extraContext = []
                 excludedContext = []
                 activeBlock = nil
+                readingPages = [:]
                 unsent = [:]
                 chatPositions = [:]
                 retryOf = nil

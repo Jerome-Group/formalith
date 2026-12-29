@@ -132,7 +132,7 @@ private struct DeskCommands: Commands {
             Button("New Chat") { desk.newChat() }.keyboardShortcut("n", modifiers: [.command, .shift]).disabled(desk.library == nil)
             Menu("New") {
                 ForEach(Kind.creatable, id: \.self) { kind in
-                    Button(kind.label + "…") { desk.panel = .create(kind) }
+                    Button(kind.label + "…") { desk.begin(kind) }
                 }
             }.disabled(desk.library == nil)
             Button("Import from Overleaf or Git…") { desk.panel = .exchange(nil) }.disabled(desk.library == nil)
