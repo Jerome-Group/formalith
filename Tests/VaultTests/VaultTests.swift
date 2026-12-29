@@ -93,7 +93,7 @@ final class VaultTests: XCTestCase {
         XCTAssertEqual(try local.history(record), [first])
 
         let fourth = try local.save(record: record, payload: Data("4".utf8), base: first.id)
-        let merged = try local.merge(from: remote.root)
+        let merged = try local.mergeAvailable(from: remote.root)
         XCTAssertEqual(merged.pending, [])
         XCTAssertEqual(merged.current[record], first)
         XCTAssertEqual(merged.conflicts[record]?.map(\.id), [third.id, fourth.id].sorted())
@@ -144,7 +144,7 @@ final class VaultTests: XCTestCase {
         let remote = try copy(local)
         let one = try local.save(record: record, payload: Data("{\"field\":true}".utf8), base: initial.id)
         let two = try remote.save(record: record, payload: Data("{\"field\":1}".utf8), base: initial.id)
-        let snapshot = try local.merge(from: remote.root)
+        let snapshot = try local.mergeAvailable(from: remote.root)
         XCTAssertEqual(snapshot.current[record], initial)
         XCTAssertEqual(snapshot.conflicts[record]?.map(\.id), [one.id, two.id].sorted())
         XCTAssertThrowsError(try local.save(record: record, payload: one.payload, base: one.id))
@@ -157,7 +157,7 @@ final class VaultTests: XCTestCase {
         XCTAssertEqual(try local.resolve(record: record, heads: [one.id, two.id], payload: one.payload, operation: operation), resolution)
         XCTAssertEqual(try local.snapshot().current[record], resolution)
         XCTAssertNil(try local.snapshot().conflicts[record])
-        XCTAssertEqual(try remote.merge(from: local.root).current[record], resolution)
+        XCTAssertEqual(try remote.mergeAvailable(from: local.root).current[record], resolution)
         XCTAssertEqual(try local.history(record).count, 4)
     }
 
@@ -176,7 +176,7 @@ final class VaultTests: XCTestCase {
             record: record, payload: Data(#"{"blocks":[{"id":"proof","text":"old","premises":["p2"]}]}"#.utf8),
             base: original.id
         )
-        let snapshot = try first.merge(from: second.root)
+        let snapshot = try first.mergeAvailable(from: second.root)
         XCTAssertEqual(snapshot.current[record], original)
         XCTAssertEqual(snapshot.conflicts[record]?.map(\.id), [one.id, two.id].sorted())
     }
@@ -193,14 +193,14 @@ final class VaultTests: XCTestCase {
         let object = objectURL(digest, in: remote)
         try Data("partial".utf8).write(to: object, options: .atomic)
 
-        let partial = try local.merge(from: remote.root)
+        let partial = try local.mergeAvailable(from: remote.root)
         XCTAssertNil(partial.current[record])
         XCTAssertTrue(partial.pending.contains { $0.contains(digest) })
         XCTAssertEqual(try local.data(orphan), unrelated)
         XCTAssertFalse(FileManager.default.fileExists(atPath: objectURL(digest, in: local).path))
 
         try bytes.write(to: object, options: .atomic)
-        let complete = try local.merge(from: remote.root)
+        let complete = try local.mergeAvailable(from: remote.root)
         XCTAssertEqual(complete.current[record], revision)
         XCTAssertEqual(complete.pending, [])
         XCTAssertEqual(try local.data(digest), bytes)
@@ -216,9 +216,9 @@ final class VaultTests: XCTestCase {
         let branch = try copy(remote)
         let later = try branch.save(record: record, payload: Data("3".utf8), base: two.id)
 
-        try local.merge(from: remote.root)
+        XCTAssertTrue(try local.mergeAvailable(from: remote.root).pending.isEmpty)
         let resolved = try local.resolve(record: record, heads: [one.id, two.id], payload: Data("4".utf8))
-        let arrived = try local.merge(from: branch.root)
+        let arrived = try local.mergeAvailable(from: branch.root)
         XCTAssertEqual(arrived.current[record], two)
         XCTAssertEqual(arrived.conflicts[record]?.map(\.id), [later.id, resolved.id].sorted())
     }
@@ -306,7 +306,7 @@ final class VaultTests: XCTestCase {
         XCTAssertEqual(try vault.snapshot().current[record], first)
         XCTAssertEqual(try vault.snapshot().pending, [])
         XCTAssertThrowsError(try vault.data("../../workspace.json"))
-        XCTAssertThrowsError(try vault.merge(from: other.root)) {
+        XCTAssertThrowsError(try vault.mergeAvailable(from: other.root)) {
             XCTAssertEqual($0 as? VaultError, .differentWorkspace(expected: vault.id, found: other.id))
         }
         for malformed in ["", "00", "[1,]", "{\"a\":1,\"a\":2}", "1e-", "null null"] {

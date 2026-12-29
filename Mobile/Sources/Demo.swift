@@ -156,6 +156,15 @@ extension MobileDisk {
 
         _ = try await local.transfer(.send, url: exchange)
         let clone = exchange.appendingPathComponent("Formalith-" + workspace.folder.id.uuidString)
+        let object = clone.appendingPathComponent("objects/\(original.prefix(2))/\(original)")
+        try Data("partial transfer".utf8).write(to: object, options: .atomic)
+        let interrupted = try await local.transfer(.send, url: exchange)
+        guard !interrupted.state.pending.isEmpty else {
+            throw Problem.message("An incomplete destination was reported as up to date.")
+        }
+        try data.write(to: object, options: .atomic)
+        let recovered = try await local.transfer(.send, url: exchange)
+        guard recovered.state.pending.isEmpty else { throw Problem.message("The restored copy still reported a missing file.") }
         _ = try await remote.transfer(.open, url: clone)
 
         var localEdit = note

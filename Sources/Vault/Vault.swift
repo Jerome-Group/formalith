@@ -22,7 +22,7 @@ public struct Snapshot: Sendable, Equatable {
     public let waiting: [UUID: [String]]
     public let admitted: [UUID: Set<String>]
     public var pending: [String] { waiting.values.flatMap { $0 }.sorted() + transferIssues }
-    var transferIssues: [String] = []
+    public internal(set) var transferIssues: [String] = []
 }
 
 public enum VaultError: LocalizedError, Equatable {
@@ -172,8 +172,7 @@ public final class Vault: @unchecked Sendable {
         )
     }
 
-    @discardableResult
-    public func merge(from source: URL) throws -> Snapshot {
+    public func mergeAvailable(from source: URL) throws -> Snapshot {
         guard source.isFileURL else { throw VaultError.invalidRoot }
         let remoteRoot = source.standardizedFileURL.resolvingSymlinksInPath()
         if root == remoteRoot { return try reconcile() }

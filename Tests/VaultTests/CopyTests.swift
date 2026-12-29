@@ -16,7 +16,7 @@ final class CopyTests: XCTestCase {
         let other = try Vault(at: b, create: false)
         try other.save(record: id, payload: Data("2".utf8), base: first.id)
         try original.save(record: id, payload: Data("3".utf8), base: first.id)
-        _ = try original.merge(from: b)
+        _ = try original.mergeAvailable(from: b)
         _ = try original.put(Data("orphan".utf8))
         let target = parent.appendingPathComponent("copy")
         let report = try original.copy(to: target, referencedOnly: true)

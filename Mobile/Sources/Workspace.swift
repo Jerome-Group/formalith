@@ -128,8 +128,9 @@ actor MobileDisk {
                 let target = parent.appendingPathComponent("Formalith-" + current.id.uuidString, isDirectory: true)
                 if fm.fileExists(atPath: target.path) {
                     let external = try Library(target)
-                    let merged = try current.merge(external.root)
-                    _ = try external.merge(current.root)
+                    var merged = try current.merge(external.root)
+                    let destination = try external.merge(current.root)
+                    merged.pending += destination.pending.map { "Destination copy · " + $0 }
                     return try activate(current, state: merged)
                 }
                 _ = try replica(of: current, at: target)
@@ -348,6 +349,11 @@ final class MobileWorkspace {
     func perform(_ action: Transfer, url: URL) {
         Task {
             if await run({ try await disk.transfer(action, url: url) }) {
+                if !action.isSource, let first = state.pending.first {
+                    notice = nil
+                    alert = "The transfer is incomplete. Make both folders available offline and retry. " + first
+                    return
+                }
                 notice = switch action {
                 case .open: "Available offline"
                 case .source: "PDF added to the library"

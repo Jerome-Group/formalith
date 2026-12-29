@@ -104,7 +104,7 @@ final class Library: Sendable {
 
     func read() throws -> LibraryState { try LibraryState(vault.snapshot()) }
     func reconcile() throws -> LibraryState { try refreshReferences(in: LibraryState(vault.reconcile())) }
-    func merge(_ other: URL) throws -> LibraryState { try refreshReferences(in: LibraryState(vault.merge(from: other))) }
+    func merge(_ other: URL) throws -> LibraryState { try refreshReferences(in: LibraryState(vault.mergeAvailable(from: other))) }
 
     func history(_ id: UUID) throws -> [Saved] {
         try vault.history(id).map(Saved.init).sorted { $0.date > $1.date }
