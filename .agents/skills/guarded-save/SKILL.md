@@ -24,7 +24,7 @@ The model counts publications. Runtime checks also compare returned revisions an
 
 ## Maintenance
 
-Last correspondence review at dbf74c18cfd06f5b5f1f477c2d6874065ae3c023. The reviewed Vault and Library implementations are unchanged. [Merge assistance](../../../Sources/Formalith/Agent/MergeAssistance.swift) checks captured heads before returning a choice. A direct resolution and an [accepted suggestion](../../../Sources/Formalith/Agent/Changes.swift) still pass the original set to Vault.resolve. The model covers one publication. It omits assistant judgment, a second save of a proposal's status and filing a chat after a plan.
+Last correspondence review at 34f322e4723ab8071a70e7b0c7b6bad8c12634d3. The reviewed Vault and Library implementations are unchanged. [Merge assistance](../../../Sources/Formalith/Agent/MergeAssistance.swift) checks captured heads before returning a choice. A direct resolution and an [accepted suggestion](../../../Sources/Formalith/Agent/Changes.swift) still pass the original set to Vault.resolve. The model covers one publication. It omits assistant judgment, saving the proposal's status with the applied revision and filing a chat after a plan.
 
 TLC 2.19 reached 19 distinct states. SkipBase breaks NoLostWork after another copy arrives. RepeatWrite breaks SingleReceipt on retry. In an isolated build, omitting the parent comparison failed testOverlapRequiresResolutionAgainstEveryLiveHead. Publishing again on a matching receipt failed testIdempotentReplayUsesOriginalReceiptBeforeCheckingBase. Restoring the writer passed all 14 Vault tests.
 
