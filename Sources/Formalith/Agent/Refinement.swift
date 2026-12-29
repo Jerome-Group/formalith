@@ -121,12 +121,14 @@ actor SuggestionCache {
         if let entry = entries[key], .now < entry.expires {
             var hit = entry.suggestion
             hit.reused = true
+            hit.usage = nil
             return hit
         }
         let result = try await response.complete()
         try Task.checkCancellation()
         let origin = [result.execution.model, result.execution.effort].compactMap { $0 }.joined(separator: " · ")
-        let suggestion = guide.accept(result.text, origin: origin) ?? guide.local
+        var suggestion = guide.accept(result.text, origin: origin) ?? guide.local
+        suggestion.usage = UsageTotals(result.usage)
         if entries.count >= 32, let oldest = entries.min(by: { $0.value.expires < $1.value.expires }) {
             entries[oldest.key] = nil
         }

@@ -59,7 +59,11 @@ struct RequestPanel: View {
         LabeledContent("Workspace authority", value: trace.access)
         LabeledContent("Review edits", value: trace.reviewChanges ? "Every change" : "Automatic within scope")
         LabeledContent("Guided drafts", value: trace.reviewChanges || trace.reviewDrafts ? "Review first" : "Save automatically")
-        if let count = turn.reportedTokens { LabeledContent("Reported thread tokens", value: count.formatted()) }
+        if let entry = turn.recordedUsage {
+            let value = UsageTotals(entry)
+            LabeledContent("Usage", value: value.summary)
+            LabeledContent("Tokens", value: value.splitLabel)
+        }
         Divider()
         LabeledContent("Task", value: trace.turn.uuidString)
         if let value = turn.trace.nonempty { Text(verbatim: value).font(.caption.monospaced()) }

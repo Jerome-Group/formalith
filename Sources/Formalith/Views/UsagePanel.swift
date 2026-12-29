@@ -2,6 +2,8 @@ import SwiftUI
 
 struct UsagePanel: View {
     @EnvironmentObject private var desk: Desk
+    let scope: UUID?
+    let request: UUID?
     @State private var report: UsageReport?
     @State private var selection: UUID?
     @State private var failure = ""
@@ -20,7 +22,8 @@ struct UsagePanel: View {
                             ForEach(report.groups.filter { filter.isEmpty || $0.title.localizedCaseInsensitiveContains(filter) }) { item in
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(item.title).lineLimit(2)
-                                    Text(kind(item) + " · " + count(item.totals.total)).font(.caption).foregroundStyle(.secondary)
+                                    Text(kind(item) + " · " + item.totals.tokenLabel).font(.caption).foregroundStyle(.secondary)
+                                    Text(item.totals.priceLabel).font(.caption.monospacedDigit()).foregroundStyle(Color.jade)
                                 }.tag(item.id)
                             }
                         }.listStyle(.sidebar)
@@ -28,11 +31,21 @@ struct UsagePanel: View {
                     }.frame(width: 205)
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 9) {
+                            if let request, selection == scope, let entry = report.entries.first(where: { $0.id == request }) {
+                                Text("This reply · " + (entry.model ?? "Unknown model")).font(.headline)
+                                Text(entry.route == .subscription ? "Codex subscription" : "Paid API")
+                                totals(UsageTotals(entry))
+                                Divider()
+                            }
                             Text(group?.title ?? "Workspace").font(.headline)
                             totals(group?.totals ?? report.workspace)
-                            if group == nil {
-                                DisclosureGroup("Subscription") { totals(report.subscription) }
-                                DisclosureGroup("Paid API") { totals(report.api) }
+                            let subscription = report.totals(for: group, route: .subscription)
+                            let api = report.totals(for: group, route: .api)
+                            if subscription.requests > 0 {
+                                DisclosureGroup("Codex subscription · " + subscription.priceLabel) { totals(subscription) }
+                            }
+                            if api.requests > 0 {
+                                DisclosureGroup("Paid API · " + api.priceLabel) { totals(api) }
                             }
                             Text("Shared work counts once within each group and once across the workspace. Group totals can overlap.")
                             Text(report.estimate)
@@ -54,7 +67,7 @@ struct UsagePanel: View {
                         try UsageReport(state: state, local: UsageJournal(library.id).read())
                     }.value
                     report = result
-                    if result.groups.contains(where: { $0.id == desk.activeChat }) { selection = desk.activeChat }
+                    if let scope, result.group(scope) != nil { selection = scope }
                 } catch { failure = error.localizedDescription }
             }
             .onChange(of: selection) { _, _ in page = 25 }
@@ -70,15 +83,12 @@ struct UsagePanel: View {
 
     private func totals(_ value: UsageTotals) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("\(count(value.total)) tokens").font(.title2).monospacedDigit()
+            Text(value.tokenLabel).font(.title2).monospacedDigit()
+            Text(value.priceLabel + " API equivalent").font(.headline).monospacedDigit()
             Text("Input \(count(value.input)) · cached \(count(value.cached)) · writes \(count(value.writes))")
             Text("Output \(count(value.output)) · reasoning \(count(value.reasoning))")
             Text("Requests \(value.requests) · reported rounds \(value.rounds) · tool calls \(value.tools)")
             Text("Retries \(value.retries) · suggestions \(value.suggestions) · incomplete \(value.incomplete)")
-            if let usd = value.equivalentUSD {
-                Text("≈ " + usd.formatted(.currency(code: "USD").precision(.fractionLength(6))) + " API equivalent")
-                    .font(.headline)
-            } else { Text("API equivalent unavailable") }
             Text("Actual charges unavailable. A dash indicates missing data.").foregroundStyle(.secondary)
             if value.unpriced + value.estimatedSplits + value.combined > 0 {
                 Text("\(value.unpriced) unpriced · \(value.estimatedSplits) estimated splits · \(value.combined) combined totals").foregroundStyle(Color.rust)
@@ -95,8 +105,11 @@ struct UsagePanel: View {
                 Text(entry.timing)
                 totals(value)
             } label: {
-                Text([entry.purpose.rawValue.capitalized, entry.model ?? entry.samples.first?.model, entry.effort]
-                    .compactMap { $0 }.joined(separator: " · "))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text([entry.purpose.rawValue.capitalized, entry.model ?? entry.samples.first?.model, entry.effort]
+                        .compactMap { $0 }.joined(separator: " · "))
+                    Text(UsageTotals(entry).summary).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                }
             }
         }
         if entries.count > page { Button("Show older requests") { page += 25 } }

@@ -198,6 +198,12 @@ window.formalithRender = function (parts, size, anchor, layout = {}) {
             status.textContent = part.status;
             section.append(status);
         }
+        if (part.usage) {
+            const info = document.createElement("footer");
+            info.className = "usage";
+            info.textContent = part.usage;
+            section.append(info);
+        }
         return section;
     });
     target.replaceChildren(...sections);

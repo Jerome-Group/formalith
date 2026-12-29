@@ -52,7 +52,7 @@ struct PassagePopover: View {
     let prompt: PassagePrompt
     @State private var text: String
     @State private var task: Task<Void, Never>?
-    @State private var response: ProviderCompletion?
+    @State private var response: ShortReply?
     @State private var failure = ""
     @State private var saved = false
     @State private var requestID: UUID?
@@ -78,6 +78,7 @@ struct PassagePopover: View {
                 ScrollView {
                     MathPaper(response.text, size: 14)
                 }.frame(height: 212)
+                UsageLine(value: UsageTotals(response.usage), scope: response.usage.material, request: response.usage.id)
                 HStack {
                     Text([response.execution.model, response.execution.effort].compactMap { $0 }.joined(separator: " · "))
                         .font(.caption).lineLimit(1)
@@ -160,7 +161,7 @@ struct PassagePopover: View {
         }
     }
 
-    private func keep(_ result: ProviderCompletion) {
+    private func keep(_ result: ShortReply) {
         do {
             let mark = Annotation(passage: reference, question: text, answer: result.text)
             let record = Record(title: text.clipped(85), content: .annotation(mark), goals: desk.goal.map { [$0] } ?? [])

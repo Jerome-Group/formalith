@@ -21,6 +21,7 @@ struct NearbyReply: Codable, Sendable {
     let answer: String
     let model: String
     let effort: String?
+    var usage: UsageTotals?
 }
 
 enum NearbyFailure: String, LocalizedError, Codable {

@@ -1,6 +1,13 @@
 import Foundation
 import Providers
 
+struct ShortReply: Sendable {
+    let text: String
+    let execution: ProviderExecution
+    let usage: UsageEntry
+    var reportedTokens: Int64? { usage.samples.reportedTotal }
+}
+
 struct ShortResponse: Sendable {
     let request: ProviderRequest
     let workspace: UUID
@@ -9,9 +16,9 @@ struct ShortResponse: Sendable {
     var goal: UUID?
     var material: UUID?
 
-    func complete(timeout: Duration = .seconds(15), maxBytes: Int = 2_000) async throws -> ProviderCompletion {
+    func complete(timeout: Duration = .seconds(15), maxBytes: Int = 2_000) async throws -> ShortReply {
         try Task.checkCancellation()
-        return try await withThrowingTaskGroup(of: ProviderCompletion.self) { group in
+        return try await withThrowingTaskGroup(of: ShortReply.self) { group in
             group.addTask { try await receive(maxBytes: maxBytes) }
             group.addTask {
                 try await Task.sleep(for: timeout)
@@ -23,7 +30,7 @@ struct ShortResponse: Sendable {
         }
     }
 
-    private func receive(maxBytes: Int) async throws -> ProviderCompletion {
+    private func receive(maxBytes: Int) async throws -> ShortReply {
         let start = ContinuousClock.now
         let client = ProviderClient(codexExecutable: Device.codex)
         let journal = UsageJournal(workspace)
@@ -43,8 +50,11 @@ struct ShortResponse: Sendable {
                           value.text.utf8.count <= maxBytes else { throw Problem.message("No complete short reply was returned.") }
                     usage.seconds = start.duration(to: .now).inSeconds
                     usage.status = Turn.Status.finished.rawValue
+                    if usage.samples.isEmpty, let total = value.reportedTokens {
+                        usage.samples = [TokenUsage(model: value.execution.model, total: total, combined: true)]
+                    }
                     try journal.save(usage)
-                    return value
+                    return ShortReply(text: value.text, execution: value.execution, usage: usage)
                 default: break
                 }
             }

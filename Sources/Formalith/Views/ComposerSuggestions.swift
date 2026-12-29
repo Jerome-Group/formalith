@@ -83,6 +83,10 @@ struct ComposerSuggestions: View {
                         Button { refinement?.cancel(); dismissed = snapshot } label: { Image(systemName: "xmark") }
                             .buttonStyle(.plain).help("Dismiss suggestions").accessibilityLabel("Dismiss suggestions")
                     }.controlSize(.small)
+                    if let value = preview.value.usage {
+                        Text(value.summary).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                            .help(value.splitLabel)
+                    }
                 }.font(.callout)
             }
         }.task(id: snapshot) {

@@ -22,6 +22,7 @@ struct Dashboard: View {
                 Button { desk.chooseImport() } label: { Label("Import", systemImage: "square.and.arrow.down") }
                 Button { desk.focusAgent() } label: { Label("Ask", systemImage: "bubble.left") }.buttonStyle(.borderedProminent)
             }
+            UsageLine(scope: nil, title: "Workspace")
             if desk.state.reviewCount > 0 {
                 HStack {
                     Image(systemName: "tray.2").foregroundStyle(Color.rust)

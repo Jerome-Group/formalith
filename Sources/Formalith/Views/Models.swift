@@ -86,7 +86,7 @@ struct ChatModels: View {
                         .popover(isPresented: $details) {
                             defaults(settings, models: models, options: options).id(revision)
                         }
-                    Glyph("Usage", "chart.bar") { desk.panel = .usage }
+                    Glyph("Usage", "chart.bar") { desk.panel = .usage(desk.activeChat) }
                 }
                 HStack(spacing: 6) {
                     if options.route == .codexChatGPT {
@@ -107,6 +107,7 @@ struct ChatModels: View {
                         Image(systemName: "arrow.clockwise")
                     }.disabled(account.loading).buttonStyle(.plain).help("Refresh quota").accessibilityLabel("Refresh quota")
                 }.foregroundStyle(.secondary)
+                ChatCosts()
             }.font(.caption).controlSize(.small).padding(.horizontal, 14).padding(.bottom, 7)
                 .onAppear { account.refresh() }
                 .onChange(of: phase) { _, phase in if phase == .active { account.refresh() } }

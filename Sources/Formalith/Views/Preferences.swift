@@ -226,7 +226,7 @@ private struct ProviderSettings: View {
             }
             HStack {
                 Button("Refresh models") { account.refresh(force: true) }
-                Button("Usage") { desk.panel = .usage }
+                Button("Usage") { desk.panel = .usage(nil) }
                 if account.loading { ProgressView().controlSize(.small) }
                 else if !models.isEmpty { Text("\(models.count) models available").foregroundStyle(.secondary) }
             }

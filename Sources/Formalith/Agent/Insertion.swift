@@ -8,13 +8,14 @@ struct Insertion: Codable, Sendable {
     let execution: ProviderExecution
     let elapsedMilliseconds: Int
     let reportedTokens: Int64?
+    let usage: UsageTotals
     let excerptBytes: Int
     let requestDigest: String
 
     var label: String {
         let time = Double(elapsedMilliseconds) / 1000
         return [execution.model, execution.effort, time.formatted(.number.precision(.fractionLength(1))) + " s",
-                reportedTokens.map { "\($0.formatted()) tokens" }].compactMap { $0 }.joined(separator: " · ")
+                usage.summary].compactMap { $0 }.joined(separator: " · ")
     }
 }
 
@@ -68,7 +69,7 @@ struct InsertionRequest: Sendable {
         }
         return Insertion(target: target, offset: offset, text: value.text, execution: value.execution,
                          elapsedMilliseconds: Int(start.duration(to: .now).inSeconds * 1000),
-                         reportedTokens: value.reportedTokens, excerptBytes: before.utf8.count + after.utf8.count,
+                         reportedTokens: value.reportedTokens, usage: UsageTotals(value.usage), excerptBytes: before.utf8.count + after.utf8.count,
                          requestDigest: try Codec.encode(request).digest)
     }
 }

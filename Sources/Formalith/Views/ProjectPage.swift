@@ -51,6 +51,7 @@ struct ProjectPage: View {
     var body: some View {
         VStack(spacing: 0) {
             toolbar
+            UsageLine(scope: item.id, title: "Project").padding(.horizontal, 12)
             Divider()
             let pendingCopies = copies.filter { ($0.changes ?? 0) > 0 }
             if !pendingCopies.isEmpty || scanIssue != nil {

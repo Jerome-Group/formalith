@@ -10,6 +10,7 @@ struct MathPart: Encodable, Equatable {
     var links: [Citation] = []
     var question: String?
     var stamp: String?
+    var usage: String?
     var status: String?
 
     struct Citation: Encodable, Equatable {
@@ -206,6 +207,14 @@ private struct MathWeb: UIViewRepresentable {
         let excerpt = await reader.excerpt()
         guard excerpt.contains("stabilizer"), excerpt.contains("$G_x$"), excerpt.contains(#"\frac{|G|}{|G_x|}"#) else {
             throw Problem.message("The reading preview lost text or did not preserve TeX.")
+        }
+        let cost = try await web.callAsyncJavaScript("""
+        formalithRender([{question: "Why?", text: "One line", usage: "100 tokens · 75 in · 25 out"}], 18, null);
+        return [document.querySelector('.entry .usage')?.textContent ?? '', visibleExcerpt()];
+        """, contentWorld: .page)
+        guard let values = cost as? [String], values.first == "100 tokens · 75 in · 25 out",
+              values.last?.contains("One line") == true, values.last?.contains("tokens") == false else {
+            throw Problem.message("Usage must be visible after the reply and omitted from the reading excerpt.")
         }
         let citations = try await web.callAsyncJavaScript("""
         formalithRender([{text: "See [[R1]] and [[R2]]", links: [

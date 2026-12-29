@@ -7,7 +7,13 @@ final class Desk: ObservableObject {
     static let shared = Desk()
     @Published var nearbyHost: NearbyHost?
     @Published var library: Library?
-    @Published var state = LibraryState()
+    @Published var state = LibraryState() {
+        didSet { updateUsage() }
+    }
+    @Published private(set) var usage: UsageReport?
+    private var usageTask: Task<Void, Never>?
+    private var usageObserver: AnyCancellable?
+    private var localReceipts: [UsageEntry]?
     @Published var navigation = NavigationSet() {
         didSet {
             if let library, navigation != oldValue, let data = try? Codec.encode(navigation) {
@@ -158,9 +164,37 @@ final class Desk: ObservableObject {
         return library
     }
 
+    private func updateUsage() {
+        usageTask?.cancel()
+        guard let id = library?.id else { usage = nil; return }
+        usageTask = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+            guard let self else { return }
+            let saved = state
+            let cached = localReceipts
+            do {
+                let (local, report) = try await Task.detached(priority: .utility) {
+                    let local = try cached ?? UsageJournal(id).read()
+                    return (local, UsageReport(state: saved, local: local))
+                }.value
+                guard !Task.isCancelled, library?.id == id else { return }
+                localReceipts = local
+                usage = report
+            } catch {
+                if !Task.isCancelled { usage = nil }
+            }
+        }
+    }
+
     func start() {
         guard initial else { return }
         initial = false
+        usageObserver = NotificationCenter.default.publisher(for: UsageJournal.changed).receive(on: RunLoop.main)
+            .sink { [weak self] notice in
+                guard let self, let workspace = self.library?.id, notice.object as? URL == UsageJournal(workspace).folder else { return }
+                self.localReceipts = nil
+                self.updateUsage()
+            }
         if let index = CommandLine.arguments.firstIndex(of: "--gui") {
             if CommandLine.arguments.indices.contains(index + 1) { open(URL(fileURLWithPath: CommandLine.arguments[index + 1])) }
         } else if let recent = Device.option("recentWorkspace") {
@@ -215,6 +249,8 @@ final class Desk: ObservableObject {
                 writer = lease
                 stopNearby()
                 library = lib
+                usage = nil
+                localReceipts = nil
                 state = snapshot
                 announceCitations(snapshot, earlier: [])
                 announceEditions(snapshot.records(.source), onOpen: true)

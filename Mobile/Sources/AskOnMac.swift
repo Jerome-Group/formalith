@@ -41,6 +41,7 @@ struct AskOnMac: View {
                         Text(question).font(.subheadline.weight(.semibold))
                         MathText(answer.answer)
                         Subtitle([answer.model, answer.effort, "Codex"].compactMap { $0 }.joined(separator: " · "))
+                        if let value = answer.usage { CostDisclosure(value: value, saved: false) }
                         Button("Ask another question") { self.answer = nil; question = "" }
                     }
                 } else {

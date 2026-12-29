@@ -112,6 +112,10 @@ struct ShelfPage: View {
                 }
             }
 
+            if let usage = workspace.usage, usage.workspace.requests > 0 {
+                CostDisclosure(value: usage.workspace, title: "Workspace")
+            }
+
             if !workspace.state.conflicts.isEmpty || !workspace.state.pending.isEmpty || !workspace.state.reviewSteps.isEmpty {
                 NavigationLink(value: Destination.shelf(.workspace)) {
                     Label("Review workspace changes", systemImage: "tray.full")
@@ -156,6 +160,10 @@ struct ShelfPage: View {
     private var settings: some View {
         Page {
             VStack(alignment: .leading, spacing: 12) {
+                if let usage = workspace.usage, usage.workspace.requests > 0 {
+                    SectionTitle("Workspace usage")
+                    CostDisclosure(value: usage.workspace)
+                }
                 SectionTitle("On this device")
                 Panel {
                     ForEach(workspace.folders) { folder in
@@ -293,4 +301,34 @@ struct EntryRow: View {
         default: return saved.kind.label
         }
     }
+}
+
+struct CostDisclosure: View {
+    let value: UsageTotals
+    var title: String?
+    var saved = true
+
+    var body: some View {
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Input \(count(value.input)) · output \(count(value.output))")
+                Text("Cached \(count(value.cached)) · writes \(count(value.writes)) · reasoning \(count(value.reasoning))")
+                Text("Requests \(value.requests) · tool calls \(value.tools) · retries \(value.retries)")
+                if saved { Text("Saved chats in this copy. Quick answers and background suggestions stay on the Mac.") }
+                Text("Standard API estimates in USD as of \(StandardRates.date). Actual charges unavailable. A dash means the provider gave no count.")
+                if value.estimatedSplits > 0 {
+                    Text("For missing splits the estimate assumes uncached input.")
+                }
+                if value.unpriced > 0 { Text("Some requests have no reported usage or known price.") }
+            }.font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 8)
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text((title.map { $0 + " · " } ?? "") + value.summary).fontWeight(.medium)
+                Text(value.splitLabel).foregroundStyle(.secondary)
+            }.font(.footnote.monospacedDigit())
+        }.tint(Theme.accent)
+    }
+
+    private func count(_ count: Int64?) -> String { count?.formatted() ?? "—" }
 }

@@ -417,11 +417,10 @@ private struct TurnView: View {
                         }
                     }
                     Spacer()
-                    if let tokens = turn.reportedTokens {
-                        Button("\(tokens.formatted()) tokens") { desk.panel = .usage }
-                            .buttonStyle(.link).font(.caption2).help("Model usage")
-                    }
                     Text(turn.date, style: .time).font(.caption2).foregroundStyle(.secondary).padding(.leading, 6)
+                }
+                if let receipt = turn.recordedUsage {
+                    UsageLine(value: UsageTotals(receipt), scope: receipt.chat ?? desk.activeChat, request: receipt.id)
                 }
             }
         }

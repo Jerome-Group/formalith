@@ -92,10 +92,14 @@ table .katex { white-space: nowrap; }
   white-space: normal; overflow: hidden;
 }
 .entry + .entry:has(.question) { padding-top: 1.2em; margin-top: 1.8em; border-top: 1px solid #3e888b66; }
+.reading .usage {
+  color: #536a6c; font: 500 max(12px, .77em)/1.5 system-ui; font-variant-numeric: tabular-nums;
+  margin-top: 1em; -webkit-user-select: none;
+}
 .reading .status { font: 500 .86em system-ui; color: #91540d; }
 @media (prefers-color-scheme: dark) {
   .reading .entry-label { color: #90d4cf; }
-  .entry .stamp { color: #afbfbc; }
+  .entry .stamp, .reading .usage { color: #afbfbc; }
   .reading .status { color: #ffbd83; }
 }
 </style>

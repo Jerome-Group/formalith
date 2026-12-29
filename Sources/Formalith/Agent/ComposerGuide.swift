@@ -49,6 +49,7 @@ struct ComposerGuide: Hashable, Sendable {
         var next: [Step]
         var origin = "Local"
         var reused = false
+        var usage: UsageTotals?
     }
 
     let workspace: UUID

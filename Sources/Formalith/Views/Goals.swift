@@ -40,6 +40,7 @@ struct GoalPage: View {
                 Button { desk.newChat() } label: { Label("New chat", systemImage: "bubble.left") }
             }
             TextField("Goal title", text: desk.binding(item, \.title), axis: .vertical).textFieldStyle(.plain).serif(28)
+            UsageLine(scope: item.id, title: "Goal")
             Picker("Sections", selection: $section) {
                 ForEach(["Overview", "Path", "Context", "Filing"], id: \.self) { Text($0) }
             }.pickerStyle(.segmented).labelsHidden()
@@ -315,6 +316,7 @@ struct SubjectPage: View {
                 Button("Add subfield…") { desk.panel = .create(.subject) }
             }
             TextField("Subject", text: desk.binding(item, \.title)).textFieldStyle(.plain).serif(27)
+            UsageLine(scope: item.id, title: subject.parent == nil ? "Subject" : "Subfield")
             LabeledText("Overview", $subject.overview, lines: 2)
             RecordPicker(label: "Parent", entries: desk.state.records(.subject).filter { !desk.state.ancestry($0.id).contains(item.id) }, selection: $subject.parent)
             HStack {

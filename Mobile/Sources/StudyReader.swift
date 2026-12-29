@@ -63,7 +63,9 @@ struct StudyReader: View {
     private var article: StudyArticle {
         let title: String? = saved.kind == .conversation ? nil : saved.title
         let version = isHistory ? "Saved version · " + saved.date.formatted(date: .abbreviated, time: .shortened) : nil
-        return StudyArticle(heading: title, subtitle: version, record: saved.id, revision: saved.revision)
+        let summary = saved.kind == .conversation ? workspace.usage?.group(saved.id)?.totals.summary : nil
+        let caption = summary.map { "Chat · " + $0 }
+        return StudyArticle(heading: title, subtitle: version ?? caption, record: saved.id, revision: saved.revision)
     }
 
     private var parts: [MathPart] {
@@ -77,6 +79,10 @@ struct StudyReader: View {
             return chat.turns.enumerated().map { index, turn in
                 var part = MathPart(turn.answer, label: "Question \(index + 1)", id: turn.id)
                 part.question = turn.question
+                if let entry = turn.recordedUsage {
+                    let value = UsageTotals(entry)
+                    part.usage = value.summary + " · " + value.splitLabel
+                }
                 part.stamp = turn.mode.rawValue + " · " + turn.date.formatted(date: .abbreviated, time: .shortened)
                 if turn.status != .finished || turn.answer.nonempty == nil {
                     part.status = turn.provider.isEmpty && turn.answer.nonempty == nil ? "Saved question" : turn.status.rawValue.capitalized

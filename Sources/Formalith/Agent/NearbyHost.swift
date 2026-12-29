@@ -146,7 +146,8 @@ extension Desk {
             defer { self.jobs.removeAll { $0.id == ticket } }
             do {
                 let result = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
-                return NearbyReply(answer: result.text, model: result.execution.model, effort: result.execution.effort)
+                return NearbyReply(answer: result.text, model: result.execution.model, effort: result.execution.effort,
+                                   usage: UsageTotals(result.usage))
             } catch ProviderError.chatGPTLoginRequired { throw NearbyFailure.account }
         }
     }

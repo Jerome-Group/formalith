@@ -192,6 +192,9 @@ struct EntryDetail: View {
         VStack(alignment: .leading, spacing: 10) {
             Label(saved.kind.label, systemImage: saved.kind.glyph).font(.subheadline.weight(.medium)).foregroundStyle(Theme.accent)
             Text(saved.title).font(.system(.title2, design: .serif)).accessibilityAddTraits(.isHeader)
+            if !isHistory, let group = workspace.usage?.group(saved.id) {
+                CostDisclosure(value: group.totals)
+            }
             if isHistory { Subtitle("Saved version · " + saved.date.formatted(date: .abbreviated, time: .shortened)) }
         }
     }

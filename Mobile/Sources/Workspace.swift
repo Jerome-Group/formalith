@@ -61,6 +61,7 @@ enum Transfer: String, Identifiable {
 struct WorkspaceSession: Sendable {
     let folder: WorkspaceFolder
     let state: LibraryState
+    let usage: UsageReport
 }
 
 actor MobileDisk {
@@ -217,7 +218,7 @@ actor MobileDisk {
     private func activate(_ opened: Library, state: LibraryState? = nil) throws -> WorkspaceSession {
         let state = try state ?? opened.reconcile()
         library = opened
-        return WorkspaceSession(folder: folder(for: opened), state: state)
+        return WorkspaceSession(folder: folder(for: opened), state: state, usage: UsageReport(state: state, local: []))
     }
 
     private func requireLibrary() throws -> Library {
@@ -264,6 +265,7 @@ final class MobileWorkspace {
     var folder: WorkspaceFolder?
     var folders: [WorkspaceFolder] = []
     var state = LibraryState()
+    var usage: UsageReport?
     var busy = false
     var alert: String?
     var notice: String?
@@ -367,6 +369,7 @@ final class MobileWorkspace {
         folder = session.folder
         if changed { recent = preferences.stringArray(forKey: recentKey)?.compactMap(UUID.init(uuidString:)) ?? [] }
         state = session.state
+        usage = session.usage
         preferences.set(session.folder.id.uuidString, forKey: "activeWorkspace")
     }
 
