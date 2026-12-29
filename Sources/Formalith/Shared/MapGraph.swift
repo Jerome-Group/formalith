@@ -316,7 +316,10 @@ private extension Saved {
                 connect(turn.annotation, .exploration, "Annotates", turn.question, from: point)
                 inline(turn.inlineLinks, from: point, skipping: [turn.passage].compactMap { $0 })
                 for change in turn.changes ?? [] {
-                    connect(change.saved, .evidence, "Saved", change.reason, from: point)
+                    let destination = change.destination(in: state)
+                    if change.kind != .proposal || destination.ref.record != change.saved.record {
+                        connect(destination.ref, .evidence, destination.action, change.reason, from: point)
+                    }
                 }
             }
         case .annotation(let mark):

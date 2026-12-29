@@ -372,7 +372,7 @@ private struct TurnView: View {
                     ForEach(changes, id: \.saved) { change in
                         Button { openChange(change) } label: {
                             let edited = change.original != nil
-                            let prefix = change.kind == .proposal ? "Review" : edited ? "Changes" : "Saved"
+                            let prefix = change.destination(in: desk.state).action
                             Label(prefix + " · " + change.title, systemImage: edited ? "arrow.left.arrow.right" : "arrow.up.right.square")
                                 .lineLimit(2).multilineTextAlignment(.leading)
                         }.buttonStyle(.link).help(change.reason)
@@ -442,9 +442,7 @@ private struct TurnView: View {
             if let ref = change.original {
                 let store = try desk.store()
                 desk.panel = try .change(store.dereference(ref), store.dereference(change.saved), ref)
-            } else if change.kind == .proposal, desk.state.current[change.saved.record] != nil {
-                desk.visit(.item(change.saved.record))
-            } else { desk.follow(change.saved) }
+            } else { desk.follow(change.destination(in: desk.state).ref) }
         }
     }
 

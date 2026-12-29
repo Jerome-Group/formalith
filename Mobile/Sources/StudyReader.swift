@@ -87,7 +87,7 @@ struct StudyReader: View {
                 if turn.status != .finished || turn.answer.nonempty == nil {
                     part.status = turn.provider.isEmpty && turn.answer.nonempty == nil ? "Saved question" : turn.status.rawValue.capitalized
                 }
-                return part.linking(turn.inlineLinks, in: workspace.state)
+                return part.linking(turn.inlineLinks, changes: turn.changes, in: workspace.state)
             }
         default: return []
         }

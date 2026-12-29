@@ -97,7 +97,8 @@ struct EntryDetail: View {
             if case .source(let source) = saved.record.content, source.isPDF, let digest = source.original {
                 SourceReader(saved: saved, source: source, digest: digest, anchor: anchor)
             } else if saved.kind == .note || saved.kind == .conversation {
-                StudyReader(outline: outline, saved: saved, anchor: anchor, isHistory: isHistory, open: path.follow) { selection = $0 }
+                StudyReader(outline: outline, saved: saved, anchor: anchor, isHistory: isHistory,
+                            open: { path.follow($0, in: workspace.state) }) { selection = $0 }
                     .id(saved.revision)
             } else {
                 Page {

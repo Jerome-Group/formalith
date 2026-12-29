@@ -164,8 +164,7 @@ struct UsageReport: Codable, Sendable {
                     if item.record.content.project != nil {
                         projects[entry.id, default: []].insert(id)
                     } else if let proposal = item.record.content.proposal, proposal.state == .accepted,
-                              let data = proposal.candidate,
-                              let project = try? Codec.decode(Record.self, data.utf8Data), project.content.project != nil,
+                              let project = try? proposal.proposedRecord(), project.content.project != nil,
                               state.current[project.id]?.record.content.project != nil {
                         projects[entry.id, default: []].insert(project.id)
                     }

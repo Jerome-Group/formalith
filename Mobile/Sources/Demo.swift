@@ -159,6 +159,7 @@ extension MobileDisk {
             throw Problem.message("The map lost the proof step or the annotated passage.")
         }
 
+        try await Self.checkPractice(in: local)
         var project = try Record.make(kind: .manuscript, title: "Draft")
         if case .project(var value) = project.content {
             value.remarks.append(Project.Remark(file: value.root, line: 1, text: "private review comment"))
@@ -224,8 +225,30 @@ extension MobileDisk {
             "annotationImageBytes": String(snapshot.count),
             "resolvedTitle": resolved.state.current[note.id]?.record.title ?? "", "historyCount": String(history.count),
             "cleanEntry": cleanSource.components(separatedBy: .newlines)[0],
+            "practiceLink": "Current exercise and earlier version after a hint",
             "negativeControl": "Overlapping title edits surfaced two heads"
         ]
+    }
+
+    @MainActor
+    private static func checkPractice(in disk: MobileDisk) async throws {
+        let path = ReadingPath()
+        var exercise = Exercise(prompt: "Count the lines", hints: ["Count nonzero vectors first."])
+        var record = Record(title: "Lines", content: .exercise(exercise))
+        let start = try await disk.save(record, base: nil)
+        guard let saved = start.state.current[record.id], let hint = exercise.nextHint else {
+            throw Problem.message("Missing exercise or first hint.")
+        }
+        let link = InlineLink(text: "Lines", label: "Exercise", targets: [saved.ref])
+        path.follow(link, in: start.state)
+        exercise.working.showHint(hint)
+        record.content = .exercise(exercise)
+        let updated = try await disk.save(record, base: saved.revision)
+        path.follow(link, in: updated.state)
+        guard path.pages == [.record(saved.id), .record(saved.id, saved.ref)],
+              updated.state.current[saved.id]?.record.content.exercise?.working.hints == [hint] else {
+            throw Problem.message("Opening a previous exercise lost the distinction between work and history.")
+        }
     }
 
     @MainActor

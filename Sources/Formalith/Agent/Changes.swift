@@ -54,15 +54,6 @@ extension Proposal {
         }
         return nil
     }
-
-    func proposedRecord() throws -> Record {
-        guard let candidate else { throw Problem.message("The proposed content is unavailable.") }
-        let record = try Codec.decode(Record.self, candidate.utf8Data)
-        try record.validate()
-        guard record.kind != .proposal, record.kind != .result, record.kind != .conversation,
-              target == nil || target?.record == record.id else { throw Problem.message("Mismatched change target.") }
-        return record
-    }
 }
 
 extension LibraryState {
@@ -136,6 +127,7 @@ extension Library {
                 applied = try resolve(candidate, heads: proposal.heads, author: "Accepted merge")
             }
         }
+        proposal.applied = applied?.ref
         proposal.state = accept ? .accepted : .declined
         var record = item.record
         record.content = .proposal(proposal)

@@ -51,6 +51,34 @@ final class MapTests: XCTestCase {
         let exercise = try XCTUnwrap(library.review(proposal, accept: true))
         XCTAssertEqual(try outcomes(), [exercise.id])
         XCTAssertEqual(try library.get(chat.id).revision, chat.revision)
+
+        let change = try XCTUnwrap(turn.changes?.first)
+        var legacy = try library.read()
+        let decision = try XCTUnwrap(legacy.current[proposal.id])
+        var review = try XCTUnwrap(decision.record.content.proposal)
+        XCTAssertEqual(review.applied, exercise.ref)
+        review.applied = nil
+        let original = try Codec.decode(Proposal.self, Codec.encode(review))
+        legacy.current[proposal.id]?.record.content = .proposal(original)
+        XCTAssertEqual(change.destination(in: legacy).ref, exercise.ref)
+        var edited = exercise.record
+        edited.title = "A different problem"
+        let later = try library.save(edited, base: exercise.revision)
+        legacy.current[exercise.id] = later
+        XCTAssertEqual(change.destination(in: legacy).ref, decision.ref)
+        XCTAssertEqual(try change.destination(in: library.read()).ref, exercise.ref)
+        review.applied = chat.ref
+        legacy.current[proposal.id]?.record.content = .proposal(review)
+        XCTAssertEqual(change.destination(in: legacy).ref, decision.ref)
+
+        let other = try library.submit(Record(title: "Alternative", content: .note(Note())), target: nil,
+                                       explanation: "Not requested", role: "draft", turn: turn.id, review: true)
+        let second = Turn.Change(other, reason: "Alternative")
+        XCTAssertEqual(try second.destination(in: library.read()).action, "Review")
+        try library.review(other, accept: false)
+        let declined = try second.destination(in: library.read())
+        XCTAssertEqual(declined.action, "Declined")
+        XCTAssertEqual(declined.ref, try library.get(other.id).ref)
     }
 
     func testPinCoordinatesSurviveRelaunchAndLeaveOtherLabelsReadable() throws {

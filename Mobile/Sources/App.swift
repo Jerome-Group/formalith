@@ -154,9 +154,15 @@ final class ReadingPath {
     var showNavigator = false
     var excerpt: ReadingExcerpt?
 
-    func follow(_ link: InlineLink) {
-        if let target = link.resolved { pages.append(.record(target.record, target)) }
-        else { pages.append(.choices(link)) }
+    func follow(_ link: InlineLink, in state: LibraryState) {
+        guard let target = link.resolved else { pages.append(.choices(link)); return }
+        // Practice needs the live draft after a hint or an attempt changes the revision.
+        if let exercise = state.current[target.record], exercise.kind == .exercise,
+           exercise.ref == target, state.conflicts[target.record] == nil, state.waiting[target.record] == nil {
+            pages.append(.record(exercise.id))
+        } else {
+            pages.append(.record(target.record, target))
+        }
     }
 }
 

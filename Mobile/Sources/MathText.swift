@@ -8,6 +8,7 @@ struct MathPart: Encodable, Equatable {
     var label: String?
     var id: String?
     var links: [Citation] = []
+    var outcomes: [Citation] = []
     var question: String?
     var stamp: String?
     var usage: String?
@@ -23,9 +24,17 @@ struct MathPart: Encodable, Equatable {
         enum CodingKeys: String, CodingKey { case text, label, shortLabel, status }
     }
 
-    func linking(_ references: [InlineLink]?, in state: LibraryState) -> MathPart {
-        guard let references, !references.isEmpty else { return self }
+    func linking(_ references: [InlineLink]?, changes: [Turn.Change]? = nil, in state: LibraryState) -> MathPart {
         var part = self
+        part.outcomes = (changes ?? []).map { change in
+            let destination = change.destination(in: state)
+            let label = destination.action + " · " + change.title
+            let link = InlineLink(text: label, label: label, targets: [destination.ref])
+            let status = link.status(in: state)
+            return Citation(text: label, label: label, shortLabel: nil,
+                            status: status == .current ? "" : status.rawValue, target: link)
+        }
+        guard let references, !references.isEmpty else { return part }
         part.text = references.displayText(text)
         let edition = references.namedEdition(in: part.text)
         part.links = references.map { link in
@@ -366,9 +375,13 @@ private struct MathWeb: UIViewRepresentable {
             }
             if message.name == "citation" {
                 guard let body = message.body as? [String: Any], let index = body["index"] as? Int,
-                      parts.indices.contains(index), let text = body["text"] as? String,
-                      let citation = parts[index].links.first(where: { $0.text == text }) else { return }
-                open?(citation.target)
+                      parts.indices.contains(index) else { return }
+                let part = parts[index]
+                if let offset = body["outcome"] as? Int, part.outcomes.indices.contains(offset) {
+                    open?(part.outcomes[offset].target)
+                } else if let text = body["text"] as? String, let link = part.links.first(where: { $0.text == text }) {
+                    open?(link.target)
+                }
                 return
             }
             if message.name == "passage", let body = message.body as? [String: String] {

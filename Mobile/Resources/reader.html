@@ -92,6 +92,15 @@ table .katex { white-space: nowrap; }
   white-space: normal; overflow: hidden;
 }
 .entry + .entry:has(.question) { padding-top: 1.2em; margin-top: 1.8em; border-top: 1px solid #3e888b66; }
+.outcomes { margin-top: 1em; border-top: 1px solid #3e888b42; }
+.outcomes button {
+  display: flex; align-items: center; gap: 1em; min-height: 44px; width: 100%; max-width: 100%;
+  border-bottom: 1px solid #3e888b42; padding: .55em 0; text-align: left; font: 550 max(.82em, 14px)/1.35 system-ui;
+}
+.outcomes button::after {
+  content: ""; width: .46em; height: .46em; flex: none; margin: 0 .34em 0 auto;
+  border: solid; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg);
+}
 .reading .usage {
   color: #536a6c; font: 500 max(12px, .77em)/1.5 system-ui; font-variant-numeric: tabular-nums;
   margin-top: 1em; -webkit-user-select: none;

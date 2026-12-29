@@ -198,6 +198,21 @@ window.formalithRender = function (parts, size, anchor, layout = {}) {
             status.textContent = part.status;
             section.append(status);
         }
+        if (part.outcomes?.length) {
+            const nav = document.createElement("nav");
+            nav.className = "outcomes";
+            nav.setAttribute("aria-label", "Work from this reply");
+            part.outcomes.forEach(({label, status}, outcome) => {
+                const link = document.createElement("button");
+                link.className = status ? "citation review" : "citation";
+                link.textContent = status ? label + " · " + status : label;
+                link.addEventListener("click", () => {
+                    window.webkit?.messageHandlers.citation?.postMessage({index, outcome});
+                });
+                nav.append(link);
+            });
+            section.append(nav);
+        }
         if (part.usage) {
             const info = document.createElement("footer");
             info.className = "usage";

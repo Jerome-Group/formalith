@@ -45,25 +45,20 @@ struct ChatCosts: View {
             let title = project != nil ? "Project" : goal != nil ? "Goal" : "Workspace"
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) {
-                    if let chat { button("Chat", chat, report, tokens: true) }
-                    button(title, related, report, tokens: true)
-                }.fixedSize()
-                HStack(spacing: 10) {
-                    if let chat { button("Chat", chat, report, tokens: false) }
-                    button(title, related, report, tokens: false)
+                    if let chat { button("Chat", chat, report) }
+                    button(title, related, report)
                 }.fixedSize()
                 VStack(alignment: .leading, spacing: 2) {
-                    if let chat { button("Chat", chat, report, tokens: true) }
-                    button(title, related, report, tokens: true)
+                    if let chat { button("Chat", chat, report) }
+                    button(title, related, report)
                 }
             }.font(.caption.monospacedDigit()).buttonStyle(.plain).foregroundStyle(Color.jade)
         }
     }
 
-    private func button(_ title: String, _ group: UsageReport.Group?, _ report: UsageReport, tokens: Bool) -> some View {
+    private func button(_ title: String, _ group: UsageReport.Group?, _ report: UsageReport) -> some View {
         let value = group?.totals ?? report.workspace
-        let summary = tokens ? value.summary : value.priceLabel
-        return Button(title + " " + summary) { desk.panel = .usage(group?.id) }
+        return Button(title + " " + value.summary) { desk.panel = .usage(group?.id) }
             .help("API equivalent").accessibilityLabel(title + " · " + value.summary + " · " + value.splitLabel)
     }
 }

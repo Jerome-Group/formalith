@@ -478,6 +478,29 @@ struct Turn: Codable, Identifiable, Hashable, Sendable {
             kind = item.kind
             self.reason = reason
         }
+
+        func destination(in state: LibraryState) -> (action: String, ref: Reference) {
+            guard kind == .proposal else { return (original == nil ? "Saved" : "Changes", saved) }
+            guard let item = state.current[saved.record], let review = item.record.content.proposal,
+                  item.revision == saved.revision || item.parents.contains(saved.revision) else {
+                return ("Proposal", saved)
+            }
+            switch review.state {
+            case .waiting: return ("Review", item.ref)
+            case .declined: return ("Declined", item.ref)
+            case .accepted:
+                if let record = try? review.proposedRecord() {
+                    if let applied = review.applied, applied.record == record.id {
+                        return ("Accepted", applied)
+                    }
+                    // Older decisions have no receipt. Never substitute a subsequent edit.
+                    if review.applied == nil, let current = state.current[record.id], current.record == record {
+                        return ("Accepted", current.ref)
+                    }
+                }
+                return ("Decision", item.ref)
+            }
+        }
     }
 }
 
@@ -697,6 +720,16 @@ struct Proposal: Codable, Hashable, Sendable {
     var role = "edit"
     var candidate: String?
     var attachments: [String]?
+    var applied: Reference?
+
+    func proposedRecord() throws -> Record {
+        guard let candidate else { throw Problem.message("The proposed content is unavailable.") }
+        let record = try Codec.decode(Record.self, candidate.utf8Data)
+        try record.validate()
+        guard record.kind != .proposal, record.kind != .result, record.kind != .conversation,
+              target == nil || target?.record == record.id else { throw Problem.message("Mismatched change target.") }
+        return record
+    }
 
     var proposedPremise: Premise? {
         guard role == "premise", let target, let block = target.block, let candidate,
