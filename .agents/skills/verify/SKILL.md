@@ -22,7 +22,7 @@ On surprises, check doctor, selected tool paths, receipts, missing assets and co
 
 For notes and conversations, run the Typeset notes and replies journey. Compare a saved reference with its destination after following it in each reader. Check the chat offset in `observe` at the question and again after following the reply. For the Agent journey, check **Chats** in a tab and the title menu in the side pane while resizing a draft.
 
-For **Reading to practice**, check both the goal link and the PDF shortcut. Reveal two hints and a solution, hide it and reopen the exercise. Compare the disclosed help, the accessible text and the saved attempt. In both simulators return to a different page from the original entry point and check zoom. Open a PDF handout and follow the note icon to the exact saved version.
+For **Reading to practice**, check both the goal link and the PDF shortcut. Reveal two hints and a solution, hide it and reopen the exercise. Compare the disclosed help, the accessible text and the saved attempt. On Mac and both simulators, turn a page, zoom in and scroll before opening the exercise. Check the page, zoom and scroll position after both Back and the exercise’s page link. Open a PDF handout and follow the note icon to the exact saved version.
 
 For teaching, keep the same source, question, mode, model and effort across builds. Check the mathematical inference, requested stopping point and exact destination of every link. For a multi-section note inspect both destinations in a pending draft, return to it and verify it still awaits a decision. Reopen the accepted note and check its independent sections. Use `usage` for observed costs and `trace` for the actual source and tool calls.
 

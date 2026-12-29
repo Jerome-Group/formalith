@@ -49,6 +49,15 @@ enum PageOCR {
     }
 }
 
+struct ReadingViewport {
+    let page: Int
+    let point: CGPoint
+    let fit: ReadingFit?
+    let scale: CGFloat
+    let paired: Bool
+    let continuous: Bool
+}
+
 @MainActor
 final class ReaderController: NSObject, ObservableObject, PDFNavigation, @preconcurrency PDFViewDelegate {
     private struct Position {
@@ -81,8 +90,9 @@ final class ReaderController: NSObject, ObservableObject, PDFNavigation, @precon
     private var fittedSize = CGSize.zero
     private var arranging = false
     private var manualScale: CGFloat?
+    private var resuming: ReadingViewport?
 
-    func load(_ data: Data, page number: Int = 1, anchor: Reference? = nil) {
+    func load(_ data: Data, page number: Int = 1, anchor: Reference? = nil, viewport: ReadingViewport? = nil) {
         guard let pdf = PDFDocument(data: data), !pdf.isLocked, pdf.pageCount > 0 else {
             error = "This PDF is locked or can’t be opened. Attach an unlocked copy to continue."
             return
@@ -94,7 +104,13 @@ final class ReaderController: NSObject, ObservableObject, PDFNavigation, @precon
         marks = []
         selection = nil
         error = nil
-        jump = min(max(1, number), pdf.pageCount)
+        resuming = viewport
+        if let viewport {
+            fit = viewport.fit
+            manualScale = viewport.fit == nil ? viewport.scale : nil
+            continuous = viewport.continuous
+        }
+        jump = min(max(1, viewport?.page ?? number), pdf.pageCount)
         pending = anchor
         document = pdf
     }
@@ -128,7 +144,8 @@ final class ReaderController: NSObject, ObservableObject, PDFNavigation, @precon
         let other = number.isMultiple(of: 2) || number == document.pageCount ? number - 2 : number
         let neighbor = document.pageCount > 1 ? size(other) : nil
         let layout = (fit ?? .automatic).layout(in: pane, paper: paper, neighbor: neighbor)
-        let paired = manualScale == nil ? layout.paired : view.displayMode == .twoUp || view.displayMode == .twoUpContinuous
+        let currentPair = view.displayMode == .twoUp || view.displayMode == .twoUpContinuous
+        let paired = manualScale == nil ? layout.paired : resuming?.paired ?? currentPair
         let mode: PDFDisplayMode = paired ? (continuous ? .twoUpContinuous : .twoUp)
             : (continuous ? .singlePageContinuous : .singlePage)
         let reveal = jump != nil || mode != view.displayMode
@@ -142,6 +159,10 @@ final class ReaderController: NSObject, ObservableObject, PDFNavigation, @precon
         if abs(view.scaleFactor - scale) > 0.0001 { view.scaleFactor = scale }
         if reveal { go(number) }
         if let pending { show(pending); self.pending = nil }
+        if let resuming, resuming.page == page, let sheet = document.page(at: page - 1) {
+            view.go(to: PDFDestination(page: sheet, at: resuming.point))
+        }
+        resuming = nil
     }
 
     func disconnect(_ pdf: CapturePDF) {
@@ -214,6 +235,13 @@ final class ReaderController: NSObject, ObservableObject, PDFNavigation, @precon
         guard let view, let sheet = view.document?.page(at: page - 1) else { return nil }
         let top = CGPoint(x: view.bounds.minX, y: view.isFlipped ? view.bounds.minY : view.bounds.maxY)
         return Position(page: page, point: view.convert(top, to: sheet))
+    }
+
+    var viewport: ReadingViewport? {
+        guard let view, view.document === document, jump == nil, let position else { return nil }
+        return ReadingViewport(page: position.page, point: position.point, fit: fit, scale: view.scaleFactor,
+                               paired: view.displayMode == .twoUp || view.displayMode == .twoUpContinuous,
+                               continuous: continuous)
     }
 
     func back() {

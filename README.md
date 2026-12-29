@@ -29,7 +29,7 @@ The example includes an exercise, a Sage computation, a [Lean theorem](Resources
 
 ## Try a related problem
 
-Open a goal and select a reading on its path. If the same goal includes an exercise linked to that page, the exercise appears beside the reading. In the PDF, choose **Practice this page** to see problems for that page and edition. Taking a hint records the help you used. Hiding a solution keeps that record.
+Open a goal and select a reading on its path. If the same goal includes an exercise linked to that page, the exercise appears beside the reading. In the PDF, choose **Practice this page** to see problems for that page and edition. Use **Back** or the exercise’s matching page link to return at the same zoom. A link to a quoted passage takes you straight to the text. Taking a hint records the help you used. Hiding a solution keeps that record.
 
 ## Make a handout
 

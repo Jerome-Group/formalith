@@ -141,6 +141,7 @@ struct Visit {
     var destination: Location
     var chat: UUID?
     var inspector: Inspector
+    var viewport: ReadingViewport?
 }
 
 struct Job: Identifiable {
@@ -182,11 +183,14 @@ extension Desk {
            let page = readingPages[item.id], destination.anchor?.page != page {
             destination.anchor = item.reference(page: page, unit: source.uniqueUnit(on: page)?.id)
         }
-        return Visit(destination: destination, chat: activeChat, inspector: inspector)
+        let viewport = destination.anchor.flatMap { readingViewport?($0) }
+        return Visit(destination: destination, chat: activeChat, inspector: inspector, viewport: viewport)
     }
 
     private func restore(_ visit: Visit) {
+        let changed = location.screen != visit.destination.screen
         navigate(visit.destination)
+        if changed { returningViewport = visit.viewport }
         if visit.chat == nil || visit.chat.flatMap({ state.current[$0] })?.record.archived == false {
             switchChat(visit.chat, in: goal)
         }
@@ -239,6 +243,7 @@ extension Desk {
     }
 
     private func navigate(_ next: Location) {
+        returningViewport = nil
         if next != location { highlight = nil }
         if next.goal != goal {
             saveArrangement()
@@ -289,7 +294,12 @@ extension Desk {
     func follow(_ ref: Reference, in goal: UUID? = nil) {
         if state.current[ref.record]?.revision == ref.revision {
             panel = nil
-            if ref.page != nil, sideDocument?.id == ref.record {
+            if selected?.kind == .exercise, let previous = backStack.last?.destination,
+               let page = previous.anchor, previous.screen == .item(ref.record),
+               goal == nil || goal == previous.goal, ref.sharesReadingPage(with: page),
+               ref.quote.isEmpty, ref.region == nil {
+                back()
+            } else if ref.page != nil, sideDocument?.id == ref.record {
                 focusSource.send(ref)
             } else if let page = ref.page, location.screen.record == ref.record, location.anchor == ref {
                 if readingPages[ref.record] != page {
