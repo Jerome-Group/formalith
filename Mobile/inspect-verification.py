@@ -9,7 +9,7 @@ if "error" in evidence:
 checks = {
     "sourcePages": "2",
     "sourceType": "Lecture",
-    "offlineMath": "KaTeX fraction, inline math, bundled fonts and citations",
+    "offlineMath": "Adjustable math, scrollable equations, bundled fonts and citations",
     "annotationQuote": "An orbit has one point for each left coset of the stabilizer.",
     "disjointTag": "orbit",
     "cleanEntry": r"\documentclass[11pt]{article}",

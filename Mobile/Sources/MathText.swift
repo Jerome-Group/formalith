@@ -188,7 +188,27 @@ private struct MathWeb: UIViewRepresentable {
         guard citations as? [String] == ["Example · p. 2", "Theorem · Unavailable"] else {
             throw Problem.message("Offline references did not render their destinations and missing state.")
         }
-        return "KaTeX fraction, inline math, bundled fonts and citations"
+        let readable = try await web.callAsyncJavaScript(#"""
+        formalithRender([
+            {text: "Read this."},
+            {text: "L_0:\\binom10,\\qquad L_1:\\binom11,\\qquad L_2:\\binom12,\\qquad L_\\infty:\\binom01", role:"Equation"},
+            {text: "x+".repeat(80)+"1", role:"Equation"}
+        ], 24, null);
+        await document.fonts.ready;
+        const [short, long] = document.querySelectorAll('.katex-display');
+        const px = parseFloat(getComputedStyle(document.querySelector('p')).fontSize);
+        long.scrollLeft = long.scrollWidth;
+        return {px, length: long.scrollWidth, visible: long.clientWidth,
+                reachable: long.scrollLeft > 0 && !!long.getAttribute('aria-label'),
+                contained: document.documentElement.scrollWidth <= window.innerWidth + 1,
+                legible: short.scrollWidth <= short.clientWidth + 1 || !!short.getAttribute('aria-label')};
+        """#, contentWorld: .page)
+        guard let layout = readable as? [String: Any], layout["px"] as? Int == 24,
+              layout["reachable"] as? Bool == true, layout["contained"] as? Bool == true,
+              layout["legible"] as? Bool == true else {
+            throw Problem.message("Text size or wide formula navigation failed: \(String(describing: readable)).")
+        }
+        return "Adjustable math, scrollable equations, bundled fonts and citations"
     }
     #endif
 
