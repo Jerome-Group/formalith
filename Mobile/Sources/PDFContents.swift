@@ -4,6 +4,7 @@ import SwiftUI
 struct PDFContents: View {
     let source: Source
     let control: ReaderControl
+    let count: Int
     let open: (SourceUnit) -> Void
     @State private var previews = false
 
@@ -18,7 +19,7 @@ struct PDFContents: View {
                 .padding()
             }
             if previews || source.units.isEmpty {
-                PagePreviews(control: control, horizontal: false)
+                PagePreviews(control: control, count: count, horizontal: false)
             } else {
                 contents
             }
@@ -27,7 +28,7 @@ struct PDFContents: View {
     }
 
     private var contents: some View {
-        let active = source.uniqueUnit(on: control.page, preferred: control.unit?.id)?.id
+        let active = source.uniqueUnit(on: control.page, preferred: control.unit)?.id
         return ScrollViewReader { scroll in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
@@ -64,6 +65,7 @@ struct PDFContents: View {
 
 struct PagePreviews: View {
     let control: ReaderControl
+    let count: Int
     let horizontal: Bool
     @State private var pages: PreviewPages?
 
@@ -90,7 +92,7 @@ struct PagePreviews: View {
     }
 
     private func buttons(_ pages: PreviewPages, side: CGFloat) -> some View {
-        ForEach(1...max(1, control.view?.document?.pageCount ?? 1), id: \.self) { page in
+        ForEach(1...count, id: \.self) { page in
             let selected = page == control.page
             Button {
                 control.jump(page)

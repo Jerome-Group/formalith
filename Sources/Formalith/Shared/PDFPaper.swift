@@ -1,4 +1,3 @@
-import PDFKit
 import SwiftUI
 
 enum PDFPaper: String {
@@ -9,33 +8,16 @@ enum PDFPaper: String {
     }
 }
 
-@MainActor @Observable
-final class PDFHistory: NSObject {
-    private(set) var canGoBack = false
-    private(set) var canGoForward = false
-    private weak var view: PDFView?
-
-    func observe(_ view: PDFView?) {
-        let center = NotificationCenter.default
-        center.removeObserver(self, name: .PDFViewChangedHistory, object: self.view)
-        self.view = view
-        if let view {
-            center.addObserver(self, selector: #selector(changed), name: .PDFViewChangedHistory, object: view)
-        }
-        changed()
-    }
-
-    @objc private func changed() {
-        canGoBack = view?.canGoBack == true
-        canGoForward = view?.canGoForward == true
-    }
-
-    func back() { view?.goBack(nil) }
-    func forward() { view?.goForward(nil) }
+@MainActor
+protocol PDFNavigation {
+    var canGoBack: Bool { get }
+    var canGoForward: Bool { get }
+    func back()
+    func forward()
 }
 
 struct PDFHistoryActions: View {
-    let history: PDFHistory
+    let history: any PDFNavigation
 
     var body: some View {
         Button("Back in PDF", systemImage: "arrow.uturn.backward", action: history.back)

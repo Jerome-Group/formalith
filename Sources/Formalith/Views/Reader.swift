@@ -289,8 +289,9 @@ struct ReaderPage: View {
             guard saved.record.content.source?.original == source.original else { throw Problem.message("The document changed. Select the passage again.") }
             var region = value.region
             if let bytes = value.image { region?.snapshot = try lib.vault.put(bytes) }
-            let unit = source.uniqueUnit(on: value.page, preferred: desk.location.anchor?.unit)
-            let ref = saved.reference(page: value.page, unit: unit?.id, quote: value.quote, region: region)
+            let unit = saved.record.content.source?.passageUnit(on: value.page, quote: value.quote,
+                                                                text: reader.document?.page(at: value.page - 1)?.string)
+            let ref = saved.reference(page: value.page, unit: unit, quote: value.quote, region: region)
             action(ref)
         }
     }
@@ -316,7 +317,7 @@ struct ReaderPage: View {
                 throw Problem.message("Reopen the page before attaching it.")
             }
             let text = source.transcription(reader.page)?.passage ?? reader.document?.page(at: reader.page - 1)?.string ?? ""
-            let clip = saved.reference(page: reader.page, unit: unit?.id, quote: text.clipped(9000))
+            let clip = saved.reference(page: reader.page, unit: source.uniqueUnit(on: reader.page)?.id, quote: text.clipped(9000))
             desk.clip = clip
             if ask { desk.askAbout(clip) }
             else { desk.tell("Page available in notes and links") }

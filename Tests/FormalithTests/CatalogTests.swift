@@ -26,6 +26,11 @@ final class CatalogTests: XCTestCase {
         source.units = units
         XCTAssertNil(source.uniqueUnit(on: 2))
         XCTAssertEqual(source.uniqueUnit(on: 2, preferred: units[1].id), units[1])
+        XCTAssertEqual(source.passageUnit(on: 2, quote: "B", text: page), units[0].id)
+        XCTAssertEqual(source.passageUnit(on: 2, quote: "C", text: page), units[1].id)
+        XCTAssertNil(source.passageUnit(on: 2, quote: "B\n2. Proof", text: page))
+        XCTAssertNil(source.passageUnit(on: 2, quote: "", text: page))
+        XCTAssertNil(source.passageUnit(on: 2, quote: "B", text: page + "\nB"))
     }
 
     func testFallbackHeadingsFollowSectionOrderAndAllowATerminalPeriod() {

@@ -7,17 +7,107 @@ struct PassageDraft: Identifiable {
     var snapshot: Data?
 }
 
-@MainActor @Observable
-final class ReaderControl {
-    let history = PDFHistory()
-    weak var view: PDFView?
-    var page = 1
-    @ObservationIgnored var data = Data()
-    @ObservationIgnored var resumePoint: CGPoint?
-    var selection = false
-    var unit: SourceUnit?
+struct PDFPosition: Codable {
+    var page: Int
+    var offset: CGPoint = .zero
+    var visibleWidth: CGFloat?
+    var unit: UUID?
 
-    func position(on page: PDFPage, heading: String) -> CGPoint? {
+    static func initial(key: String, pageCount: Int, anchor: Reference?) -> Self {
+        let defaults = UserDefaults.standard
+        let number = anchor?.page ?? defaults.integer(forKey: key)
+        var start = Self(page: min(pageCount, max(1, number)), unit: anchor?.unit)
+        guard anchor == nil else { return start }
+        if let data = defaults.data(forKey: key + ".viewport"),
+           let saved = try? Codec.decode(Self.self, data), saved.page == start.page { return saved }
+        if let old = defaults.array(forKey: key + ".line") as? [Double],
+           old.count == 3, old[0] == CGFloat(start.page) {
+            start.offset.y = old[2]
+        }
+        return start
+    }
+
+    func save(key: String) {
+        let defaults = UserDefaults.standard
+        defaults.set(page, forKey: key)
+        defaults.set(try? Codec.encode(self), forKey: key + ".viewport")
+        defaults.removeObject(forKey: key + ".line")
+    }
+}
+
+@MainActor @Observable
+final class ReaderControl: PDFNavigation {
+    weak var view: ReadingPDFView?
+    var page = 1
+    var selection = false
+    var unit: UUID?
+    @ObservationIgnored var data = Data()
+    @ObservationIgnored var start = PDFPosition(page: 1)
+    private var previous: [PDFPosition] = []
+    private var following: [PDFPosition] = []
+
+    var canGoBack: Bool { !previous.isEmpty }
+    var canGoForward: Bool { !following.isEmpty }
+
+    func back() {
+        guard let here = position, let target = previous.popLast() else { return }
+        following.append(here)
+        restore(target)
+    }
+
+    func forward() {
+        guard let here = position, let target = following.popLast() else { return }
+        previous.append(here)
+        restore(target)
+    }
+
+    private func leaving(_ here: PDFPosition) {
+        if previous.count >= 100 { previous.removeFirst() }
+        previous.append(here)
+        following.removeAll()
+        unit = nil
+    }
+
+    func followLink() {
+        if let position { leaving(position) }
+    }
+
+    var position: PDFPosition? {
+        guard let view, let sheet = view.document?.page(at: page - 1), !view.bounds.isEmpty else { return nil }
+        let transform = sheet.readingTransform
+        let paper = sheet.bounds(for: .cropBox).applying(transform)
+        let visible = view.convert(view.bounds, to: sheet).applying(transform)
+        let offset = CGPoint(x: max(0, visible.minX - paper.minX), y: max(0, paper.maxY - visible.maxY))
+        let manual = abs(view.scaleFactor - view.scaleFactorForSizeToFit) > 0.001
+        return PDFPosition(page: page, offset: offset, visibleWidth: manual ? visible.width : nil, unit: unit)
+    }
+
+    func restore(_ spot: PDFPosition) {
+        guard let view, let target = view.document?.page(at: spot.page - 1) else { return }
+        view.clearSelection()
+        if let width = spot.visibleWidth, width > 0 {
+            view.autoScales = false
+            view.scaleFactor = min(view.maxScaleFactor, max(view.minScaleFactor, view.bounds.width / width))
+        } else if !view.autoScales {
+            view.autoScales = true
+        }
+        let size = target.bounds(for: .cropBox).applying(target.readingTransform).size
+        let maximumX = max(0, size.width - view.bounds.width / view.scaleFactor)
+        let offset = CGPoint(x: min(spot.offset.x, maximumX), y: min(spot.offset.y, size.height))
+        let location = target.pageRect(fromTopLeft: CGRect(origin: offset, size: .zero))
+        view.display(PDFDestination(page: target, at: location.origin))
+        page = spot.page
+        unit = spot.unit
+    }
+
+    func jump(_ page: Int, to offset: CGFloat = 0, unit: UUID? = nil) {
+        guard let view, view.document?.page(at: page - 1) != nil, let here = position else { return }
+        leaving(here)
+        restore(PDFPosition(page: page, offset: CGPoint(x: here.offset.x, y: offset),
+                            visibleWidth: here.visibleWidth, unit: unit))
+    }
+
+    func headingOffset(on page: PDFPage, heading: String) -> CGFloat? {
         guard let text = page.string else { return nil }
         let range = (text as NSString).range(of: heading, options: [.caseInsensitive, .backwards])
         guard range.location != NSNotFound, let title = page.selection(for: range) else { return nil }
@@ -25,7 +115,7 @@ final class ReaderControl {
         let box = page.bounds(for: .cropBox).applying(transform)
         let start = title.bounds(for: page).applying(transform)
         guard !start.isEmpty, start.intersects(box) else { return nil }
-        return CGPoint(x: start.midX - box.minX, y: max(0, box.maxY - start.maxY - 20))
+        return max(0, box.maxY - start.maxY - 20)
     }
 
     func fitWidth(ofText: Bool) -> Bool {
@@ -48,25 +138,8 @@ final class ReaderControl {
             view.autoScales = true
         }
         let point = CGPoint(x: x, y: min(paper.maxY, viewport.maxY)).applying(transform.inverted())
-        view.go(to: PDFDestination(page: sheet, at: point))
+        view.display(PDFDestination(page: sheet, at: point))
         return true
-    }
-
-    func jump(_ page: Int, to point: CGPoint? = nil) {
-        guard let view, let target = view.document?.page(at: page - 1) else { return }
-        view.clearSelection()
-        let location = target.pageRect(fromTopLeft: CGRect(x: 0, y: point?.y ?? 0, width: 0, height: 0))
-        view.go(to: PDFDestination(page: target, at: location.origin))
-        self.page = page
-    }
-
-    func visiblePoint() -> CGPoint? {
-        guard let view, let current = view.document?.page(at: page - 1) else { return nil }
-        let transform = current.readingTransform
-        let box = current.bounds(for: .cropBox).applying(transform)
-        let top = view.convert(CGPoint(x: view.bounds.midX, y: view.bounds.minY), to: current).applying(transform)
-        guard top.y < box.maxY, top.y > box.minY else { return nil }
-        return CGPoint(x: top.x - box.minX, y: box.maxY - top.y)
     }
 
     func step(_ change: Int) { jump(page + change) }
@@ -75,9 +148,9 @@ final class ReaderControl {
         guard let view, let document = view.document, let selected = view.currentSelection,
               let page = selected.pages.first, let quote = selected.quote(on: page) else { return nil }
         let pageNumber = document.index(for: page) + 1
-        let activeUnit = unit.flatMap { ($0.first...$0.last).contains(pageNumber) ? $0 : nil }
         let area = SelectionRegion.capture(page: page, crop: selected.bounds(for: page))
-        let selection = saved.reference(page: pageNumber, unit: activeUnit?.id, quote: quote, region: area)
+        let unit = saved.record.content.source?.passageUnit(on: pageNumber, quote: quote, text: page.string)
+        let selection = saved.reference(page: pageNumber, unit: unit, quote: quote, region: area)
         return PassageDraft(passage: selection)
     }
 
@@ -89,10 +162,10 @@ final class ReaderControl {
         guard let area = SelectionRegion.capture(page: page, crop: crop),
               let snapshot = try? area.png(from: page) else { return nil }
         let pageNumber = document.index(for: page) + 1
-        let activeUnit = unit.flatMap { ($0.first...$0.last).contains(pageNumber) ? $0 : nil }
         let quote = page.selection(for: crop)?.string ?? ""
-        return PassageDraft(passage: saved.reference(page: pageNumber, unit: activeUnit?.id, quote: quote, region: area),
-                            snapshot: snapshot)
+        let unit = saved.record.content.source?.passageUnit(on: pageNumber, quote: quote, text: page.string)
+        let passage = saved.reference(page: pageNumber, unit: unit, quote: quote, region: area)
+        return PassageDraft(passage: passage, snapshot: snapshot)
     }
 }
 
@@ -121,8 +194,8 @@ struct SourceReader: View {
         GeometryReader { frame in
             let wide = frame.size.width >= 1080 && frame.size.width > frame.size.height
             HStack(spacing: 0) {
-                if wide && showContents && pdf != nil {
-                    PDFContents(source: source, control: control, open: open)
+                if wide && showContents, let pdf {
+                    PDFContents(source: source, control: control, count: pdf.pageCount, open: open)
                         .frame(width: min(304, frame.size.width * 0.215))
                     Divider()
                 }
@@ -130,9 +203,9 @@ struct SourceReader: View {
                     readingArea
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(Theme.paper)
-                    if pdf != nil {
+                    if let pdf {
                         if !wide && previewPages {
-                            PagePreviews(control: control, horizontal: true).frame(height: 130)
+                            PagePreviews(control: control, count: pdf.pageCount, horizontal: true).frame(height: 130)
                         }
                         readerToolbar(wide: wide)
                     }
@@ -159,9 +232,9 @@ struct SourceReader: View {
                 .disabled(pdf == nil)
             }
         }
-        .onDisappear { savePosition() }
+        .onDisappear { control.position?.save(key: placeKey) }
         .onChange(of: phase) { _, phase in
-            if phase != .active { savePosition() }
+            if phase != .active { control.position?.save(key: placeKey) }
         }
         .onChange(of: control.page) { _, number in
             if (1...max(1, source.pages)).contains(number) {
@@ -176,16 +249,10 @@ struct SourceReader: View {
                 guard let document = PDFDocument(data: data), !document.isLocked, document.pageCount > 0 else {
                     throw Problem.message("The saved PDF could not be opened on this device.")
                 }
-                let start = anchor?.page ?? UserDefaults.standard.integer(forKey: placeKey)
-                control.page = min(document.pageCount, max(1, start))
-                control.resumePoint = nil
-                if anchor == nil, let point = UserDefaults.standard.array(forKey: placeKey + ".line") as? [Double],
-                   point.count == 3, point[0] == CGFloat(control.page) {
-                    control.resumePoint = CGPoint(x: point[1], y: point[2])
-                }
+                control.start = PDFPosition.initial(key: placeKey, pageCount: document.pageCount, anchor: anchor)
+                control.page = control.start.page
                 control.data = data
                 pdf = document
-                if let anchor, let unitID = anchor.unit { control.unit = source.units.first { $0.id == unitID } }
             } catch {
                 failure = error.localizedDescription
             }
@@ -211,12 +278,6 @@ struct SourceReader: View {
         }
     }
 
-    private func savePosition() {
-        guard control.view != nil else { return }
-        let bookmark = control.visiblePoint().map { [CGFloat(control.page), $0.x, $0.y] }
-        UserDefaults.standard.set(bookmark, forKey: placeKey + ".line")
-    }
-
     private var targetPage: Int? {
         guard let number = Int(pageInput.trimmed), number >= 1, number <= (pdf?.pageCount ?? 0) else { return nil }
         return number
@@ -225,7 +286,7 @@ struct SourceReader: View {
     @ViewBuilder
     private var readingArea: some View {
         if let pdf {
-            PDFPane(document: pdf, control: control, anchor: anchor)
+            PDFPane(document: pdf, control: control, anchor: anchor, placeKey: placeKey)
                 .id(ObjectIdentifier(pdf))
                 .modifier(PDFPaperStyle())
                 .overlay {
@@ -262,12 +323,11 @@ struct SourceReader: View {
     }
 
     private func open(_ unit: SourceUnit) {
-        control.unit = unit
-        var position: CGPoint?
+        var offset: CGFloat = 0
         if let page = pdf?.page(at: unit.first - 1), let heading = unit.heading {
-            position = control.position(on: page, heading: heading)
+            offset = control.headingOffset(on: page, heading: heading) ?? 0
         }
-        control.jump(unit.first, to: position)
+        control.jump(unit.first, to: offset, unit: unit.id)
         info = false
     }
 
@@ -299,7 +359,7 @@ struct SourceReader: View {
                     Button("Last page") { control.jump(pdf?.pageCount ?? 1) }
                 }
                 Divider()
-                PDFHistoryActions(history: control.history)
+                PDFHistoryActions(history: control)
             } label: {
                 Text(source.printedPages?[String(control.page)] == nil
                      ? "\(control.page) / \(pdf?.pageCount ?? 0)" : source.pageLabel(control.page))
@@ -310,8 +370,8 @@ struct SourceReader: View {
                 .labelStyle(.iconOnly).frame(minWidth: 36, minHeight: 44).contentShape(Rectangle()).disabled(control.page >= (pdf?.pageCount ?? 1))
             Spacer(minLength: 4)
             if !choosingRegion {
-                if control.history.canGoBack {
-                    Button("Back in PDF", systemImage: "arrow.uturn.backward", action: control.history.back)
+                if control.canGoBack {
+                    Button("Back in PDF", systemImage: "arrow.uturn.backward", action: control.back)
                         .labelStyle(.iconOnly).frame(minWidth: 40, minHeight: 44)
                 }
                 Button("Find in PDF", systemImage: "magnifyingglass") {
@@ -408,6 +468,7 @@ private struct PDFPane: UIViewRepresentable {
     let document: PDFDocument
     let control: ReaderControl
     let anchor: Reference?
+    let placeKey: String
 
     func makeCoordinator() -> Coordinator { Coordinator(control: control) }
 
@@ -419,19 +480,18 @@ private struct PDFPane: UIViewRepresentable {
         view.isFindInteractionEnabled = true
         view.backgroundColor = UIColor(white: 0.92, alpha: 1)
         view.document = document
-        let start = control.page
+        let start = control.start
         let coordinator = context.coordinator
         view.afterInitialLayout = { view in
-            guard view.window != nil, let page = document.page(at: start - 1) else { return }
+            guard view.window != nil, let page = document.page(at: start.page - 1) else { return }
             control.view = view
-            if start != 1 || control.resumePoint != nil {
-                control.jump(start, to: control.resumePoint)
-            }
-            if let anchor, anchor.page == start {
+            control.restore(start)
+            if let anchor, anchor.page == start.page {
                 Self.highlight(anchor, on: page, in: view)
             }
+            view.reader = control
+            view.onExit = { [weak control, placeKey] in control?.position?.save(key: placeKey) }
             coordinator.observe(view)
-            control.history.observe(view)
             control.selection = view.currentSelection?.string?.nonempty != nil
         }
         return view
@@ -459,7 +519,7 @@ private struct PDFPane: UIViewRepresentable {
     static func dismantleUIView(_ uiView: PDFView, coordinator: Coordinator) {
         coordinator.remove()
         if coordinator.control.view === uiView {
-            coordinator.control.history.observe(nil)
+            coordinator.control.view?.reader = nil
             coordinator.control.view = nil
         }
     }
@@ -513,7 +573,23 @@ final class ReadingPDFView: PDFView {
         return PDFDestination(page: page, at: convert(bounds.origin, to: page))
     }
 
-    var afterInitialLayout: ((PDFView) -> Void)?
+    weak var reader: ReaderControl?
+    var onExit: (() -> Void)?
+    var afterInitialLayout: ((ReadingPDFView) -> Void)?
+
+    override func willMove(toWindow newWindow: UIWindow?) {
+        if newWindow == nil && window != nil { onExit?() }
+        super.willMove(toWindow: newWindow)
+    }
+
+    override func go(to destination: PDFDestination) {
+        if destination.page?.document === document { reader?.followLink() }
+        super.go(to: destination)
+    }
+
+    func display(_ destination: PDFDestination) {
+        super.go(to: destination)
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()

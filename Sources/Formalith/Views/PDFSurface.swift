@@ -49,6 +49,31 @@ enum PageOCR {
     }
 }
 
+@MainActor @Observable
+final class PDFHistory: NSObject, PDFNavigation {
+    private(set) var canGoBack = false
+    private(set) var canGoForward = false
+    private weak var view: PDFView?
+
+    func observe(_ view: PDFView?) {
+        let center = NotificationCenter.default
+        center.removeObserver(self, name: .PDFViewChangedHistory, object: self.view)
+        self.view = view
+        if let view {
+            center.addObserver(self, selector: #selector(changed), name: .PDFViewChangedHistory, object: view)
+        }
+        changed()
+    }
+
+    @objc private func changed() {
+        canGoBack = view?.canGoBack == true
+        canGoForward = view?.canGoForward == true
+    }
+
+    func back() { view?.goBack(nil) }
+    func forward() { view?.goForward(nil) }
+}
+
 @MainActor
 final class ReaderController: NSObject, ObservableObject, @preconcurrency PDFViewDelegate {
     let history = PDFHistory()

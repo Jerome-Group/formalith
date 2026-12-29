@@ -255,7 +255,7 @@ extension MobileDisk {
         }
         try checkPhoneHistory(document)
         let control = ReaderControl()
-        let view = PDFView(frame: CGRect(x: 0, y: 0, width: 612, height: 792))
+        let view = ReadingPDFView(frame: CGRect(x: 0, y: 0, width: 612, height: 792))
         view.document = document
         view.displayMode = .singlePage
         view.layoutIfNeeded()
@@ -295,24 +295,39 @@ extension MobileDisk {
         view.layoutIfNeeded()
         let control = ReaderControl()
         control.view = view
-        control.history.observe(view)
         guard let first = document.page(at: 0), view.currentDestination?.page === first,
               let second = document.page(at: 1),
-              let position = control.position(on: second, heading: "Orbits and stabilizers") else {
+              let position = control.headingOffset(on: second, heading: "Orbits and stabilizers") else {
             throw Problem.message("The phone lost the first page or the target heading.")
         }
-        control.jump(2, to: position)
+        view.reader = control
+        let originalSection = UUID()
+        let nextSection = UUID()
+        control.unit = originalSection
+        control.jump(2, to: position, unit: nextSection)
         view.layoutIfNeeded()
-        guard view.readingPage == 2, view.canGoBack else { throw Problem.message("The PDF jump lost its return destination.") }
-        control.history.back()
+        guard view.readingPage == 2, control.canGoBack else { throw Problem.message("The PDF jump lost its return destination.") }
+        guard control.fitWidth(ofText: true) else { throw Problem.message("Text zoom did not find the page.") }
+        control.back()
         view.layoutIfNeeded()
-        guard view.readingPage == 1, view.canGoForward else {
+        guard view.readingPage == 1, control.unit == originalSection,
+              !control.canGoBack, control.canGoForward else {
             throw Problem.message("PDF history returned to the wrong page on a tall phone.")
         }
-        control.history.forward()
+        control.forward()
         view.layoutIfNeeded()
-        guard view.readingPage == 2 else {
+        guard view.readingPage == 2, control.unit == nextSection else {
             throw Problem.message("Forward did not restore the last page on a tall phone.")
+        }
+        view.go(to: PDFDestination(page: first, at: first.pageRect(fromTopLeft: .zero).origin))
+        view.layoutIfNeeded()
+        guard control.unit == nil, view.readingPage == 1 else {
+            throw Problem.message("A native link kept the previous section.")
+        }
+        control.back()
+        view.layoutIfNeeded()
+        guard view.readingPage == 2, control.unit == nextSection else {
+            throw Problem.message("Back from a native link lost the section.")
         }
     }
 
