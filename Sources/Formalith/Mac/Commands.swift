@@ -56,7 +56,7 @@ struct RecordSummary: Codable {
     }
 }
 
-struct Observation: Codable {
+struct WindowObservation: Codable {
     var workspace: UUID
     var instance: UUID
     var version = Device.version
@@ -126,7 +126,7 @@ struct CommandService: Sendable {
         switch request.command {
         case "init", "observe", "doctor":
             let available = Dictionary(uniqueKeysWithValues: state.waiting.keys.map { ($0.uuidString, state.current[$0]?.revision ?? "unavailable") })
-            return try .success(Observation(workspace: library.id, instance: instance, owner: owner, root: library.root.path,
+            return try .success(WindowObservation(workspace: library.id, instance: instance, owner: owner, root: library.root.path,
                                            records: state.current.count, pending: state.pending, readableWhilePending: available, conflicts: Array(state.conflicts.keys),
                                            review: state.reviewCount, tools: Device.installed, selection: selection, map: map, transcript: transcript, layout: layout, fullScreen: fullScreen, windowVisible: windowVisible, jobs: jobs))
         case "backup":

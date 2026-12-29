@@ -112,11 +112,16 @@ struct ReaderPage: View {
                 }
             }
             Spacer(minLength: 0)
+            if space.width >= 550, reader.history.canGoBack {
+                Glyph("Back in PDF", "arrow.uturn.backward", action: reader.history.back)
+            }
             if source.transcription(reader.page) != nil && space.width >= 550 {
                 Glyph("Read transcription", "text.viewfinder", active: true) { openText() }
             }
             Glyph("Find text", "magnifyingglass", active: find) { find.toggle(); searching = find }.keyboardShortcut("f")
             Menu {
+                PDFHistoryActions(history: reader.history)
+                Divider()
                 Button("Ask about this page") { capturePage(ask: true) }
                 Button("Copy page reference") { capturePage() }
                 Button("Other readings of this page…") { investigate(item.reference(page: reader.page)) }
@@ -358,6 +363,8 @@ struct PDFControls: View {
                         else { Text(mode.rawValue) }
                     }.disabled(mode == .pair && (reader.document?.pageCount ?? 0) < 2)
                 }
+                Divider()
+                PDFPaperPicker()
             } label: { Text("\(reader.zoom)%").font(.caption.monospacedDigit()) }
                 .menuStyle(.borderlessButton).frame(width: 57)
                 .help("Page layout · \(reader.fit?.rawValue ?? "Manual zoom")")

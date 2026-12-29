@@ -51,6 +51,7 @@ enum PageOCR {
 
 @MainActor
 final class ReaderController: NSObject, ObservableObject, @preconcurrency PDFViewDelegate {
+    let history = PDFHistory()
     @Published var document: PDFDocument?
     @Published var page = 1
     @Published var selection: PageSelection?
@@ -100,6 +101,7 @@ final class ReaderController: NSObject, ObservableObject, @preconcurrency PDFVie
         view = pdf
         pdf.reader = self
         pdf.delegate = self
+        history.observe(pdf)
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(pageChanged), name: .PDFViewPageChanged, object: pdf)
         center.addObserver(self, selector: #selector(zoomChanged), name: .PDFViewScaleChanged, object: pdf)
@@ -139,7 +141,10 @@ final class ReaderController: NSObject, ObservableObject, @preconcurrency PDFVie
 
     func disconnect(_ pdf: CapturePDF) {
         NotificationCenter.default.removeObserver(self, name: nil, object: pdf)
-        if pdf === view { view = nil }
+        if pdf === view {
+            history.observe(nil)
+            view = nil
+        }
     }
 
     func pdfViewWillClick(onLink sender: PDFView, with url: URL) {
@@ -390,7 +395,17 @@ final class CapturePDF: PDFView {
     }
 }
 
-struct PDFSurface: NSViewRepresentable {
+struct PDFSurface: View {
+    @ObservedObject var reader: ReaderController
+    var passageAction: ((PassageAction) -> Void)?
+
+    var body: some View {
+        PDFCanvas(reader: reader, passageAction: passageAction)
+            .modifier(PDFPaperStyle())
+    }
+}
+
+private struct PDFCanvas: NSViewRepresentable {
     @ObservedObject var reader: ReaderController
     var passageAction: ((PassageAction) -> Void)?
 
@@ -400,7 +415,7 @@ struct PDFSurface: NSViewRepresentable {
         view.displayBox = .cropBox
         view.displayDirection = .vertical
         view.displayMode = .singlePageContinuous
-        view.backgroundColor = .windowBackgroundColor
+        view.backgroundColor = NSColor(white: 0.92, alpha: 1)
         view.minScaleFactor = 0.12
         view.maxScaleFactor = 8
         view.displaysAsBook = false

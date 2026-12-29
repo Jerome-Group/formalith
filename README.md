@@ -29,6 +29,8 @@ The example includes an exercise, a Sage computation, a [Lean theorem](Resources
 
 Open **Workspaces** in the toolbar or press **⌘2**. Search by name or folder path, then press Return to open a study. Use **Open Folder** to open one existing workspace or select several to add them together. **Remove from List** leaves the files in place. With multiple workspaces the list appears at launch. Turn off **Show workspaces at launch** to resume the last one instead.
 
+Open a paper to read the original PDF. The pages follow the system appearance. Click the zoom percentage and choose **Original colors** to inspect a diagram. Use **Back in PDF** to return from a link inside the paper.
+
 **Settings → Tools** finds existing tools or installs Python and Jupyter, SageMath, TeX and Lean with Mathlib. Pick individual tools or the complete set. Allow about 16 GB plus download space for the complete set. Run only code and dependencies you trust. Computational projects can use your Mac account's file and network access.
 
 **Settings → Agent** uses your local Codex CLI sign-in. Full access covers the open workspace by default. Review exclusions, edit preferences and the material in **Context** before sending. Running code requires separate permission. An optional API key uses separate billing and stays in Keychain. A failed sign-in never switches billing routes.

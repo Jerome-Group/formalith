@@ -5,6 +5,13 @@ import XCTest
 @testable import Formalith
 
 final class CatalogTests: XCTestCase {
+    func testPaperFollowsAppearanceUnlessOverridden() {
+        XCTAssertFalse(PDFPaper.automatic.isDark(in: .light))
+        XCTAssertTrue(PDFPaper.automatic.isDark(in: .dark))
+        XCTAssertFalse(PDFPaper.original.isDark(in: .dark))
+        XCTAssertTrue(PDFPaper.dark.isDark(in: .light))
+    }
+
     func testSharedPagesEndAtTheNextHeadingWithoutExtendingEarlierUnits() throws {
         let pages = [["1. Statements", "A"], ["Title", "B", "2. Proof", "C"], ["Title", "D", "3. Exercises", "E"]]
         let outline = ["1. Statements", "2. Proof", "3. Exercises"].enumerated().map {
