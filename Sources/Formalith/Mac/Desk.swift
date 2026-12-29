@@ -33,6 +33,11 @@ final class Desk: ObservableObject {
     @Published var activeBlock: UUID?
     @Published var clip: Reference?
     @Published var showWelcome = false
+    var quitting = false
+    func stopEditors() {
+        for session in projectSessions.values { session.end() }
+    }
+
     private var projectSessions: [UUID: ProjectSession] = [:]
     func endSession(_ screen: Screen) {
         if let id = screen.record, let session = projectSessions.removeValue(forKey: id) { session.end() }
@@ -136,7 +141,7 @@ final class Desk: ObservableObject {
                 activeBlock = nil
                 activeChat = defaultChat(nil)?.id
                 trust = []
-                for session in projectSessions.values { session.end() }
+                stopEditors()
                 projectSessions.removeAll()
                 showWelcome = false
                 lastSync = Date()
@@ -184,11 +189,16 @@ final class Desk: ObservableObject {
     }
 
     @discardableResult
-    func perform(_ label: String, record: UUID? = nil, action: @escaping @MainActor (Library) async throws -> Void) -> UUID {
+    func perform(_ label: String, record: UUID? = nil, finish: (@MainActor () -> Void)? = nil,
+                 action: @escaping @MainActor (Library) async throws -> Void) -> UUID {
         let id = UUID()
         let worker = Task {
-            defer { jobs.removeAll { $0.id == id } }
+            defer {
+                jobs.removeAll { $0.id == id }
+                finish?()
+            }
             do {
+                guard !quitting else { throw CancellationError() }
                 try Task.checkCancellation()
                 try flush()
                 let lib = try store()
@@ -300,6 +310,7 @@ final class Desk: ObservableObject {
     func receive(_ request: Invocation) async -> Reply {
         do {
             let library = try store()
+            guard !quitting else { throw Problem.message("Formalith is closing this workspace.") }
             guard request.workspace == library.id, request.root == library.root.path, let writer else {
                 throw Problem.message("The active workspace changed.")
             }

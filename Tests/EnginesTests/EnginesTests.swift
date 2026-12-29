@@ -279,6 +279,34 @@ final class EnginesTests: XCTestCase {
                       result.diagnostics.map(\.message).joined(separator: "\n") + result.run.standardOutput)
     }
 
+    func testLeanSessionReportsTheUpdatedProofAndCursorInOneProcess() async throws {
+        let (engine, project) = try lean()
+        let initial = UUID(), edited = UUID(), moved = UUID()
+        let (responses, sink) = AsyncStream.makeStream(of: (UUID, LeanFeedback).self)
+        let editor = LeanEditor(initial: initial) { sink.yield(($0, $1)) }
+        let text = "theorem first (n : Nat) : n = n := by\n  rfl\n"
+        let job = Task {
+            defer { sink.finish() }
+            return try await engine.inspectLean(source: text, project: project, line: 2, column: 3,
+                                                editor: editor, limits: .init(timeout: 45))
+        }
+        let changed = "theorem second (m : Nat) : m = m := by\n  rfl\n"
+        var iterator = responses.makeAsyncIterator()
+        let first = await iterator.next()
+        XCTAssertEqual(first?.0, initial)
+        XCTAssertTrue(first?.1.goals?.first?.contains("n = n") == true)
+        editor.update(id: edited, text: changed, line: 2, column: 3)
+        let second = await iterator.next()
+        XCTAssertEqual(second?.0, edited)
+        XCTAssertTrue(second?.1.goals?.first?.contains("m = m") == true)
+        editor.update(id: moved, text: changed, line: 2, column: 6)
+        let last = await iterator.next()
+        XCTAssertEqual(last?.0, moved)
+        editor.finish()
+        let result = try await job.value
+        XCTAssertTrue(result.run.succeeded, result.run.standardError)
+    }
+
     func testLeanLanguageServerProvidesCompletionsForIncompleteSource() async throws {
         let (engine, project) = try lean()
         let source = "#check Nat.add_co"

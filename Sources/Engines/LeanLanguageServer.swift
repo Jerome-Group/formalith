@@ -6,13 +6,58 @@ public struct LeanCompletion: Equatable, Sendable {
     public let insertText: String?
 }
 
-public struct LeanInspection: Sendable {
+public struct LeanFeedback: Sendable {
     /// An empty array represents a tactic with no remaining goals. Nil means no tactic goal was reported.
     public let goals: [String]?
     public let expectedType: String?
     public let completions: [LeanCompletion]
     public let diagnostics: [EngineDiagnostic]
+}
+
+public struct LeanInspection: Sendable {
+    public let feedback: LeanFeedback
     public let run: ToolRun
+
+    public var goals: [String]? { feedback.goals }
+    public var expectedType: String? { feedback.expectedType }
+    public var completions: [LeanCompletion] { feedback.completions }
+    public var diagnostics: [EngineDiagnostic] { feedback.diagnostics }
+}
+
+/// A single worker serializes the protocol. New cursor positions supersede any waiting input.
+public final class LeanEditor: @unchecked Sendable {
+    fileprivate struct Update {
+        var id: UUID
+        var text: String
+        var line: Int
+        var column: Int
+    }
+    fileprivate enum Request { case inspect(Update), finish }
+    fileprivate let initial: UUID
+    fileprivate let emit: @Sendable (UUID, LeanFeedback) -> Void
+    private let lock = NSLock()
+    private var next: Request?
+
+    public init(initial: UUID, receive: @escaping @Sendable (UUID, LeanFeedback) -> Void) {
+        self.initial = initial
+        emit = receive
+    }
+
+    public func update(id: UUID, text: String, line: Int, column: Int) {
+        lock.withLock {
+            if case .finish = next { return }
+            next = .inspect(Update(id: id, text: text, line: line, column: column))
+        }
+    }
+
+    public func finish() { lock.withLock { next = .finish } }
+
+    fileprivate func take() -> Request? {
+        lock.withLock {
+            defer { next = nil }
+            return next
+        }
+    }
 }
 
 extension Engines {
@@ -24,6 +69,7 @@ extension Engines {
         column: Int,
         path: String = "Main.lean",
         files: [String: Data] = [:],
+        editor: LeanEditor? = nil,
         limits: RunLimits = .init(timeout: 135)
     ) async throws -> LeanInspection {
         try Scratch.validate(path)
@@ -40,25 +86,29 @@ extension Engines {
             if !build.succeeded {
                 var problems = leanDiagnostics(build, snapshot)
                 problems += runDiagnostic(build, operation: "Building imports", existing: problems)
-                return LeanInspection(goals: nil, expectedType: nil, completions: [], diagnostics: problems, run: build)
+                return LeanInspection(feedback: LeanFeedback(goals: nil, expectedType: nil, completions: [], diagnostics: problems), run: build)
             }
         }
         let exchange = LeanLanguageExchange(
             directory: project.directory, document: try snapshot.scratch.file(LeanSnapshot.main), path: path,
-            source: source, line: line - 1, column: column - 1
+            source: source, line: line - 1, column: column - 1, editor: editor
         )
         let run = try await snapshot.run(project, script: "exec lean --server", arguments: [], exchange: exchange)
         let diagnostics = exchange.diagnostics + runDiagnostic(run, operation: "Lean language server", existing: exchange.diagnostics)
-        return LeanInspection(goals: exchange.goals, expectedType: exchange.expectedType,
-                              completions: exchange.completions, diagnostics: diagnostics, run: run)
+        return LeanInspection(feedback: LeanFeedback(goals: exchange.goals, expectedType: exchange.expectedType,
+                                                     completions: exchange.completions, diagnostics: diagnostics), run: run)
     }
 }
 
 private final class LeanLanguageExchange: ToolExchange, @unchecked Sendable {
     private let uri: String
     private let path: String
-    private let source: String
-    private let position: [String: Int]
+    private var source: String
+    private var position: [String: Int]
+    private let editor: LeanEditor?
+    private var ticket: UUID
+    private var version = 1
+    private var idle = false
     private var pending = Data()
     private var received = Data()
     private var awaiting: Set<Int> = [3, 4, 5]
@@ -72,7 +122,9 @@ private final class LeanLanguageExchange: ToolExchange, @unchecked Sendable {
 
     var diagnostics: [EngineDiagnostic] { publishedDiagnostics + problems }
 
-    init(directory: URL, document: URL, path: String, source: String, line: Int, column: Int) {
+    init(directory: URL, document: URL, path: String, source: String, line: Int, column: Int, editor: LeanEditor?) {
+        self.editor = editor
+        self.ticket = editor?.initial ?? UUID()
         self.uri = document.absoluteString
         self.path = path
         self.source = source
@@ -85,7 +137,39 @@ private final class LeanLanguageExchange: ToolExchange, @unchecked Sendable {
         ])
     }
 
+    private func finish() {
+        idle = false
+        send("textDocument/didClose", params: ["textDocument": ["uri": uri]])
+        send("shutdown", id: 6)
+    }
+
     func takeInput() -> Data {
+        if idle, let next = editor?.take() {
+            switch next {
+            case .finish: finish()
+            case .inspect(let change):
+                idle = false
+                ticket = change.id
+                goals = nil
+                expectedType = nil
+                completions = []
+                problems = []
+                awaiting = [3, 4, 5]
+                position = ["line": max(0, change.line - 1), "character": max(0, change.column - 1)]
+                if source != change.text {
+                    source = change.text
+                    publishedDiagnostics = []
+                    version += 1
+                    send("textDocument/didChange", params: [
+                        "textDocument": ["uri": uri, "version": version] as [String: Any],
+                        "contentChanges": [["text": source]],
+                    ])
+                    send("textDocument/waitForDiagnostics", id: 2, params: ["uri": uri, "version": version])
+                } else {
+                    queryCursor()
+                }
+            }
+        }
         defer { pending = Data() }
         return pending
     }
@@ -116,10 +200,17 @@ private final class LeanLanguageExchange: ToolExchange, @unchecked Sendable {
         }
     }
 
+    private func queryCursor() {
+        let atPosition: [String: Any] = ["textDocument": ["uri": uri], "position": position]
+        send("$/lean/plainGoal", id: 3, params: atPosition)
+        send("$/lean/plainTermGoal", id: 4, params: atPosition)
+        send("textDocument/completion", id: 5, params: atPosition)
+    }
+
     private func handle(_ message: [String: Any]) {
         if let method = message["method"] as? String {
             if method == "textDocument/publishDiagnostics", let params = message["params"] as? [String: Any],
-               params["uri"] as? String == uri, let diagnostics = params["diagnostics"] as? [[String: Any]] {
+               (params["version"] as? Int ?? version) == version, params["uri"] as? String == uri, let diagnostics = params["diagnostics"] as? [[String: Any]] {
                 let parsed = diagnostics.compactMap(readDiagnostic)
                 if params["isIncremental"] as? Bool == true {
                     publishedDiagnostics.append(contentsOf: parsed)
@@ -140,8 +231,6 @@ private final class LeanLanguageExchange: ToolExchange, @unchecked Sendable {
             }
         }
         let result = message["result"]
-        let document = ["uri": uri]
-        let atPosition: [String: Any] = ["textDocument": document, "position": position]
         switch id {
         case 1:
             send("initialized", params: [:])
@@ -150,10 +239,7 @@ private final class LeanLanguageExchange: ToolExchange, @unchecked Sendable {
                 "dependencyBuildMode": "never",
             ])
             send("textDocument/waitForDiagnostics", id: 2, params: ["uri": uri, "version": 1])
-        case 2:
-            send("$/lean/plainGoal", id: 3, params: atPosition)
-            send("$/lean/plainTermGoal", id: 4, params: atPosition)
-            send("textDocument/completion", id: 5, params: atPosition)
+        case 2: queryCursor()
         case 3:
             goals = (result as? [String: Any])?["goals"] as? [String]
         case 4:
@@ -172,8 +258,12 @@ private final class LeanLanguageExchange: ToolExchange, @unchecked Sendable {
         default: return
         }
         if awaiting.remove(id) != nil, awaiting.isEmpty {
-            send("textDocument/didClose", params: ["textDocument": document])
-            send("shutdown", id: 6)
+            if let editor {
+                idle = true
+                editor.emit(ticket, LeanFeedback(goals: goals, expectedType: expectedType, completions: completions, diagnostics: diagnostics))
+            } else {
+                finish()
+            }
         }
     }
 

@@ -42,15 +42,22 @@ private final class ApplicationDelegate: NSObject, NSApplicationDelegate {
             alert.addButton(withTitle: "Keep Working")
             alert.addButton(withTitle: "Stop and Quit")
             guard alert.runModal() == .alertSecondButtonReturn else { return .terminateCancel }
-            desk.jobs.forEach { $0.cancel() }
-            Task {
-                while !desk.jobs.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
-                do { try desk.flush(); sender.reply(toApplicationShouldTerminate: true) }
-                catch { sender.reply(toApplicationShouldTerminate: false); desk.report(error) }
-            }
-            return .terminateLater
         }
-        return .terminateNow
+        desk.quitting = true
+        desk.stopEditors()
+        guard !desk.jobs.isEmpty || ProjectSession.hasWorkers else { return .terminateNow }
+        desk.jobs.forEach { $0.cancel() }
+        Task {
+            await ProjectSession.drain()
+            while !desk.jobs.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
+            do { try desk.flush(); sender.reply(toApplicationShouldTerminate: true) }
+            catch {
+                desk.quitting = false
+                sender.reply(toApplicationShouldTerminate: false)
+                desk.report(error)
+            }
+        }
+        return .terminateLater
     }
 }
 

@@ -53,12 +53,11 @@ extension Desk {
             }, changed: { item in
                 await MainActor.run { self.accept(item) }
             })
-            perform("Agent · " + text.clipped(48), record: id) { [self] library in
-                defer {
-                    streaming[id] = nil
-                    activity[id] = nil
-                    for request in additions where request.task == question.id { decide(request, allow: false) }
-                }
+            perform("Agent · " + text.clipped(48), record: id, finish: { [self] in
+                streaming[id] = nil
+                activity[id] = nil
+                for request in additions where request.task == question.id { decide(request, allow: false) }
+            }) { [self] library in
                 let answer = try await Session(library: library, hooks: hooks).ask(question)
                 if answer.conversation.id != id { tell("Response saved in \(answer.conversation.title)") }
                 if answer.turn.status == .failed { tell("Agent stopped · \(answer.turn.trace)") }

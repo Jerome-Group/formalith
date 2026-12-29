@@ -154,7 +154,7 @@ struct Runner: Sendable {
         var state: ResultRecord.State = success ? .completed : (incomplete ? .incomplete : .failed)
         if run.outcome == .cancelled { state = .cancelled }
         var messages = diagnostics.map(\.description)
-        if !success && messages.isEmpty {
+        if !run.succeeded && !success && messages.isEmpty {
             messages.append(run.standardError.nonempty ?? run.standardOutput.nonempty ?? String(describing: run.outcome))
         }
         let execution = Execution(program: run.executable.lastPathComponent, arguments: run.arguments.map {

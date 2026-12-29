@@ -66,7 +66,7 @@ struct Console: View {
         }.buttonStyle(.plain).disabled(info.location == nil || stale)
     }
 
-    private func lean(_ insight: LeanInspection) -> some View {
+    private func lean(_ insight: LeanFeedback) -> some View {
         VStack(alignment: .leading, spacing: 9) {
             if let goals = insight.goals {
                 if goals.isEmpty { Badge("No goals at this position") }
