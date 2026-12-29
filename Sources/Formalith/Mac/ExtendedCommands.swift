@@ -23,15 +23,23 @@ extension CommandService {
             var settings = AgentOptions.load()
             if let model = args.option("model") { settings.suggestionsModel = model }
             if let effort = args.option("effort") { settings.suggestionEffort = effort }
-            let suggestion = try await query.complete(options: settings)
+            let suggestion = try await query.complete(options: settings, workspace: library.id, goal: goal)
             try await prepare()
             guard try library.get(target.id).revision == target.revision else {
                 throw Problem.message("The editor changed. Request a fresh suggestion.")
             }
             return try .success(suggestion)
         case "transcribe": return try await transcribe(request, args: args)
+        case "usage":
+            let report = try UsageReport(state: state, local: UsageJournal(library.id).read())
+            if let id = try args.option("record").map(args.id) ?? goal {
+                guard let group = report.groups.first(where: { $0.id == id }) else { throw Problem.message("No recorded usage for this item.") }
+                return try .success(group)
+            }
+            return try .success(report)
         case "models":
             let client = ProviderClient(codexExecutable: Device.codex)
+            if args.values.contains("--account") { return try await .success(client.catalog(for: AgentOptions.load().route)) }
             return try await .success(client.models(for: AgentOptions.load().route))
         case "editions":
             guard let book = try item().record.content.source else { throw Problem.message("Choose a source.") }
@@ -104,7 +112,8 @@ extension CommandService {
             let question = try Question(id: request.operation, chat: id, goal: context.goal,
                                         text: args.argument(2), mode: mode, selection: context.selection,
                                         additional: context.additional, excluded: context.excluded,
-                                        annotate: reply != nil || args.values.contains("--annotate"), replyingTo: reply, companions: context.companions, options: options)
+                                        annotate: reply != nil || args.values.contains("--annotate"), replyingTo: reply, companions: context.companions, options: options,
+                                        retryOf: args.option("retry-of").map(args.id))
             let answer = try await Session(library: library).ask(question, createChat: fresh)
             return try .success(answer.turn)
         case "trace":

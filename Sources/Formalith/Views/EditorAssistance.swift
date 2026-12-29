@@ -68,7 +68,7 @@ final class EditorAssistance: ObservableObject {
                         throw Problem.message("The document changed. Choose the position again.")
                     }
                     let request = try InsertionRequest(item: item, file: file, block: block, offset: offset)
-                    let result = try await request.complete(options: options)
+                    let result = try await request.complete(options: options, workspace: library.id, goal: desk.goal)
                     try Task.checkCancellation()
                     guard self.ticket == tag, cursor.text === view, view.window != nil, view.string == source,
                           view.selectedRange() == NSRange(location: offset, length: 0), desk.selected?.id == id,

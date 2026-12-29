@@ -134,6 +134,7 @@ final class ProviderTests: XCTestCase {
             tools: [.init(name: "lookup_fixture", description: "Fetch the integer needed for the exercise.",
                           inputSchema: .object(["type": .string("object"), "properties": .object([:])]))])
         var completion: ProviderCompletion?
+        var slices: [TokenUsage] = []
         var boundaries: [ProviderEvidence.Boundary] = []
         var toolNames: [String] = []
         var streamed = ""
@@ -158,10 +159,14 @@ final class ProviderTests: XCTestCase {
             case .toolCall(let call): toolNames.append(call.name)
             case .textDelta(let delta): streamed += delta
             case .completed(let value): completion = value
+            case .usage(let values): slices = values
             case .started: break
             }
         }
         XCTAssertEqual(toolNames, ["lookup_fixture"])
+        XCTAssertEqual(slices.reportedTotal, completion?.reportedTokens)
+        XCTAssertGreaterThan(slices.reportedTotal ?? 0, 0)
+        XCTAssertTrue(slices.allSatisfy { $0.model == model.id && $0.valid })
         XCTAssertEqual(boundaries, [.codexThread, .codexTurn, .codexToolResult])
         XCTAssertEqual(completion?.execution.model, model.id)
         XCTAssertNotNil(completion?.execution.clientVersion)

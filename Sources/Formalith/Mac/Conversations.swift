@@ -58,7 +58,9 @@ extension Desk {
             let question = Question(chat: chat.id, goal: goal ?? chat.record.goals.first, text: text, mode: mode, selection: attachment,
                                     additional: extraContext, excluded: excludedContext, annotate: annotate,
                                     replyingTo: annotate ? replyingTo : nil,
-                                    companions: visibleReadings, options: options)
+                                    companions: visibleReadings, options: options,
+                                    retryOf: chat.record.content.conversation?.turns.first { $0.id == retryOf && $0.question == text }?.id)
+            retryOf = nil
             let id = chat.id
             composer = ""
             extraContext = []

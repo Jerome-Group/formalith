@@ -181,6 +181,10 @@ final class CodexWire: @unchecked Sendable {
         }
     }
 
+    func limits() async throws -> ProviderJSON {
+        try await request("account/rateLimits/read", .object([:]))
+    }
+
     func models() async throws -> [ProviderModel] {
         var entries: [ProviderModel] = []
         var cursor: String?
@@ -212,16 +216,14 @@ final class CodexWire: @unchecked Sendable {
 
     func run(_ request: ProviderRequest, _ emitter: ProviderEmitter, handleTool: ProviderToolHandler?) async throws -> ProviderCompletion {
         let catalog = try await models()
-        let preferred = catalog.first { $0.id == "gpt-6.2-sol" && $0.efforts.contains("medium") }
-        let choice = request.model.map { id in catalog.first { $0.id == id } } ?? preferred ?? catalog.first { $0.isDefault }
-        guard let choice,
-              request.effort.map({ choice.efforts.contains($0) }) ?? true,
-              choice.supportsImages != false || !request.input.contains(where: {
+        let selected = try ProviderChoice.codex(in: catalog, model: request.model, effort: request.effort)
+        let choice = selected.model
+        guard choice.supportsImages != false || !request.input.contains(where: {
                   if case .image = $0 { return true }
                   return false
               })
         else { throw ProviderError.modelRejected }
-        let selectedEffort = request.effort ?? (request.model == nil && choice.id == preferred?.id ? "medium" : choice.defaultEffort)
+        let selectedEffort = selected.effort
 
         var threadSettings: [String: ProviderJSON] = [
             "model": .string(choice.id), "modelProvider": .string("openai"),
@@ -268,7 +270,7 @@ final class CodexWire: @unchecked Sendable {
         ])
         let turnRPC = try begin("turn/start", turnParams, evidence: (request, .codexTurn, emitter))
         var execution: ProviderExecution?
-        var reportedTokens: Int64?
+        var meter = CodexMeter()
         var finalMessages: [String] = []
         var streamedText = ""
         var handledCalls: [String: ProviderToolResult] = [:]
@@ -304,7 +306,8 @@ final class CodexWire: @unchecked Sendable {
 
             switch frame["method"].string {
             case "thread/tokenUsage/updated":
-                reportedTokens = params["tokenUsage"]["total"]["totalTokens"].integer ?? reportedTokens
+                meter.receive(params["tokenUsage"], model: choice.id)
+                emitter.yield(.usage(meter.slices))
             case "model/rerouted":
                 throw ProviderError.modelRejected
             case "item/agentMessage/delta":
@@ -343,7 +346,7 @@ final class CodexWire: @unchecked Sendable {
                 switch params["turn"]["status"].string {
                 case "completed":
                     let text = finalMessages.isEmpty ? streamedText : finalMessages.joined(separator: "\n\n")
-                    return ProviderCompletion(execution: execution, text: text, finishReason: "completed", reportedTokens: reportedTokens)
+                    return ProviderCompletion(execution: execution, text: text, finishReason: "completed", reportedTokens: meter.slices.reportedTotal)
                 case "interrupted": throw CancellationError()
                 default: throw ProviderError.protocolFailure("Codex could not complete the turn. Check model and account access.")
                 }

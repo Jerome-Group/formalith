@@ -59,6 +59,7 @@ final class Desk: ObservableObject {
         return readAlong.filter { !request.excludes($0.record) }
     }
     @Published var composer = ""
+    var retryOf: UUID?
     @Published var mode: TutorMode = .discuss
     @Published var additions: [Addition] = []
     var decisions: [UUID: CheckedContinuation<Bool, Never>] = [:]

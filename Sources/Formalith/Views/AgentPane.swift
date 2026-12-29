@@ -285,6 +285,7 @@ private struct TurnView: View {
                     }
                     Glyph("Prepare retry with current context", "arrow.clockwise") {
                         desk.composer = turn.question
+                        desk.retryOf = turn.id
                         desk.mode = turn.mode
                         desk.attachment = nil
                         if let ref = turn.passage {

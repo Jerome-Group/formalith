@@ -15,6 +15,7 @@ struct Question: Sendable {
     var replyingTo: Reference?
     var companions: [Reference] = []
     var options: AgentOptions
+    var retryOf: UUID?
 }
 
 struct Answer: Sendable {
@@ -47,6 +48,9 @@ struct Session: Sendable {
             }
             return Answer(conversation: chat, turn: previous)
         }
+        if let earlier = question.retryOf, !dialogue.turns.contains(where: { $0.id == earlier }) {
+            throw Problem.message("Retry a question from this conversation.")
+        }
         var mark: Saved?
         if let target = question.replyingTo {
             guard question.annotate, question.additional.contains(target.record),
@@ -72,6 +76,10 @@ struct Session: Sendable {
                         context: ((manifest.passages ?? []) + manifest.excerpts).map(\.reference))
         turn.chatID = question.chat
         let request = try makeRequest(question, manifest: manifest, history: discussion)
+        var usage = UsageEntry(request: request, purpose: question.retryOf == nil ? .answer : .retry,
+                               chat: question.chat, goal: question.goal, material: question.selection?.record)
+        usage.retryOf = question.retryOf
+        let clock = ContinuousClock.now
         turn.request = try library.vault.put(Codec.encode(trace))
         dialogue.mode = question.mode
         dialogue.turns.append(turn)
@@ -92,10 +100,12 @@ struct Session: Sendable {
             let stream = client.stream(request) { call in try await tools.handle(call) }
             var completed = false
             for try await event in stream {
+                usage.observe(event)
                 try Task.checkCancellation()
                 switch event {
                 case .request(let evidence):
                     trace.requests.append(.init(boundary: evidence.boundary.rawValue, data: String(decoding: evidence.payload, as: UTF8.self)))
+                case .usage(let rows): turn.reportedTokens = rows.reportedTotal
                 case .started(let info):
                     trace.execution = .init(info)
                     turn.provider = Self.provider(info)
@@ -121,6 +131,8 @@ struct Session: Sendable {
             turn.status = Task.isCancelled || error is CancellationError ? .cancelled : .failed
             turn.trace = error.localizedDescription
         }
+        usage.seconds = clock.duration(to: .now).inSeconds
+        usage.waiting = await tools.waiting
         await tools.finish()
         var citations = await tools.citations
         turn.inlineLinks = citations.bind(&turn.answer)
@@ -147,6 +159,9 @@ struct Session: Sendable {
         if let home, !home.pending, turn.status == .finished, context.goal == nil {
             context.goal = home.goal
         }
+        usage.goal = context.goal
+        usage.status = turn.status.rawValue
+        turn.usage = usage
         let final = try finish(turn, in: started, goal: context.goal)
         if let savedTurn = final.record.content.conversation?.turns.first(where: { $0.id == turn.id }) { turn = savedTurn }
         await hooks.changed(final)
@@ -239,7 +254,7 @@ struct Session: Sendable {
             catch VaultError.stale {}
         }
         var copy = turn
-        if copy.status == .finished { copy.status = .stale }
+        if copy.status == .finished { copy.status = .stale; copy.usage?.status = copy.status.rawValue }
         let alternate = Record(title: "Recovered · " + started.title.clipped(90),
                                content: .conversation(Dialogue(turns: [copy], mode: turn.mode)), goals: started.record.goals)
         return try library.save(alternate, author: "Recovered response")

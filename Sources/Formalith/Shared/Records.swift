@@ -1,4 +1,7 @@
 import Foundation
+#if os(macOS)
+import Providers
+#endif
 
 enum Problem: LocalizedError {
     case message(String)
@@ -383,6 +386,29 @@ struct Dialogue: Codable, Hashable, Sendable {
     var separateStudy: Bool?
 }
 
+struct UsageEntry: Codable, Identifiable, Hashable, Sendable {
+    enum Purpose: String, Codable, Sendable { case answer, retry, prediction, insertion }
+    enum Route: String, Codable, Sendable { case subscription, api }
+
+    var id: UUID
+    var date = Date()
+    var purpose: Purpose
+    var route: Route
+    var chat: UUID?
+    var goal: UUID?
+    var material: UUID?
+    var retryOf: UUID?
+    var model: String?
+    var effort: String?
+    var samples: [TokenUsage] = []
+    var status = "started"
+    var seconds: Double = 0
+    var waiting: Double = 0
+    var tools = 0
+
+    var active: Double { max(0, seconds - waiting) }
+}
+
 struct Turn: Codable, Identifiable, Hashable, Sendable {
     enum Status: String, Codable, Sendable { case started, finished, cancelled, failed, stale }
     var id = UUID()
@@ -398,6 +424,7 @@ struct Turn: Codable, Identifiable, Hashable, Sendable {
     var provider = ""
     var chatID: UUID?
     var reportedTokens: Int64?
+    var usage: UsageEntry?
     var request: String?
     var inlineLinks: [InlineLink]?
     var context: [Reference] = []

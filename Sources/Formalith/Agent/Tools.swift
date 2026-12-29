@@ -28,6 +28,7 @@ actor WorkspaceTools {
     private var approvedDiscoveries: [UUID: Record] = [:]
     private var acquisitions = 0
     private var live = true
+    private(set) var waiting: Double = 0
     private(set) var changes: [UUID: String] = [:]
     private(set) var actions: [String] = []
     private(set) var receipts: [Turn.Change] = []
@@ -133,7 +134,9 @@ actor WorkspaceTools {
         let grant = TaskGrant(operation: operation, record: item.id, revision: item.revision, path: path)
         if access.contains(grant) || (code == nil && (covered || options.access == .full)) { return }
         let addition = Addition(task: task, grant: grant, title: item.title, reason: reason, code: code)
+        let start = ContinuousClock.now
         let allowed = await hooks.approve(addition)
+        waiting += start.duration(to: .now).inSeconds
         try check()
         try await hooks.prepare()
         try check()
