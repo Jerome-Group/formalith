@@ -420,7 +420,7 @@ struct Dialogue: Codable, Hashable, Sendable {
 }
 
 struct UsageEntry: Codable, Identifiable, Hashable, Sendable {
-    enum Purpose: String, Codable, Sendable { case answer, retry, prediction, insertion }
+    enum Purpose: String, Codable, Sendable { case answer, retry, prediction, insertion, merge }
     enum Route: String, Codable, Sendable { case subscription, api }
 
     var id: UUID

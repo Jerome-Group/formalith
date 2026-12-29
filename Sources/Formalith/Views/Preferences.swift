@@ -54,7 +54,7 @@ struct Preferences: View {
             Toggle("Review every suggested edit before applying", isOn: $review)
             Toggle("Review guided study drafts before filing", isOn: $drafts).disabled(review)
             Toggle("Offer agent assistance for unresolved sync conflicts", isOn: $merge)
-            Text("Conflict assistance sends the versions you select when you ask for a merge. Your edit review policy applies. Without review, a successful merge becomes the current version automatically.")
+            Text("Asking sends the conflicting text and title. Without directions you get a draft for review. With directions, a clear merge saves automatically unless edit review is on.")
                 .font(.callout).foregroundStyle(.secondary)
             Picker("Default workspace access", selection: $access) {
                 ForEach(AgentOptions.Access.allCases, id: \.self) { Text($0.rawValue).tag($0.rawValue) }
