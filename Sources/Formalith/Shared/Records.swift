@@ -489,15 +489,7 @@ struct Turn: Codable, Identifiable, Hashable, Sendable {
             case .waiting: return ("Review", item.ref)
             case .declined: return ("Declined", item.ref)
             case .accepted:
-                if let record = try? review.proposedRecord() {
-                    if let applied = review.applied, applied.record == record.id {
-                        return ("Accepted", applied)
-                    }
-                    // Older decisions have no receipt. Never substitute a subsequent edit.
-                    if review.applied == nil, let current = state.current[record.id], current.record == record {
-                        return ("Accepted", current.ref)
-                    }
-                }
+                if let ref = review.acceptedRevision(in: state) { return ("Accepted", ref) }
                 return ("Decision", item.ref)
             }
         }
@@ -729,6 +721,13 @@ struct Proposal: Codable, Hashable, Sendable {
         guard record.kind != .proposal, record.kind != .result, record.kind != .conversation,
               target == nil || target?.record == record.id else { throw Problem.message("Mismatched change target.") }
         return record
+    }
+
+    func acceptedRevision(in library: LibraryState) -> Reference? {
+        guard state == .accepted, let record = try? proposedRecord() else { return nil }
+        if let applied { return applied.record == record.id ? applied : nil }
+        guard let unchanged = library.current[record.id], unchanged.record == record else { return nil }
+        return unchanged.ref
     }
 
     var proposedPremise: Premise? {
