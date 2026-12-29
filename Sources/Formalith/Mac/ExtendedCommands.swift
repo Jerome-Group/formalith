@@ -10,6 +10,7 @@ extension CommandService {
         }
         let goal = try args.option("goal").map(args.id)
         switch request.command {
+        case "working": return try working(request, args: args, state: state)
         case "exchange":
             return try await exchange(request, args: args, goal: goal)
         case "suggest":

@@ -223,54 +223,90 @@ struct RemarksPanel: View {
 }
 
 struct ReturnPanel: View {
-    @EnvironmentObject var desk: Desk
-    @Environment(\.dismiss) var dismiss
+    @EnvironmentObject private var desk: Desk
+    @Environment(\.dismiss) private var dismiss
     let item: Saved
+    let copies: [WorkingCopy.Summary]
     @State private var history: [Saved] = []
     @State private var base = ""
-    @State private var incoming: [String: FileValue]?
-    @State private var plan: ProjectReturn?
+    @State private var from: URL?
+    @State private var selected: UUID?
+    @State private var comparison: ExternalComparison?
     @State private var issue = ""
     @State private var busy = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 15) {
-            SheetTop("Compare returned copy")
-            Text("Select the revision originally shared. Compare your working folder, an Overleaf download or another edited project against both versions. Missing files count as proposed deletions.")
-                .foregroundStyle(.secondary)
-            Picker("Shared version", selection: $base) {
-                ForEach(history, id: \.revision) { saved in
-                    Text(saved.date.formatted() + " · " + saved.revision.shortDigest).tag(saved.revision)
-                }
-            }.onChange(of: base) { _, _ in rebuild() }
+        VStack(alignment: .leading, spacing: 12) {
+            SheetTop("Compare returned copy").disabled(busy)
+            Text(item.title + " · " + (item.record.content.project?.root ?? "")).fontWeight(.medium)
             HStack {
+                if !copies.isEmpty {
+                    Menu("Working copies on this Mac") {
+                        ForEach(copies) { entry in
+                            Button(name(entry)) {
+                                selected = entry.id
+                                from = nil
+                                load()
+                            }
+                        }
+                    }.fixedSize()
+                }
                 Button("Choose folder or ZIP…") { choose() }
-                if let path = Device.option("checkoutFolder.\(item.id)") {
-                    Button("Compare external working copy") { load(URL(fileURLWithPath: path)) }
-                }
-                if busy { ProgressView().controlSize(.small) }
-            }.disabled(busy)
-            if let binding = Binding($plan) {
-                if binding.wrappedValue.changes.isEmpty { Text("No incoming file changes.") }
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 12) {
-                        ForEach(binding.changes) { value in FileComparison(value: value) }
-                    }
-                }.frame(height: 300)
-            }
-            if !issue.isEmpty { Text(issue).foregroundStyle(Color.rust) }
-            HStack {
                 Spacer()
-                Button("Save combined version") { apply() }.disabled(plan?.resolved != true || plan?.changes.isEmpty != false || busy)
+                if busy { ProgressView().controlSize(.small) }
+                if let selected, let current = copies.first(where: { $0.id == selected }) {
+                    Button("Show in Finder") {
+                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: current.folder)])
+                    }
+                }
+            }.disabled(busy)
+            if let selected, let entry = copies.first(where: { $0.id == selected }) {
+                Text(name(entry) + " · created from " + entry.revision.shortDigest).font(.caption.monospaced())
+                Text("Compare changes since the last review of this copy. Saving here leaves your external folder intact.")
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("Select the version you shared. Missing files count as proposed deletions.").foregroundStyle(.secondary)
+                HStack {
+                    Picker("Shared version", selection: $base) {
+                        Text("Choose version").tag("")
+                        ForEach(history, id: \.revision) { saved in
+                            Text(saved.date.formatted() + " · " + saved.revision.shortDigest).tag(saved.revision)
+                        }
+                    }.onChange(of: base) { _, _ in if from != nil { load() } }
+                    if let from { Text(from.lastPathComponent).lineLimit(1).help(from.path) }
+                }.disabled(busy)
             }
-        }.sheetSurface(730).onAppear {
+            if let binding = Binding($comparison) {
+                if binding.wrappedValue.plan.changes.isEmpty { Text("No incoming file changes.") }
+                else {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 12) {
+                            ForEach(binding.plan.changes) { value in FileComparison(value: value) }
+                        }
+                    }.frame(height: min(350, desk.viewport.height * 0.41)).disabled(busy)
+                }
+            }
+            if !issue.isEmpty { Text(issue).foregroundStyle(Color.rust).lineLimit(3).textSelection(.enabled) }
+            HStack {
+                if selected != nil || from != nil { Button("Compare again") { load() } }
+                Spacer()
+                Button("Save combined version") { apply() }
+                    .disabled(comparison?.plan.resolved != true || comparison?.plan.changes.isEmpty != false)
+            }.disabled(busy)
+        }.sheetSurface(735).interactiveDismissDisabled(busy).onAppear {
             do {
                 try desk.flush()
                 history = try desk.store().history(item.id)
-                let original = Device.option("checkout.\(item.id)")
-                base = history.first { $0.revision == original }?.revision ?? desk.state.current[item.id]?.revision ?? item.revision
+                if history.count == 1 { base = history[0].revision }
+                selected = copies.first { ($0.changes ?? 0) > 0 }?.id ?? copies.first?.id
+                if selected != nil { load() }
             } catch { issue = error.localizedDescription }
         }
+    }
+
+    private func name(_ value: WorkingCopy.Summary) -> String {
+        let count = value.changes.map { $0 == 1 ? "1 change" : "\($0) changes" } ?? "Unavailable"
+        return "\(value.created.formatted()) · \(value.id.uuidString.prefix(6)) · \(count)"
     }
 
     private func choose() {
@@ -278,35 +314,51 @@ struct ReturnPanel: View {
         pick.canChooseFiles = true
         pick.canChooseDirectories = true
         guard pick.runModal() == .OK, let url = pick.url else { return }
+        comparison = nil
         guard url.hasDirectoryPath || url.pathExtension.lowercased() == "zip" else { issue = "Choose a project folder or ZIP."; return }
-        load(url)
+        selected = nil
+        from = url
+        load()
     }
-    private func load(_ url: URL) {
-        guard let lib = desk.library else { return }
+
+    private func load() {
+        guard !busy, let lib = desk.library else { return }
+        issue = ""
+        comparison = nil
+        let prior = history.first(where: { $0.revision == base })
+        let key = selected, url = from, id = item.id
+        guard key != nil || (url != nil && prior != nil) else { return }
         busy = true
-        plan = nil
         Task {
             defer { busy = false }
             do {
-                incoming = try await Task.detached { try Transfer(library: lib).readFiles(url) }.value
-                rebuild()
+                comparison = try await Task.detached {
+                    let current = try lib.get(id)
+                    if let key {
+                        let copy = try WorkingCopy.open(key, project: id, in: lib)
+                        return try ExternalComparison(in: lib, project: current, copy: copy)
+                    }
+                    guard let prior, let url else { throw Problem.message("Select a shared version and folder first.") }
+                    return try ExternalComparison(in: lib, project: current, base: prior, url: url)
+                }.value
             } catch { issue = error.localizedDescription }
         }
     }
-    private func rebuild() {
-        guard let incoming, let prior = history.first(where: { $0.revision == base }) else { return }
-        do {
-            issue = ""
-            plan = try ProjectReturn(original: desk.store().get(item.id), base: prior, incoming: incoming)
-        } catch { issue = error.localizedDescription }
-    }
+
     private func apply() {
-        guard let plan else { return }
+        guard let check = comparison, !busy else { return }
         do {
             try desk.flush()
-            let merged = try desk.store().save(plan.combined(), base: plan.original.revision, author: "External edit")
-            desk.accept(merged)
-            dismiss()
+            let lib = try desk.store()
+            busy = true
+            Task {
+                defer { busy = false }
+                do {
+                    let merged = try await Task.detached { try check.apply(in: lib) }.value
+                    desk.accept(merged)
+                    dismiss()
+                } catch { issue = error.localizedDescription }
+            }
         } catch { issue = error.localizedDescription }
     }
 }

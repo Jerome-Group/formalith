@@ -16,7 +16,9 @@ struct ProjectPage: View {
     @GestureState private var dividerDrag = CGSize.zero
     @State private var pending: Execution?
     @State private var reviewCopy: Project?
-    @State private var returning: ProjectReturn?
+    @State private var copies: [WorkingCopy.Summary] = []
+    @State private var scan = 0
+    @State private var scanIssue: String?
     @State private var manuscriptAction = false
     @State private var trustedSuggestions = false
 
@@ -50,6 +52,16 @@ struct ProjectPage: View {
         VStack(spacing: 0) {
             toolbar
             Divider()
+            let pendingCopies = copies.filter { ($0.changes ?? 0) > 0 }
+            if !pendingCopies.isEmpty || scanIssue != nil {
+                HStack {
+                    let status = pendingCopies.count == 1 ? "External edits available" : "\(pendingCopies.count) working copies changed"
+                    Label(scanIssue ?? status, systemImage: "square.and.pencil").lineLimit(2)
+                    Spacer()
+                    Button("Compare copies…") { panel = .incoming }
+                    Glyph("Recheck working copies", "arrow.clockwise") { scan += 1 }
+                }.font(.callout).padding(.horizontal, 12).padding(.vertical, 5).background(Color.chalk)
+            }
             VSplitView {
                 main.frame(minHeight: 180)
                 if session.footer {
@@ -59,12 +71,14 @@ struct ProjectPage: View {
             Divider()
             ProjectStatus(item: item, session: session, cursor: session.cursor)
         }
-        .sheet(item: $panel) { current in
+        .task(id: scan) { await inspectCopies() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in scan += 1 }
+        .sheet(item: $panel, onDismiss: { scan += 1 }) { current in
             switch current {
             case .files: FilePanel(item: item, project: $project, session: session)
             case .references: CitationPanel(item: item, project: $project, session: session)
             case .comments: RemarksPanel(item: item, project: $project, session: session)
-            case .incoming: ReturnPanel(item: item)
+            case .incoming: ReturnPanel(item: item, copies: copies)
             case .compare: TargetPanel(item: item, project: project)
             case .experiment: ExperimentPanel(project: $project)
             case .supplied: SuppliedRunPanel(project: project)
@@ -154,7 +168,7 @@ struct ProjectPage: View {
                     }
                 }
                 Divider()
-                Button("Open an external copy…") { checkout() }
+                Button("Create an external copy…") { checkout() }
                 Button("Compare returned copy…") { panel = .incoming }
                 if manuscript {
                     Button("Overleaf and Git…") { desk.panel = .exchange(item) }
@@ -162,6 +176,7 @@ struct ProjectPage: View {
                 Button("Export…") { desk.panel = .export(item) }
             } label: { Image(systemName: "ellipsis.circle").frame(width: 20) }
                 .menuStyle(.borderlessButton).fixedSize().menuIndicator(.hidden)
+                .accessibilityLabel("Project actions")
             if let job = session.job {
                 ProgressView().controlSize(.small)
                 Glyph("Cancel \(resultName)", "stop.fill") { desk.jobs.first(where: { $0.id == job })?.cancel() }
@@ -343,16 +358,26 @@ struct ProjectPage: View {
         }
     }
 
+    private func inspectCopies() async {
+        guard let library = desk.library else { return }
+        do {
+            let original = item
+            let result = try await Task.detached(priority: .utility) {
+                try WorkingCopy.inspect(original, in: library)
+            }.value
+            try Task.checkCancellation()
+            copies = result
+            scanIssue = result.compactMap(\.issue).first
+        } catch is CancellationError {} catch { if !Task.isCancelled { scanIssue = error.localizedDescription } }
+    }
+
     private func checkout() {
-        desk.perform("Open external copy") { lib in
+        let file = path
+        desk.perform("Open external copy", record: item.id) { lib in
             let captured = try lib.get(item.id)
-            let base = Device.support.appendingPathComponent("Working copies/\(lib.id)/\(captured.id)", isDirectory: true)
-            try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-            let folder = base.appendingPathComponent(captured.revision.shortDigest + "-" + UUID().uuidString.prefix(6))
-            _ = try Transfer(library: lib).export(captured, to: folder)
-            UserDefaults.standard.set(captured.revision, forKey: "checkout.\(item.id)")
-            UserDefaults.standard.set(folder.path, forKey: "checkoutFolder.\(item.id)")
-            NSWorkspace.shared.activateFileViewerSelecting([folder.appendingPathComponent(path)])
+            let copy = try await Task.detached { try WorkingCopy.create(captured, in: lib) }.value
+            scan += 1
+            NSWorkspace.shared.activateFileViewerSelecting([copy.folder.appendingPathComponent(file)])
         }
     }
 }

@@ -54,13 +54,19 @@ struct Transfer: Sendable {
     }
 
     func readFiles(_ url: URL) throws -> [String: FileValue] {
+        try readBytes(url).reduce(into: [:]) { files, part in
+            files[part.key] = try library.readFile(part.value, name: part.key)
+        }
+    }
+
+    func readBytes(_ url: URL) throws -> [String: Data] {
         let keys: Set<URLResourceKey> = [.isSymbolicLinkKey, .isDirectoryKey, .isRegularFileKey, .fileSizeKey]
         let info = try url.resourceValues(forKeys: keys)
         guard info.isSymbolicLink != true else { throw Problem.message("Choose the original file or folder.") }
         if info.isDirectory != true && url.pathExtension.lowercased() == "zip" {
             return try readArchive(Archive(url: url, accessMode: .read))
         }
-        var files: [String: FileValue] = [:]
+        var files: [String: Data] = [:]
         var remaining = maxSize
         func collect(_ current: URL, relative: String, depth: Int) throws {
             try Task.checkCancellation()
@@ -83,15 +89,15 @@ struct Transfer: Sendable {
                 let data = try Data(contentsOf: current)
                 guard data.count == size else { throw Problem.message("\(relative) changed during import. Retry.") }
                 remaining -= size
-                files[relative] = try library.readFile(data, name: relative)
+                files[relative] = data
             }
         }
         try collect(url, relative: info.isDirectory == true ? "" : url.lastPathComponent, depth: 0)
         return files
     }
 
-    func readArchive(_ archive: Archive) throws -> [String: FileValue] {
-        var files: [String: FileValue] = [:]
+    private func readArchive(_ archive: Archive) throws -> [String: Data] {
+        var files: [String: Data] = [:]
         var remaining = maxSize
         var seen = Set<String>()
         for entry in archive {
@@ -111,7 +117,7 @@ struct Transfer: Sendable {
             guard checksum == entry.checksum, UInt64(data.count) == entry.uncompressedSize else {
                 throw Problem.message("Incomplete ZIP entry \(name).")
             }
-            files[name] = try library.readFile(data, name: name)
+            files[name] = data
         }
         return files
     }

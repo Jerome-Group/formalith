@@ -26,6 +26,9 @@ enum CLI {
     replace ID --base HASH --from JSON | restore ID --base HASH --revision HASH
     receipt OPERATION_ID | context GOAL_ID | search QUERY [--literal] [--goal ID]
     import FILE [--goal ID] [--root FILE] [--type TYPE] | discover QUERY [--arxiv]
+    working list PROJECT | working create PROJECT --base HASH
+    working compare|apply PROJECT --base HASH --copy ID
+      To apply, include --snapshot HASH from compare and optional --choices '{"main.tex":"incoming","notes.md":"local"}'
     exchange import TITLE --project OVERLEAF_ID [--root NAME] [--goal ID]
     exchange compare|pull|push ID --base HASH --project OVERLEAF_ID
       Use --repository FOLDER instead for local Git. Pull and push need --commit HASH
@@ -101,7 +104,7 @@ enum CLI {
             defer { withExtendedLifetime(lease) {} }
             _ = try library.reconcile()
             let service = CommandService(library: library, instance: lease.instance)
-            guard ["run", "calculate", "fix-build", "ask", "lean-goals", "backup", "import", "suggest", "transcribe", "exchange", "merge"].contains(request.command) else {
+            guard ["run", "calculate", "fix-build", "ask", "lean-goals", "backup", "import", "suggest", "transcribe", "exchange", "working", "merge"].contains(request.command) else {
                 return await service.handle(request)
             }
             let job = CommandJob(service, request)
