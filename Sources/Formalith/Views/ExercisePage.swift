@@ -73,7 +73,7 @@ struct ExercisePage: View {
     @ViewBuilder private var assistance: some View {
         ForEach(Array(exercise.working.hints.enumerated()), id: \.offset) { _, text in MathPaper(text).tableSurface() }
         layout {
-            if let next = exercise.hints.first(where: { !$0.trimmed.isEmpty && !exercise.working.hints.contains($0) }) {
+            if let next = exercise.nextHint {
                 Button("Next hint") { exercise.working.showHint(next) }
             }
             Button("Ask for a hint") {

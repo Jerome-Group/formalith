@@ -500,6 +500,8 @@ struct Exercise: Codable, Hashable, Sendable {
     var source: Reference?
     var open = true
     var draft: Draft?
+    var nextHint: String? { hints.first { !$0.trimmed.isEmpty && !working.hints.contains($0) } }
+
     var working: Draft {
         get { draft ?? Draft() }
         set { draft = newValue }

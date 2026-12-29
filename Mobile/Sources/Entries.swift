@@ -209,30 +209,8 @@ struct EntryDetail: View {
                 ReferenceLink(reference: relation.to)
             }
         case .exercise(let exercise):
-            Panel {
-                MathText(exercise.prompt)
-                if let source = exercise.source { ReferenceLink(reference: source) }
-                if let draft = exercise.draft, draft.work.nonempty != nil {
-                    SectionTitle("Draft")
-                    MathText(draft.work)
-                }
-            }
-            if !exercise.hints.isEmpty {
-                DisclosureGroup("Hints") {
-                    ForEach(Array(exercise.hints.enumerated()), id: \.offset) { _, hint in MathText(hint) }
-                }
-            }
-            if exercise.solution.nonempty != nil { DisclosureGroup("Solution") { MathText(exercise.solution) } }
-            ForEach(exercise.attempts.filter { focus == nil || focus == $0.id }) { attempt in
-                Panel {
-                    Subtitle(attempt.date.formatted(date: .abbreviated, time: .shortened))
-                    Subtitle((attempt.support ?? .unspecified).label)
-                    if let question = attempt.question, question != exercise.prompt { MathText(question) }
-                    MathText(attempt.work)
-                    if let source = attempt.source, source != exercise.source { ReferenceLink(reference: source) }
-                    if attempt.feedback.nonempty != nil { MathText(attempt.feedback) }
-                }
-            }
+            Practice(saved: saved, exercise: exercise, focus: focus,
+                     current: !isHistory && anchor == nil && workspace.state.conflicts[saved.id] == nil)
         case .proposal(let proposal):
             Panel {
                 Subtitle(proposal.state.rawValue.capitalized)
