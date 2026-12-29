@@ -9,7 +9,8 @@ enum CLI {
       formalith --workspace <folder> [--operation <UUID>] [--instance <UUID>] <command>
 
     init | doctor | observe | validate | refresh | merge <other-copy>
-    storage | clear-cache | backup NEW_DIRECTORY [--referenced-only]
+    storage | clear-cache | backup NEW_DIRECTORY [--referenced-only] [--active-only] [--goal ID]
+    Private copies keep complete linked histories and can include other goals. Merge restores omitted work.
     list [--kind KIND] [--goal ID] | show ID [--revision HASH] | history ID
     new goal|subject|note|conversation|exercise|manuscript|python|sage|notebook|lean TITLE [--goal ID] [--text TEXT]
     new note TITLE [--template reading|concept|lemma|paper|counterexample|experiment|journal | --outline NOTE --revision HASH]

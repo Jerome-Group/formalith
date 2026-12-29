@@ -127,7 +127,8 @@ struct CommandService: Sendable {
                                            review: state.reviewCount, tools: Device.installed, selection: selection, layout: layout, fullScreen: fullScreen, windowVisible: windowVisible, jobs: jobs))
         case "backup":
             let directory = try args.url(args.argument(1))
-            return try .success(library.vault.copy(to: directory, referencedOnly: args.values.contains("--referenced-only")))
+            return try .success(library.backup(to: directory, referencedOnly: args.values.contains("--referenced-only"),
+                                                activeOnly: args.values.contains("--active-only"), goal: goal))
         case "storage": return try .success(StorageReport(library))
         case "clear-cache":
             try SearchCache(library).trim(all: true)

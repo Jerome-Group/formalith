@@ -101,3 +101,51 @@ struct SearchCache {
         }
     }
 }
+
+extension Library {
+    func backup(to url: URL, referencedOnly: Bool = false, activeOnly: Bool = false, goal: UUID? = nil) throws -> WorkspaceStorage {
+        if !activeOnly && goal == nil { return try vault.copy(to: url, referencedOnly: referencedOnly) }
+        return try vault.copy(to: url) { snapshot, inventory in
+            let state = LibraryState(snapshot)
+            guard state.pending.isEmpty, goal == nil || goal.flatMap({ state.current[$0]?.kind }) == .goal else {
+                throw Problem.message("Wait for a readable workspace and choose an available goal.")
+            }
+            let members = state.all + state.conflicts.values.flatMap { $0 }
+            var retained = Set(members.compactMap { entry -> UUID? in
+                if activeOnly && entry.record.archived && state.conflicts[entry.id] == nil { return nil }
+                if let goal {
+                    let parents = entry.kind == .goal ? [entry.id] : entry.record.goals
+                    if !parents.contains(where: { state.ancestry($0).contains(goal) }) { return nil }
+                }
+                return entry.id
+            })
+            let history = Dictionary(grouping: inventory, by: \.record)
+            let pattern = try NSRegularExpression(pattern: "[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}")
+            var traces = Set<String>()
+            var queue = Array(retained)
+            func includeLinks(_ bytes: Data) {
+                let text = String(decoding: bytes, as: UTF8.self) as NSString
+                for match in pattern.matches(in: text as String, range: NSRange(location: 0, length: text.length)) {
+                    guard let key = UUID(uuidString: text.substring(with: match.range)),
+                          history[key] != nil, retained.insert(key).inserted else { continue }
+                    queue.append(key)
+                }
+            }
+            while let id = queue.popLast() {
+                for version in history[id] ?? [] {
+                    try Task.checkCancellation()
+                    let saved = try Saved(version)
+                    try includeLinks(Codec.encode(saved.record))
+                    if let chat = saved.record.content.conversation {
+                        for turn in chat.turns {
+                            if let digest = turn.request, traces.insert(digest).inserted {
+                                try includeLinks(self.vault.data(digest))
+                            }
+                        }
+                    }
+                }
+            }
+            return retained
+        }
+    }
+}

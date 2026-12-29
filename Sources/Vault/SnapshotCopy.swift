@@ -36,7 +36,8 @@ extension Vault {
     }
 
     /// Captures immutable files at one revision inventory. Incoming changes can be merged separately.
-    public func copy(to destination: URL, referencedOnly: Bool = false) throws -> WorkspaceStorage {
+    public func copy(to destination: URL, referencedOnly: Bool = false,
+                     retaining select: ((Snapshot, [Revision]) throws -> Set<UUID>)? = nil) throws -> WorkspaceStorage {
         let manager = FileManager.default
         let target = destination.standardizedFileURL.resolvingSymlinksInPath()
         guard target.isFileURL, !manager.fileExists(atPath: target.path),
@@ -52,7 +53,17 @@ extension Vault {
         if let issue = (graph.snapshot.pending + inventory.issues).first {
             throw VaultError.invalidWorkspace("Wait for a complete workspace before copying. " + issue)
         }
-        let digests = referencedOnly ? Set(graph.allRevisions.flatMap(\.assets)) : Set(inventory.digests)
+        let revisions: [Revision]
+        if let select {
+            let ids = try select(graph.snapshot, graph.allRevisions)
+            guard !ids.isEmpty, ids.isSubset(of: Set(graph.records.keys)) else {
+                throw VaultError.invalidWorkspace("Select at least one available record to copy.")
+            }
+            revisions = graph.allRevisions.filter { ids.contains($0.record) }
+        } else {
+            revisions = graph.allRevisions
+        }
+        let digests = referencedOnly || select != nil ? Set(revisions.flatMap(\.assets)) : Set(inventory.digests)
         let staging = target.deletingLastPathComponent().appendingPathComponent(".formalith-backup-\(UUID())")
         try manager.createDirectory(at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? manager.removeItem(at: staging) }
@@ -61,7 +72,7 @@ extension Vault {
             try Task.checkCancellation()
             try output.copyAsset(from: source.object(digest), digest: digest, to: output.object(digest, create: true))
         }
-        for revision in graph.allRevisions {
+        for revision in revisions {
             try Task.checkCancellation()
             let file = try source.revision(revision.record, revision.id)
             guard let bytes = try source.read(file, limit: VaultFiles.revisionLimit), VaultFiles.digest(bytes) == revision.id else {
@@ -72,7 +83,7 @@ extension Vault {
         try output.publish(identity, to: output.workspace)
         let copied = try Vault(at: staging, create: false)
         let restored = try output.scan(workspace: id, verify: true)
-        guard copied.id == id, restored.snapshot.pending.isEmpty, restored.allRevisions == graph.allRevisions,
+        guard copied.id == id, restored.snapshot.pending.isEmpty, restored.allRevisions == revisions,
               try Set(output.objectInventory().digests) == digests else { throw VaultError.corruptFile(staging.path) }
         let verified = try copied.storage()
         try Task.checkCancellation()

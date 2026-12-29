@@ -321,6 +321,8 @@ private struct WorkspaceStorageView: View {
     @State private var usage: StorageReport?
     @State private var message = ""
     @State private var compact = false
+    @State private var activeOnly = false
+    @State private var selectedGoal: UUID?
     @State private var busy = false
 
     var body: some View {
@@ -335,10 +337,12 @@ private struct WorkspaceStorageView: View {
                         desk.attempt { try SearchCache(library).trim(all: true); Task { await refresh() } }
                     }.disabled(usage.searchCacheBytes == 0)
                 }
-                if usage.saved.unreferenced > 0 {
+                RecordPicker(label: "Copy", entries: desk.state.records(.goal), selection: $selectedGoal, none: "Whole workspace")
+                Toggle("Start with active records only", isOn: $activeOnly)
+                if usage.saved.unreferenced > 0 && selectedGoal == nil && !activeOnly {
                     Toggle("Leave unattached files out of the copy (\(size(usage.saved.unreferenced)))", isOn: $compact)
                 }
-                Text("Copies all revisions and attached files to a new workspace folder. Keep private copies in a location you control.")
+                Text("For private use. Copies keep all versions and linked material, even from archived records or other goals. Merge with the original to restore omitted work.")
                     .font(.caption).foregroundStyle(.secondary)
                 Button("Save verified copy…") { backup() }.disabled(!usage.saved.pending.isEmpty)
                 if !usage.saved.pending.isEmpty { Text("Waiting for complete files.").foregroundStyle(Color.rust) }
@@ -368,8 +372,12 @@ private struct WorkspaceStorageView: View {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         busy = true
         let referencedOnly = compact
+        let active = activeOnly
+        let target = selectedGoal
         desk.perform("Save workspace copy", finish: { busy = false }) { source in
-            let task = Task.detached(priority: .utility) { try source.vault.copy(to: url, referencedOnly: referencedOnly) }
+            let task = Task.detached(priority: .utility) {
+                try source.backup(to: url, referencedOnly: referencedOnly, activeOnly: active, goal: target)
+            }
             let report = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
             message = "Verified \(report.revisions) revisions and \(report.objects) attached files at \(url.path)"
             desk.tell("Saved a verified workspace copy")
