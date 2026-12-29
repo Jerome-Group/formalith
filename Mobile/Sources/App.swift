@@ -94,6 +94,12 @@ struct Page<Content: View>: View {
     }
 }
 
+extension View {
+    func primaryActionStyle() -> some View {
+        foregroundStyle(Theme.paper).buttonStyle(.borderedProminent).tint(Theme.accent)
+    }
+}
+
 struct Panel<Content: View>: View {
     @ViewBuilder var content: Content
 
@@ -139,6 +145,7 @@ struct Glyph: View {
 
 enum Destination: Hashable {
     case record(UUID, Reference? = nil)
+    case practice(UUID, from: Reference)
     case snapshot(Saved, Reference? = nil)
     case shelf(Shelf)
     case map(Reference?, UUID?)
@@ -153,6 +160,19 @@ final class ReadingPath {
     var pages = [Destination]()
     var showNavigator = false
     var excerpt: ReadingExcerpt?
+
+    func practice(_ id: UUID, from page: Reference) {
+        if pages.dropLast().last == .record(id) {
+            pages.removeLast()
+        } else {
+            pages.append(.practice(id, from: page))
+        }
+    }
+
+    func canReturn(from exercise: UUID, to reading: Reference) -> Bool {
+        guard case .practice(let id, let page) = pages.last, id == exercise else { return false }
+        return reading.sharesReadingPage(with: page) && reading.quote.isEmpty && reading.region == nil
+    }
 
     func follow(_ link: InlineLink, in state: LibraryState) {
         guard let target = link.resolved else { pages.append(.choices(link)); return }
@@ -231,6 +251,8 @@ struct Workbench: View {
                     switch destination {
                     case .record(let id, let reference):
                         RecordRoute(id: id, reference: reference, edit: { draft = $0 })
+                    case .practice(let id, _):
+                        RecordRoute(id: id, reference: nil, edit: { draft = $0 })
                     case .snapshot(let saved, let reference):
                         EntryDetail(saved: saved, anchor: reference, isHistory: true, edit: { _ in })
                     case .map(let ref, let goal):
@@ -370,7 +392,7 @@ struct Welcome: View {
             }
             Panel {
                 Button(action: newWorkspace) { Label("Create a workspace", systemImage: "plus") }
-                    .buttonStyle(.borderedProminent)
+                    .primaryActionStyle()
                 Button { workspace.transfer = .open } label: { Label("Open a workspace copy", systemImage: "folder") }
                     .buttonStyle(.bordered)
             }

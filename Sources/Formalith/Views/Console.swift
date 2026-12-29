@@ -154,6 +154,9 @@ struct ManuscriptPreview: View {
                     .onChange(of: digest) { _, _ in hook() }
                 HStack {
                     Spacer(minLength: 0)
+                    if !stale, let note = desk.state.sourceNote(for: item) {
+                        Glyph("Open source note", "note.text") { desk.follow(note) }
+                    }
                     if reader.canGoBack {
                         Glyph("Back in PDF", "arrow.uturn.backward", action: reader.back)
                     }

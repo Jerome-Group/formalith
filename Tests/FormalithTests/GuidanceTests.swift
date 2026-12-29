@@ -4,6 +4,68 @@ import XCTest
 @testable import Formalith
 
 final class GuidanceTests: XCTestCase {
+    func testExercisesBelongToAnExactReadingAndGoalWithoutChangingProgress() throws {
+        let goal = UUID()
+        let unit = UUID()
+        let second = UUID()
+        var book = Source(pages: 6)
+        book.units = [SourceUnit(id: unit, title: "First", first: 4, last: 4),
+                      SourceUnit(id: second, title: "Second", first: 4, last: 4)]
+        let paper = Saved(record: Record(title: "Notes", content: .source(book)),
+                          revision: "v1", date: .now, author: "Test")
+        var state = LibraryState()
+        state.current[paper.id] = paper
+        let here = paper.reference(page: 4)
+        let step = paper.reference(page: 4, unit: unit)
+        func put(_ title: String, _ source: Reference, _ goals: [UUID]) -> Saved {
+            let record = Record(title: title, content: .exercise(Exercise(prompt: "Why?", source: source)), goals: goals)
+            let saved = Saved(record: record, revision: "v", date: .now, author: "Test")
+            state.current[saved.id] = saved
+            return saved
+        }
+        let exercise = put("A", here, [goal])
+        _ = put("B", paper.reference(page: 5), [goal])
+        _ = put("Other course", here, [UUID()])
+        _ = put("Other section", paper.reference(page: 4, unit: second), [goal])
+        _ = put("Missing section", paper.reference(page: 4, unit: UUID()), [goal])
+        XCTAssertTrue(here.sharesReadingPage(with: step))
+        XCTAssertTrue(step.sharesReadingPage(with: here))
+        XCTAssertFalse(step.sharesReadingPage(with: paper.reference(page: 4, unit: second)))
+        _ = put("Other edition", Reference(record: paper.id, revision: "v0", page: 4), [goal])
+        let note = put("Hidden", here, [goal])
+        state.current[note.id]?.record.archived = true
+        let planned = ReadingExercises(state, goal: goal)
+        XCTAssertEqual(planned.at(step), [exercise])
+        XCTAssertEqual(ReadingExercises(state).at(here).count, 3)
+        XCTAssertTrue(planned.at(paper.ref).isEmpty)
+        XCTAssertNil(state.current[exercise.id]?.record.content.exercise?.draft)
+        state.conflicts[exercise.id] = [exercise]
+        XCTAssertTrue(ReadingExercises(state, goal: goal).at(step).isEmpty)
+        state.conflicts = [:]
+        state.waiting[paper.id] = ["v2"]
+        XCTAssertTrue(ReadingExercises(state).at(here).isEmpty)
+    }
+
+    func testPracticeOnlyTypesetsHelpTheLearnerHasRevealed() throws {
+        let one = "Find the two conditional means."
+        let two = "Average their squared differences from the mean."
+        let answer = #"The variance is $\frac{5}{4}$."#
+        var exercise = Exercise(prompt: "Which term changed?", hints: [one, two], solution: answer)
+        exercise.working.work = "I think both terms changed."
+        XCTAssertEqual(exercise.reading(showSolution: true).map(\.text), [exercise.prompt])
+        exercise.working.showHint(one)
+        let visible = exercise.reading(showSolution: true, includeWork: true)
+        XCTAssertEqual(visible.map(\.text), [exercise.prompt, exercise.working.work, one])
+        XCTAssertEqual(visible.compactMap(\.heading), ["Draft", "Hint 1"])
+        exercise.working.showSolution()
+        XCTAssertEqual(exercise.reading(showSolution: true).map(\.text), [exercise.prompt, one, answer])
+        XCTAssertEqual(exercise.reading(showSolution: false).map(\.text), [exercise.prompt, one])
+        XCTAssertEqual(exercise.working.minimum, .solution)
+        _ = try exercise.submit()
+        XCTAssertEqual(exercise.reading(showSolution: true).map(\.text), [exercise.prompt])
+        XCTAssertEqual(exercise.attempts.first?.support, .solution)
+    }
+
     func testInsertionExcerptsRespectTheSelectedSectionAndUnicodeBoundaries() throws {
         let left = String(repeating: "𝕊ℚ", count: 820)
         let right = String(repeating: "∑", count: 555)

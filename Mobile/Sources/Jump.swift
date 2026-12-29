@@ -49,7 +49,7 @@ struct JumpList: View {
             else if titleMatch { titles.append(item) }
             else { passages.append(item) }
         }
-        return titles + passages + connections
+        return workspace.state.readingList(titles + passages) + connections
     }
 
     var body: some View {

@@ -43,6 +43,7 @@ final class ReaderControl: PDFNavigation {
     var unit: UUID?
     @ObservationIgnored var data = Data()
     @ObservationIgnored var start = PDFPosition(page: 1)
+    @ObservationIgnored var resuming = false
     private var history = PDFHistory<PDFPosition>()
 
     var canGoBack: Bool { history.canGoBack }
@@ -69,6 +70,13 @@ final class ReaderControl: PDFNavigation {
         let offset = CGPoint(x: max(0, visible.minX - paper.minX), y: max(0, paper.maxY - visible.maxY))
         let manual = abs(view.scaleFactor - view.scaleFactorForSizeToFit) > 0.001
         return PDFPosition(page: page, offset: offset, visibleWidth: manual ? visible.width : nil, unit: unit)
+    }
+
+    func remember(_ key: String) {
+        guard let position else { return }
+        start = position
+        resuming = true
+        position.save(key: key)
     }
 
     func restore(_ spot: PDFPosition) {
@@ -181,6 +189,16 @@ struct SourceReader: View {
     @State private var askingForPage = false
     @State private var pageInput = ""
 
+    private var practicePage: Reference {
+        let unit = source?.uniqueUnit(on: control.page, preferred: control.unit)?.id
+        return saved.reference(page: control.page, unit: unit)
+    }
+
+    private var exercises: [Saved] {
+        guard source != nil, pdf != nil else { return [] }
+        return ReadingExercises(workspace.state).at(practicePage)
+    }
+
     var body: some View {
         GeometryReader { frame in
             let wide = frame.size.width >= 1080 && frame.size.width > frame.size.height &&
@@ -220,6 +238,30 @@ struct SourceReader: View {
             }
         }
         .toolbar {
+            let practice = exercises
+            if showFiles != nil, let note = workspace.state.sourceNote(for: saved) {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Open source note", systemImage: "note.text") {
+                        path.pages.append(.record(note.record, note))
+                    }
+                }
+            }
+            if let first = practice.first {
+                ToolbarItem(placement: .topBarTrailing) {
+                    if practice.count == 1 {
+                        Button("Practice this page", systemImage: "checklist") {
+                            practiceFromHere(first)
+                        }
+                        .accessibilityHint(first.title)
+                    } else {
+                        Menu("Practice this page", systemImage: "checklist") {
+                            ForEach(practice) { item in
+                                Button(item.title) { practiceFromHere(item) }
+                            }
+                        }
+                    }
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Ask on Mac", systemImage: "bubble.left") {
                     let selected = control.passage(from: saved)?.passage
@@ -230,7 +272,7 @@ struct SourceReader: View {
                 .disabled(pdf == nil)
             }
         }
-        .onDisappear { control.position?.save(key: placeKey) }
+        .onDisappear { control.remember(placeKey) }
         .onChange(of: phase) { _, phase in
             if phase != .active { control.position?.save(key: placeKey) }
         }
@@ -240,10 +282,11 @@ struct SourceReader: View {
             }
         }
         .task(id: digest) {
-            pdf = nil
+            guard pdf == nil else { return }
             failure = nil
             do {
                 let data = try await workspace.disk.data(digest)
+                try Task.checkCancellation()
                 guard let document = PDFDocument(data: data), !document.isLocked, document.pageCount > 0 else {
                     throw Problem.message("The saved PDF could not be opened on this device.")
                 }
@@ -251,6 +294,8 @@ struct SourceReader: View {
                 control.page = control.start.page
                 control.data = data
                 pdf = document
+            } catch is CancellationError {
+                return
             } catch {
                 failure = error.localizedDescription
             }
@@ -335,6 +380,11 @@ struct SourceReader: View {
         }
         control.jump(unit.first, to: offset, unit: unit.id)
         info = false
+    }
+
+    private func practiceFromHere(_ exercise: Saved) {
+        control.remember(placeKey)
+        path.practice(exercise.id, from: practicePage)
     }
 
     private var pageIndicator: String {
@@ -511,7 +561,7 @@ private struct PDFPane: UIViewRepresentable {
             guard view.window != nil, let page = document.page(at: start.page - 1) else { return }
             control.view = view
             control.restore(start)
-            if let anchor, anchor.page == start.page {
+            if !control.resuming, let anchor, anchor.page == start.page {
                 Self.highlight(anchor, on: page, in: view)
             }
             view.reader = control
@@ -603,7 +653,7 @@ final class ReadingPDFView: PDFView {
     var afterInitialLayout: ((ReadingPDFView) -> Void)?
 
     override func willMove(toWindow newWindow: UIWindow?) {
-        if newWindow == nil, window != nil, let placeKey { reader?.position?.save(key: placeKey) }
+        if newWindow == nil, window != nil, let placeKey { reader?.remember(placeKey) }
         super.willMove(toWindow: newWindow)
     }
 

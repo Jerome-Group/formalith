@@ -90,7 +90,7 @@ struct ShelfPage: View {
                     Panel {
                         Text("Start with a paper or a blank note.").font(.body)
                         Button("Import a PDF", systemImage: "doc.badge.plus") { workspace.transfer = .source }
-                            .buttonStyle(.borderedProminent)
+                            .primaryActionStyle()
                         Button("New note", systemImage: "note.text") { create(.note, nil) }
                             .buttonStyle(.bordered)
                     }
@@ -148,7 +148,7 @@ struct ShelfPage: View {
                     Subtitle(terms.isEmpty ? shelf.empty : "Try a different title, keyword or tag.")
                     if terms.isEmpty && shelf == .library {
                         Button("Import a PDF", systemImage: "plus") { workspace.transfer = .source }
-                            .buttonStyle(.borderedProminent)
+                            .primaryActionStyle()
                     }
                 }
             } else {

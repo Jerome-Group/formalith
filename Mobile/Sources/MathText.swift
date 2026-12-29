@@ -56,7 +56,7 @@ struct MathText: View {
     var article: StudyArticle?
     var outline: ReadingOutline?
     @AppStorage("readingTextStep") private var step = 0
-    @State private var height: CGFloat = 26
+    @State private var height: CGFloat = 0
     @State private var failed = false
     @ScaledMetric(relativeTo: .body) private var bodySize = 16.0
     private var size: Double { max(14, bodySize + 1.75 * Double(step)) }
@@ -82,11 +82,13 @@ struct MathText: View {
         if !failed, Bundle.main.url(forResource: "reader", withExtension: "html", subdirectory: "Math") != nil {
             MathWeb(parts: parts, size: size, anchor: anchor, open: open, select: select,
                     height: $height, failed: $failed, article: article, outline: outline)
-                .frame(height: article == nil ? max(height, 20) : nil)
+                .frame(height: article == nil ? max(height, 26) : nil)
                 .frame(maxWidth: .infinity, maxHeight: article == nil ? nil : .infinity)
                 .overlay {
                     if article != nil && outline?.items.isEmpty == true {
                         ProgressView("Opening text").padding().allowsHitTesting(false)
+                    } else if article == nil && height == 0 && parts.contains(where: { $0.text.nonempty != nil }) {
+                        ProgressView().controlSize(.small).accessibilityLabel("Opening text").allowsHitTesting(false)
                     }
                 }
         } else if article != nil {
@@ -298,6 +300,16 @@ private struct MathWeb: UIViewRepresentable {
         guard let values = typeset as? [Any], values.count == 5,
               Array(values.prefix(4)) as? [Int] == [3, 0, 1, 3], values[4] as? String == "Proof of the claim." else {
             throw Problem.message("A mathematical heading, question, statement or aligned proof was lost: \(String(describing: typeset))")
+        }
+        let punctuation = try await web.callAsyncJavaScript(#"""
+        const sentence = "The whole coset ($gN$), including $g$.";
+        const body = mathBlock(sentence, "Paragraph");
+        const formulas = body.querySelectorAll(".math-inline");
+        return [formulas[0].firstChild.textContent, formulas[0].lastChild.textContent,
+                formulas[1].lastChild.textContent, passageText(body.cloneNode(true))];
+        """#, contentWorld: .page)
+        guard punctuation as? [String] == ["(", "),", ".", "The whole coset ($gN$), including $g$."] else {
+            throw Problem.message("Punctuation left its inline equation or changed a selected passage.")
         }
         let readable = try await web.callAsyncJavaScript(#"""
         formalithRender([

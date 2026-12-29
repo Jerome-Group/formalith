@@ -78,11 +78,12 @@ struct GoalPage: View {
                     Text(first.title).serif(19)
                     if !first.reason.isEmpty { Text(first.reason).lineSpacing(3) }
                     HStack {
-                        if let source = first.source { ReferenceButton(ref: source) }
+                        if let source = first.source { ReferenceButton(ref: source, title: "Read") }
                         Spacer()
                         Button("Teach me") { start(first) }
                         Button("View path") { section = "Path" }
                     }
+                    exercises(ReadingExercises(desk.state, goal: item.id).at(first.source))
                 }.padding(15).frame(maxWidth: .infinity, alignment: .leading).background(Color.chalk, in: RoundedRectangle(cornerRadius: 9))
             } else if goal.path.isEmpty {
                 Button("Build a reading path") { section = "Path" }
@@ -148,8 +149,23 @@ struct GoalPage: View {
         }
     }
 
+    @ViewBuilder private func exercises(_ items: [Saved]) -> some View {
+        ForEach(items) { exercise in
+            Button {
+                desk.visit(.item(exercise.id), goal: item.id)
+            } label: {
+                Label(exercise.title, systemImage: "checklist").lineLimit(2)
+            }.buttonStyle(.link).accessibilityLabel("Practice · " + exercise.title)
+        }
+    }
+
     private var path: some View {
-        VStack(alignment: .leading, spacing: 15) {
+        let practice = ReadingExercises(desk.state, goal: item.id)
+        let reason = goal.sharedReason
+        let shared = goal.sharedReading.flatMap { ref in
+            desk.state.current[ref.record]?.revision == ref.revision ? ref : nil
+        }
+        return VStack(alignment: .leading, spacing: 15) {
             HStack {
                 Button("Build from chapters and lectures…") {
                     desk.attempt { try desk.flush(); desk.panel = .readingPath(try desk.store().get(item.id)) }
@@ -169,7 +185,11 @@ struct GoalPage: View {
                 LabeledText("How to use this syllabus", Binding(get: { goal.syllabusUse ?? "" }, set: { goal.syllabusUse = $0 }),
                             "For example, suggest background for the lecturer’s examples.", lines: 2)
             }
-            Text("Link a main reading and up to three companions. Discussed steps can still be unclear.").foregroundStyle(.secondary)
+            if goal.path.isEmpty {
+                Text("Link a main reading and up to three companions.").foregroundStyle(.secondary)
+            }
+            if let shared { ReferenceButton(ref: shared) }
+            if let reason { Text(reason).lineSpacing(3).foregroundStyle(.secondary) }
             ForEach(Array(goal.path.enumerated()), id: \.element.id) { index, step in
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(alignment: .firstTextBaseline) {
@@ -208,13 +228,16 @@ struct GoalPage: View {
                             Spacer()
                             Button("Done") { editing = nil }
                         }
-                    } else if !step.reason.isEmpty { Text(step.reason).lineSpacing(3).foregroundStyle(.secondary) }
+                    } else if reason == nil, !step.reason.isEmpty {
+                        Text(step.reason).lineSpacing(3).foregroundStyle(.secondary)
+                    }
                     HStack {
-                        if let ref = step.source { ReferenceButton(ref: ref) }
+                        if let ref = step.source { ReferenceButton(ref: ref, title: shared == nil ? nil : "Read") }
                         if step.author != "You" { Badge(step.author, .lake) }
                         Spacer()
                         Button("Teach me") { start(step) }
                     }
+                    exercises(practice.at(step.source))
                     ForEach(step.companions ?? [], id: \.self) { reading in
                         HStack {
                             Image(systemName: "plus").font(.caption2).foregroundStyle(.secondary)

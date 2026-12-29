@@ -27,6 +27,10 @@ Ask for a first hint, a particular inference or a worked example. You can also a
 
 The example includes an exercise, a Sage computation, a [Lean theorem](Resources/Examples/Representatives.lean) and a [manuscript](Resources/Examples/Cosets.tex). Reading, writing notes and inspecting the correction work offline without an account.
 
+## Try a related problem
+
+Open a goal and select a reading on its path. If the same goal includes an exercise linked to that page, the exercise appears beside the reading. In the PDF, choose **Practice this page** to see problems for that page and edition. Taking a hint records the help you used. Hiding a solution keeps that record.
+
 ## Make a handout
 
 On Mac, open a note and choose **Note actions → Build PDF handout**. The preview opens after TeX builds the document. Switch to **Source** for the link back to the exact note. Edit the mathematics in `sections/introduction.tex` and the layout in `preamble.tex`. The original note stays intact. New manuscripts use your title and the same A4 layout.

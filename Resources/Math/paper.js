@@ -7,13 +7,13 @@ function measure() {
 function render(sections, size, reading, current) {
   paper.style.fontSize = size + "px";
   paper.classList.toggle("reading", reading);
-  const existing = new Map(Array.from(paper.children, item => [item.dataset.id || "", item]));
+  const existing = new Map(Array.from(paper.children, (item, index) => [item.dataset.id || index, item]));
   const previous = paper.querySelector(".current")?.dataset.id;
   let target;
   sections.forEach(({key, source, links, role}, index) => {
-    const item = existing.get(key) || document.createElement("section");
+    const item = existing.get(key || index) || document.createElement("section");
     if (key) item.dataset.id = key;
-    existing.delete(key);
+    existing.delete(key || index);
     const signature = JSON.stringify([links, role]);
     if (item.source !== source || item.signature !== signature) {
       item.signature = signature;

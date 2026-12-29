@@ -2,6 +2,7 @@ import SwiftUI
 
 struct Practice: View {
     @Environment(MobileWorkspace.self) private var workspace
+    @Environment(ReadingPath.self) private var path
     let saved: Saved
     let exercise: Exercise
     let focus: UUID?
@@ -9,19 +10,22 @@ struct Practice: View {
     @State private var writing: Saved?
     @State private var showingSolution = false
 
+    private var passages: [MathPart] {
+        if focus != nil { return [MathPart(exercise.prompt)] }
+        return exercise.reading(showSolution: current && showingSolution, includeWork: true).map { MathPart($0.markdown) }
+    }
+
     var body: some View {
         Panel {
-            MathText(exercise.prompt)
-            if let source = exercise.source { ReferenceLink(reference: source) }
-            if focus == nil, let draft = exercise.draft {
-                if draft.work.nonempty != nil {
-                    SectionTitle("Draft")
-                    MathText(draft.work)
-                }
-                ForEach(Array(draft.hints.enumerated()), id: \.offset) { index, hint in
-                    Divider()
-                    Subtitle("Hint \(index + 1)")
-                    MathText(hint)
+            MathText(parts: passages)
+            if let source = exercise.source {
+                if path.canReturn(from: saved.id, to: source), let paper = workspace.state.current[source.record],
+                   paper.revision == source.revision {
+                    Button(paper.title, systemImage: "arrow.uturn.backward") { path.pages.removeLast() }
+                        .accessibilityHint("Return to the reading")
+                        .font(.subheadline)
+                } else {
+                    ReferenceLink(reference: source, compact: true)
                 }
             }
         }
@@ -34,10 +38,8 @@ struct Practice: View {
         ForEach(exercise.attempts.reversed().filter { focus == nil || focus == $0.id }) { attempt in
             Panel {
                 Subtitle(attempt.date.formatted(date: .abbreviated, time: .shortened) + " · " + (attempt.support ?? .unspecified).label)
-                if let question = attempt.question, question != exercise.prompt { MathText(question) }
-                MathText(attempt.work)
+                MathText(parts: reading(attempt))
                 if let source = attempt.source, source != exercise.source { ReferenceLink(reference: source) }
-                if attempt.feedback.nonempty != nil { MathText(attempt.feedback) }
                 if current, exercise.working.work.trimmed.isEmpty {
                     Button("Continue this attempt") {
                         update { try $0.resume(attempt) }
@@ -47,6 +49,16 @@ struct Practice: View {
         }
     }
 
+    private func reading(_ attempt: Exercise.Attempt) -> [MathPart] {
+        var parts = [MathPart]()
+        if let previous = attempt.question, previous != exercise.prompt {
+            parts.append(MathPart("#### Earlier question\n\n" + previous))
+        }
+        parts.append(MathPart(attempt.work))
+        if let feedback = attempt.feedback.nonempty { parts.append(MathPart("#### Feedback\n\n" + feedback)) }
+        return parts
+    }
+
     @ViewBuilder private var controls: some View {
         HStack {
             if let next = exercise.nextHint {
@@ -54,8 +66,7 @@ struct Practice: View {
                     .buttonStyle(.bordered)
             }
             Button(exercise.working.work.trimmed.isEmpty ? "Write attempt" : "Continue writing") { writing = saved }
-                .foregroundStyle(Theme.paper)
-                .buttonStyle(.borderedProminent)
+                .primaryActionStyle()
         }
         .controlSize(.large)
         .sheet(item: $writing) { entry in
@@ -68,7 +79,6 @@ struct Practice: View {
                 if exercise.working.openedSolution { showingSolution.toggle() }
                 else { update(reveal: true) { $0.working.showSolution() } }
             }
-            if showingSolution, exercise.working.openedSolution { Panel { MathText(exercise.solution) } }
         }
         if exercise.working.minimum == .unspecified {
             Subtitle("Opening hints or the solution saves the help used with your draft.")
