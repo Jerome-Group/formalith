@@ -142,6 +142,11 @@ struct Reference: Codable, Hashable, Sendable {
     var sourceTitle: String?
     var printedPage: String?
 
+    func sharesReadingPage(with other: Reference) -> Bool {
+        record == other.record && revision == other.revision && page != nil && page == other.page &&
+            (unit == nil || other.unit == nil || unit == other.unit)
+    }
+
     var locator: String {
         var labels = [file, line.map { "line \($0)" }, page.map { printedPage.map { "p. \($0)" } ?? "p. \($0)" }].compactMap { $0 }
         if printedPage != nil, let page { labels.append("PDF \(page)") }

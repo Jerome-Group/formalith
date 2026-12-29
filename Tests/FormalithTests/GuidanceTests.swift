@@ -7,7 +7,11 @@ final class GuidanceTests: XCTestCase {
     func testExercisesBelongToAnExactReadingAndGoalWithoutChangingProgress() throws {
         let goal = UUID()
         let unit = UUID()
-        let paper = Saved(record: Record(title: "Notes", content: .source(Source(pages: 6))),
+        let second = UUID()
+        var book = Source(pages: 6)
+        book.units = [SourceUnit(id: unit, title: "First", first: 4, last: 4),
+                      SourceUnit(id: second, title: "Second", first: 4, last: 4)]
+        let paper = Saved(record: Record(title: "Notes", content: .source(book)),
                           revision: "v1", date: .now, author: "Test")
         var state = LibraryState()
         state.current[paper.id] = paper
@@ -22,7 +26,11 @@ final class GuidanceTests: XCTestCase {
         let exercise = put("A", here, [goal])
         _ = put("B", paper.reference(page: 5), [goal])
         _ = put("Other course", here, [UUID()])
-        _ = put("Other section", paper.reference(page: 4, unit: UUID()), [goal])
+        _ = put("Other section", paper.reference(page: 4, unit: second), [goal])
+        _ = put("Missing section", paper.reference(page: 4, unit: UUID()), [goal])
+        XCTAssertTrue(here.sharesReadingPage(with: step))
+        XCTAssertTrue(step.sharesReadingPage(with: here))
+        XCTAssertFalse(step.sharesReadingPage(with: paper.reference(page: 4, unit: second)))
         _ = put("Other edition", Reference(record: paper.id, revision: "v0", page: 4), [goal])
         let note = put("Hidden", here, [goal])
         state.current[note.id]?.record.archived = true

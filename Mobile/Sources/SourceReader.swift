@@ -189,9 +189,14 @@ struct SourceReader: View {
     @State private var askingForPage = false
     @State private var pageInput = ""
 
+    private var practicePage: Reference {
+        let unit = source?.uniqueUnit(on: control.page, preferred: control.unit)?.id
+        return saved.reference(page: control.page, unit: unit)
+    }
+
     private var exercises: [Saved] {
         guard source != nil, pdf != nil else { return [] }
-        return ReadingExercises(workspace.state).at(saved.reference(page: control.page))
+        return ReadingExercises(workspace.state).at(practicePage)
     }
 
     var body: some View {
@@ -379,7 +384,7 @@ struct SourceReader: View {
 
     private func practiceFromHere(_ exercise: Saved) {
         control.remember(placeKey)
-        path.practice(exercise.id, from: saved.reference(page: control.page, unit: control.unit))
+        path.practice(exercise.id, from: practicePage)
     }
 
     private var pageIndicator: String {

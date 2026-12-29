@@ -37,8 +37,7 @@ struct ReadingExercises {
     init(_ state: LibraryState, goal: UUID? = nil) {
         for item in state.current.values where item.kind == .exercise && !item.record.archived {
             guard item.record.belongs(to: goal), let ref = item.record.content.exercise?.source, let page = Page(ref),
-                  let paper = state.current[ref.record], paper.revision == ref.revision, !paper.record.archived,
-                  let source = paper.record.content.source, page.page <= source.pages,
+                  let paper = state.current[ref.record], !paper.record.archived, paper.contains(ref),
                   state.conflicts[item.id] == nil, state.waiting[item.id] == nil,
                   state.conflicts[paper.id] == nil, state.waiting[paper.id] == nil else { continue }
             pages[page, default: []].append(item)
@@ -48,8 +47,8 @@ struct ReadingExercises {
     func at(_ ref: Reference?) -> [Saved] {
         guard let ref, let page = Page(ref), let items = pages[page] else { return [] }
         return items.filter { item in
-            guard let section = ref.unit, let unit = item.record.content.exercise?.source?.unit else { return true }
-            return section == unit
+            guard let source = item.record.content.exercise?.source else { return false }
+            return ref.sharesReadingPage(with: source)
         }.sorted { lhs, rhs in
             lhs.title == rhs.title ? lhs.id.uuidString < rhs.id.uuidString : lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
         }

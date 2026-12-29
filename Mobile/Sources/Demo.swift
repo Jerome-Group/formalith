@@ -249,8 +249,13 @@ extension MobileDisk {
         other.revision = "two"
         path.pages = [.record(page.record)]
         path.practice(saved.id, from: page)
-        guard path.canReturn(from: saved.id, to: page), !path.canReturn(from: saved.id, to: other) else {
-            throw Problem.message("Returning to a reading must respect the original edition.")
+        var section = page
+        section.unit = UUID()
+        var quote = section
+        quote.quote = "Go to this exact line."
+        guard path.canReturn(from: saved.id, to: page), path.canReturn(from: saved.id, to: section),
+              !path.canReturn(from: saved.id, to: quote), !path.canReturn(from: saved.id, to: other) else {
+            throw Problem.message("Return to the same page for a linked section, but preserve exact quotes and editions.")
         }
         path.pages = [.record(saved.id), .record(page.record, page)]
         path.practice(saved.id, from: page)

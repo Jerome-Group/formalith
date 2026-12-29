@@ -92,7 +92,7 @@ struct ReaderPage: View {
     }
 
     private var tools: some View {
-        let practice = ReadingExercises(desk.state).at(item.reference(page: reader.page))
+        let practice = ReadingExercises(desk.state).at(item.reference(page: reader.page, unit: unit?.id))
         return HStack(spacing: 2) {
             Glyph("Outline", "list.bullet", active: outline) { outline.toggle() }
             PDFControls(reader: reader)

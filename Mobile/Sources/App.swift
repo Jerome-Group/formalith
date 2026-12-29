@@ -171,8 +171,7 @@ final class ReadingPath {
 
     func canReturn(from exercise: UUID, to reading: Reference) -> Bool {
         guard case .practice(let id, let page) = pages.last, id == exercise else { return false }
-        return reading.record == page.record && reading.revision == page.revision && reading.page == page.page &&
-            reading.quote.isEmpty && reading.region == nil && (reading.unit == nil || reading.unit == page.unit)
+        return reading.sharesReadingPage(with: page) && reading.quote.isEmpty && reading.region == nil
     }
 
     func follow(_ link: InlineLink, in state: LibraryState) {
