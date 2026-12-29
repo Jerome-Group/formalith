@@ -28,6 +28,8 @@ final class Desk: ObservableObject {
     @Published var streaming: [UUID: String] = [:]
     @Published var activity: [UUID: String] = [:]
     @Published var jobs: [Job] = []
+    @Published var installation: UUID?
+    @Published var installationMessage = ""
     @Published var saveError: String?
     @Published var dirty: Set<UUID> = []
     @Published var status = ""

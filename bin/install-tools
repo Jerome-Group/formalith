@@ -1,0 +1,160 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+usage() { echo 'Usage: install-tools python|lean|sage|tex|all [--prefix /absolute/path]'; }
+fail() { echo "$*" >&2; exit 1; }
+case "$#" in
+    1|3) ;;
+    *) usage; exit 2 ;;
+esac
+case "$1" in
+    --help|-h) usage; exit ;;
+    python|lean|sage|tex|all) component="$1" ;;
+    *) usage; exit 2 ;;
+esac
+[[ "$(uname -s)" = Darwin ]] || fail 'This installer targets macOS.'
+support="$HOME/Library/Application Support/Formalith"
+root="$support/Tools"
+if [[ $# == 3 ]]; then
+    [[ "$2" == --prefix && "$3" == /* && "$3" != / ]] || fail 'Use an absolute tools folder.'
+    root="$3"
+elif [[ ! -e "$root" && ! -L "$root" ]]; then
+    mkdir -p "$support" "$HOME/Library/Formalith/Tools"
+    ln -s "$HOME/Library/Formalith/Tools" "$root"
+fi
+mkdir -p "$root"
+root="$(cd "$root" && pwd -P)"
+[[ "$root" != *:* && "$root" != *" "* ]] || fail 'Choose a --prefix without spaces or colons. Select the installed tools in Formalith settings.'
+stage="$(mktemp -d "$root/.installer-XXXXXX")"
+trap 'rm -rf "$stage"' EXIT
+mkdir "$root/.installing" 2>/dev/null || fail "Another installer may be running. Check $root/.installing before retrying."
+trap 'rm -rf "$stage"; rmdir "$root/.installing"' EXIT
+
+case "$(uname -m)" in
+    arm64)
+        arch=aarch64
+        conda=osx-arm64
+        elanSum=168e74a381e01c4d6d322f04dc72ab08fec416cbfb3aaa7805f209231f61acf6
+        mambaSum=9288bb5412a65b1f71ee0651292750fe53c91bd49561707a5d4d164d6afdeb6f ;;
+    x86_64)
+        arch=x86_64
+        conda=osx-64
+        elanSum=bc2d0b6e303237480fe03080469f758748775a3f84d84c979e6ecce0517f425e
+        mambaSum=535116f6c9ef426f43ca9500615954951fc6f0664f98d43f0d20bc02d6ee8acf ;;
+    *) fail 'Unsupported CPU.' ;;
+esac
+
+fetch() {
+    echo "Getting $1"
+    /usr/bin/curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' \
+        --retry 3 --max-time 900 "$1" -o "$stage/archive"
+    (cd "$stage" && echo "$2  archive" | /usr/bin/shasum -a 256 -c -)
+}
+
+mamba() {
+    export MAMBA_ROOT_PREFIX="$root/Mamba"
+    local executable="$root/Installer/bin/micromamba"
+    if [[ ! -x "$executable" ]]; then
+        mkdir -p "$root/Installer"
+        fetch "https://micro.mamba.pm/api/micromamba/$conda/2.10.0" "$mambaSum"
+        tar -xf "$stage/archive" -C "$root/Installer" bin/micromamba
+    fi
+    "$executable" "$@" --no-rc --yes
+}
+
+install_python() {
+    echo 'Preparing Python and Jupyter'
+    local prefix="$root/Python"
+    set -- sympy==1.14.0 scipy==1.18.1 numpy==2.6.0 matplotlib==3.11.2 pandas==3.1.2 networkx==3.7 \
+           ipykernel==7.4.0 jupyter-client==8.10.0 nbformat==5.11.1 nbclient==0.11.0
+    if command -v uv >/dev/null; then
+        [[ -x "$prefix/bin/python" ]] || uv venv --python 3.13 "$prefix"
+        uv pip install --python "$prefix/bin/python" "$@"
+    else
+        [[ -x "$prefix/bin/python" ]] || mamba create -p "$prefix" -c conda-forge python=3.13 pip
+        "$prefix/bin/python" -m pip install --disable-pip-version-check "$@"
+    fi
+    "$prefix/bin/python" -c 'import sympy, numpy, scipy, matplotlib, pandas, networkx, nbformat, nbclient, jupyter_client, ipykernel; print("SymPy", sympy.__version__)'
+}
+
+install_lean() {
+    echo 'Preparing Lean and Mathlib'
+    export ELAN_HOME="$root/elan" MATHLIB_CACHE_DIR="$root/MathlibCache"
+    export PATH="$ELAN_HOME/bin:$PATH"
+    local toolchain=leanprover/lean4:v4.36.0
+    local rev=fc4f59e577feb1a4956671bc04ac18aaaf8cd842
+    if [[ ! -x "$ELAN_HOME/bin/elan" ]]; then
+        fetch "https://github.com/leanprover/elan/releases/download/v4.5.0/elan-$arch-apple-darwin.tar.gz" "$elanSum"
+        tar -xf "$stage/archive" -C "$stage" elan-init
+        "$stage/elan-init" -y --no-modify-path --default-toolchain none
+    fi
+    mkdir -p "$root/Lean"
+    cd "$root/Lean"
+    echo "$toolchain" > "$stage/lean-toolchain"
+    cat > "$stage/lakefile.toml" <<EOF
+name = "formalith"
+version = "0.1.0"
+
+[[require]]
+name = "mathlib"
+git = "https://github.com/leanprover-community/mathlib4.git"
+rev = "$rev"
+EOF
+    for file in lean-toolchain lakefile.toml; do
+        [[ ! -e "$file" ]] || cmp -s "$stage/$file" "$file" || fail "Preserving the existing Lean project. Choose a different --prefix."
+        [[ -f "$file" ]] || cp "$stage/$file" "$file"
+    done
+    if [[ ! -x "$ELAN_HOME/toolchains/leanprover--lean4---v4.36.0/bin/lean" ]]; then
+        elan toolchain install "$toolchain"
+    fi
+    if [[ ! -f lake-manifest.json || ! -d .lake/packages/mathlib ]]; then lake update; fi
+    [[ "$(git -C .lake/packages/mathlib rev-parse HEAD)" == "$rev" ]] || fail 'Unexpected Mathlib checkout.'
+    lake exe cache get
+    lake env lean --version
+}
+
+install_tex() {
+    echo 'Checking LaTeX and SyncTeX'
+    local folder file found
+    local bin="$root/TinyTeX/bin/universal-darwin"
+    if [[ -x "$bin/pdflatex" && ! -e "$bin/synctex" ]]; then
+        fetch https://mirror.ctan.org/systems/texlive/tlnet/archive/synctex.universal-darwin.tar.xz \
+            1f247bb78b7ddd43e32b4adc7995c41c594b0eef012a2abc545deadf9c2f7f47
+        tar -xf "$stage/archive" -C "$root/TinyTeX" bin/universal-darwin/synctex
+    fi
+    for folder in "$root/TinyTeX/bin/universal-darwin" "$HOME/Library/TinyTeX/bin/universal-darwin" /Library/TeX/texbin; do
+        found=yes
+        for file in latexmk pdflatex synctex kpsewhich bibtex; do
+            if [[ ! -x "$folder/$file" ]]; then found=no; break; fi
+        done
+        if [[ "$found" == yes ]]; then
+            for file in amsmath.sty amsthm.sty amssymb.sty geometry.sty xcolor.sty; do
+                if ! "$folder/kpsewhich" "$file" >/dev/null; then found=no; break; fi
+            done
+            if [[ "$found" == yes ]]; then echo "Ready at $folder"; return; fi
+        fi
+    done
+    [[ ! -e "$root/TinyTeX" ]] || fail 'Existing managed TeX installation is incomplete. Repair it with tlmgr or choose another prefix.'
+    fetch https://github.com/rstudio/tinytex-releases/releases/download/v2026.12.04/TinyTeX-darwin-v2026.12.04.tar.xz \
+        c6b2be2473875aca88d46377b02747ec894e74622179c47c5211841be5be6e73
+    tar -xf "$stage/archive" -C "$stage"
+    mv "$stage/TinyTeX" "$root/TinyTeX"
+    install_tex
+}
+
+install_sage() {
+    echo 'Preparing SageMath'
+    local prefix="$root/Sage"
+    if [[ ! -x "$prefix/bin/sage" ]]; then
+        mamba create -p "$prefix" -c conda-forge sage=10.10 python=3.13
+        mamba clean --tarballs --index-cache
+    fi
+    PATH="$prefix/bin:$PATH" "$prefix/bin/sage" -c 'from sage.env import SAGE_VERSION; print("SageMath", SAGE_VERSION); assert SymmetricGroup(3).order() == 6'
+}
+
+echo "Installing into $root"
+cd "$root"
+for name in python tex lean sage; do
+    if [[ "$component" = "$name" || "$component" = all ]]; then (install_"$name"); fi
+done
+echo 'Ready. Installed tools are available for the next run.'

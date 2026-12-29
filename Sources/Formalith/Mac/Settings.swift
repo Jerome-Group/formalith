@@ -6,7 +6,7 @@ enum Device {
     static let home = FileManager.default.homeDirectoryForCurrentUser
     static let support = home.appendingPathComponent("Library/Application Support/Formalith", isDirectory: true)
     static let cache = home.appendingPathComponent("Library/Caches/org.jeromegroup.Formalith", isDirectory: true)
-    static let tools = support.appendingPathComponent("Tools", isDirectory: true).resolvingSymlinksInPath()
+    static var tools: URL { support.appendingPathComponent("Tools", isDirectory: true).resolvingSymlinksInPath() }
     static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0-dev"
     static let build = Bundle.main.object(forInfoDictionaryKey: "FormalithRevision") as? String ?? "development"
 
@@ -33,6 +33,7 @@ enum Device {
 
     static var tex: URL? {
         executable("latexmk", preferred: [
+            tools.appendingPathComponent("TinyTeX/bin/universal-darwin/latexmk"),
             home.appendingPathComponent("Library/TinyTeX/bin/universal-darwin/latexmk"),
             URL(fileURLWithPath: "/Library/TeX/texbin/latexmk")
         ])?.deletingLastPathComponent().resolvingSymlinksInPath()

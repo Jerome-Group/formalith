@@ -1,5 +1,6 @@
 import SwiftUI
 import Providers
+import Engines
 
 struct Preferences: View {
     @EnvironmentObject var desk: Desk
@@ -95,9 +96,7 @@ struct Preferences: View {
             }
             let installer = Device.assets.appendingPathComponent("install-tools")
             if FileManager.default.isExecutableFile(atPath: installer.path) {
-                Text("Install managed Python, SageMath and Lean tools with the bundled installer. It downloads packages into your local Application Support folder. Allow several GB for SageMath and Mathlib.")
-                Button("Show installer in Finder") { NSWorkspace.shared.activateFileViewerSelecting([installer]) }
-                Button("Copy Terminal command") { copyString("\"" + installer.path.replacingOccurrences(of: "\"", with: "\\\"") + "\" all") }
+                ToolInstaller(installer: installer)
             }
         }
     }
@@ -211,5 +210,80 @@ private struct ProviderSettings: View {
                 status = "\(entries.count) advertised models. Execution is confirmed on each successful turn."
             } catch { status = error.localizedDescription }
         }
+    }
+}
+
+private struct ToolInstaller: View {
+    let installer: URL
+    @EnvironmentObject private var desk: Desk
+    @State private var tool = ManagedTool.python
+    @State private var confirm = false
+
+    private func label(_ tool: ManagedTool) -> String {
+        switch tool {
+        case .python: return "Python and Jupyter"
+        case .sage: return "SageMath"
+        case .lean: return "Lean and Mathlib"
+        case .tex: return "TeX and SyncTeX"
+        case .all: return "All four toolsets"
+        }
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Local tool setup").subhead()
+            Text("Install just what you need. A full setup uses about 16 GB plus temporary downloads. Code and installed tools stay outside your workspaces.")
+                .font(.callout).foregroundStyle(.secondary)
+            HStack {
+                Picker("Tools", selection: $tool) {
+                    ForEach(ManagedTool.allCases, id: \.self) { item in Text(label(item)).tag(item) }
+                }.labelsHidden().disabled(desk.installation != nil)
+                if let id = desk.installation {
+                    ProgressView().controlSize(.small)
+                    Button("Stop") { desk.jobs.first { $0.id == id }?.cancel() }
+                } else {
+                    Button("Install…") { confirm = true }.buttonStyle(.borderedProminent)
+                }
+            }
+            if !desk.installationMessage.isEmpty {
+                Text(verbatim: desk.installationMessage).font(.caption.monospaced()).lineLimit(5).textSelection(.enabled)
+            }
+            HStack {
+                Button("Show installer") { NSWorkspace.shared.activateFileViewerSelecting([installer]) }
+                Button("Copy Terminal command") {
+                    copyString("'" + installer.path.replacingOccurrences(of: "'", with: "'\\''") + "' " + tool.rawValue)
+                }
+            }
+        }
+        .confirmationDialog("Install \(label(tool))?", isPresented: $confirm, titleVisibility: .visible) {
+            Button("Download and install") { run(tool) }
+        } message: {
+            Text("This will download packages and run their installers under your account. No administrator password is needed. Existing path overrides take priority until reset.")
+        }
+    }
+
+    private func run(_ choice: ManagedTool) {
+        guard desk.installation == nil else { return }
+        let id = UUID()
+        let label = "Set up \(label(choice))"
+        let start = Date()
+        desk.installation = id
+        desk.installationMessage = label
+        let task = Task { @MainActor [desk, installer] in
+            defer { desk.jobs.removeAll { $0.id == id }; desk.installation = nil }
+            do {
+                let outcome = try await choice.install(using: installer) { line in
+                    Task { @MainActor in if desk.installation == id { desk.installationMessage = line } }
+                }
+                let log = (outcome.standardOutput + "\n" + outcome.standardError).trimmed
+                switch outcome.outcome {
+                case .exited(0): desk.installationMessage = "Ready · \(Int(Date().timeIntervalSince(start)))s"
+                case .cancelled: desk.installationMessage = "Stopped. Run setup again to resume."
+                default:
+                    desk.installationMessage = "Setup failed · " + String(log.suffix(460))
+                    desk.panel = .inspect("Tool installation", String(log.suffix(12000)))
+                }
+            } catch { desk.installationMessage = error.localizedDescription }
+        }
+        desk.jobs.append(Job(id: id, label: label, record: nil, cancel: { task.cancel() }))
     }
 }
