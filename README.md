@@ -43,7 +43,7 @@ Open **Workspaces** in the toolbar or press **⌘2**. Search by name or folder p
 
 Open a paper to read the original PDF. The pages follow the system appearance. Click the zoom percentage and choose **Original colors** to inspect a diagram. Use **Back in PDF** to return from a link inside the paper.
 
-Follow an underlined theorem or a numbered reference from a note or answer. Hover to see the exact destination. Expand **Sources and premises** for supporting material. A saved chat opens at the latest question. Use its title menu to **Jump to question**, or **Follow latest** to reach the end. Open **Saved work** for the items created together in a reply.
+Follow an underlined theorem or a numbered reference from a note or answer. Hover to see the exact destination. Expand **Sources and premises** for supporting material. A saved chat opens at the latest question. Choose **Chats → Jump to question** in a chat tab, or open the title menu in the side pane. **Follow latest** takes you to the end. Open **Saved work** for the items created together in a reply.
 
 **Settings → Tools** finds existing tools or installs Python and Jupyter, SageMath, TeX and Lean with Mathlib. Pick individual tools or the complete set. Allow about 16 GB plus download space for the complete set. Run only code and dependencies you trust. Computational projects can use your Mac account's file and network access.
 

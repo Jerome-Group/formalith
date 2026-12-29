@@ -197,7 +197,8 @@ private struct WorkspaceBar: View {
             } label: {
                 Label(desk.state.name(desk.goal), systemImage: "scope").lineLimit(1).fontWeight(.medium)
             }.menuStyle(.borderlessButton).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 225, alignment: .leading)
-            if desk.goal != desk.location.screen.record || desk.goal == nil {
+            let chatTab = desk.selected?.kind == .conversation && desk.tabs.contains(desk.location.screen)
+            if !chatTab && (desk.goal != desk.location.screen.record || desk.goal == nil) {
                 Image(systemName: "chevron.right").font(.system(size: 9)).foregroundStyle(.tertiary)
                 Text(desk.location.screen.title(desk.state)).lineLimit(1).foregroundStyle(.secondary)
             }

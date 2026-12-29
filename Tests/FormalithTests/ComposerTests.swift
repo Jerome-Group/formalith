@@ -5,6 +5,21 @@ import XCTest
 final class ComposerTests: XCTestCase {
     private let workspace = UUID()
 
+    @MainActor func testComposerKeepsOneLineUntilWritingNeedsMoreRoom() {
+        for size: CGFloat in [13, 18] {
+            let empty = MessageEditor.height(for: "", width: 285, fontSize: size)
+            let short = MessageEditor.height(for: "Explain this", width: 285, fontSize: size)
+            let two = MessageEditor.height(for: "First\nSecond", width: 285, fontSize: size)
+            let long = String(repeating: "Compare the two examples. ", count: 20)
+            XCTAssertEqual(short, empty)
+            XCTAssertLessThan(empty, size * 2 + 9)
+            XCTAssertGreaterThan(two, short)
+            XCTAssertGreaterThan(MessageEditor.height(for: long, width: 285, fontSize: size),
+                                 MessageEditor.height(for: long, width: 900, fontSize: size))
+            XCTAssertEqual(MessageEditor.height(for: long, width: 100, fontSize: size), 186)
+        }
+    }
+
     func testHintsNeverLeaveDeviceOrSuggestAnswers() throws {
         for text in ["Hint only. Remind me what to fix", "Don’t solve this", "Give me a nudge", "No spoilers, please", "Without the solution"] {
             let input = ContextRequest(question: text, fullWorkspace: true)
