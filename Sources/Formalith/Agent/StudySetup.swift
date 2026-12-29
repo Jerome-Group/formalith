@@ -146,14 +146,22 @@ extension WorkspaceTools {
         if let goalID, let same = try library.read().records(record.kind, goal: goalID).first(where: {
             available($0.id) && (options.access == .full || context.revisions[$0.id] == $0.revision || changes[$0.id] != nil) &&
             $0.title == record.title && $0.record.text == record.text &&
-            $0.record.content.note?.originGoal == record.content.note?.originGoal &&
-            $0.record.content.note?.sources == record.content.note?.sources &&
+            $0.record.content.note?.matchesDraft(record.content.note) != false &&
             $0.record.content.exercise?.source == record.content.exercise?.source &&
             $0.record.content.exercise?.hints == record.content.exercise?.hints
         }) {
             return "Already in this study. " + describe(same)
         }
         return try await describe(publish(record, reason: reason, role: "draft"))
+    }
+}
+
+private extension Note {
+    func matchesDraft(_ other: Note?) -> Bool {
+        guard let other, type == other.type, originGoal == other.originGoal, sources == other.sources else { return false }
+        return blocks.elementsEqual(other.blocks) {
+            $0.role == $1.role && $0.text == $1.text && $0.citations == $1.citations && $0.inlineLinks == $1.inlineLinks
+        }
     }
 }
 

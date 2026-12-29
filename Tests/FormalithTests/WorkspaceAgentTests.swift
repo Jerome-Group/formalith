@@ -28,6 +28,135 @@ final class WorkspaceAgentTests: XCTestCase {
                                      arguments: .object(fields.mapValues(ProviderJSON.string))))
     }
 
+    func testOneDraftRetainsSeparateStepsAndTheirExactEvidence() async throws {
+        let source = try library.save(Record(title: "Groups", content: .note(Note(blocks: [
+            Block(text: "The kernel contains N."), Block(text: "Inverses and products are preserved.")
+        ]))))
+        let tools = try toolset(review: true)
+        var index = CitationIndex()
+        index.add(source, at: source.ref, key: "R1")
+        await tools.prepareCitations(index)
+        let schema = try XCTUnwrap(WorkspaceTools.tools.first { $0.name == "save_note" }).inputSchema
+        XCTAssertEqual(schema["properties"]["sections"]["type"].string, "array")
+        XCTAssertFalse(schema["required"].array?.contains(.string("sections")) == true)
+        func draft(_ extra: ProviderJSON) async throws -> ProviderToolResult {
+            try await tools.handle(.init(requestID: tools.task, id: UUID().uuidString, name: "save_note", arguments: .object([
+                "title": .string("Equal representatives"), "role": .string("Assumption"),
+                "text": .string(#"$N\subseteq\ker f$ [[R1:b1]]"#), "sections": extra, "why": .string("Keep the proof.")
+            ])))
+        }
+        let proof: ProviderJSON = .object(["role": .string("Proof"), "text": .string(#"$f(h^{-1}g)=f(h)^{-1}f(g)$. [[R1:b2]]"#)])
+        for invalid: ProviderJSON in [.string("text"), .array(Array(repeating: proof, count: WorkspaceTools.maxNoteSections)),
+                                      .array([proof, .object(["text": .string("Unlabeled")])]),
+                                      .array([proof, .object(["role": .string("Lemma"), "text": .string("Unknown")])]),
+                                      .array([proof, .object(["role": .string("Proof"), "text": .string(" ")])])] {
+            let rejected = try await draft(invalid)
+            XCTAssertFalse(rejected.success)
+            XCTAssertTrue(try library.read().records(.proposal).isEmpty)
+        }
+        let result = try await draft(.array([proof, .object(["role": .string("Code"), "text": .string("[[R1:b2]]")])]))
+        XCTAssertTrue(result.success, result.text)
+        XCTAssertEqual(try library.read().records(.note).map(\.id), [source.id])
+        let suggestion = try XCTUnwrap(library.read().records(.proposal).first)
+        let saved = try XCTUnwrap(library.review(suggestion, accept: true))
+        let note = try XCTUnwrap(Library(folder).get(saved.id).record.content.note)
+        XCTAssertTrue(note.draft)
+        XCTAssertEqual(note.blocks.map(\.role), [.assumption, .proof, .code])
+        XCTAssertEqual(Set(note.blocks.map(\.id)).count, 3)
+        XCTAssertTrue(note.blocks.allSatisfy { $0.author == "Agent" })
+        let targets = note.blocks.compactMap { $0.inlineLinks?.first?.resolved }
+        XCTAssertEqual(targets.map(\.revision), [source.revision, source.revision])
+        XCTAssertEqual(targets.compactMap(\.block), source.record.content.note?.blocks.map(\.id))
+        XCTAssertEqual(note.blocks.last?.text, "[[R1:b2]]")
+        XCTAssertNil(note.blocks.last?.inlineLinks)
+        var next = CitationIndex()
+        next.add(saved, at: saved.ref, key: "T1")
+        XCTAssertEqual(try next.exact("[[T1:b2]]").block, note.blocks[1].id)
+    }
+
+    func testMatchingMarkdownDoesNotEraseEditableSections() async throws {
+        let home = try library.save(Record(title: "Maps", content: .goal(Goal())))
+        let tools = try toolset(ContextRequest(goal: home.id))
+        let prose = ["title": "Map", "text": "Claim\n\n**Proof.** Done."]
+        let flat = try await call(tools, "save_note", prose)
+        XCTAssertTrue(flat.success)
+        for _ in 0..<2 {
+            let separated = try await tools.handle(.init(requestID: tools.task, id: UUID().uuidString, name: "save_note",
+                arguments: .object(["title": .string("Map"), "text": .string("Claim"),
+                                    "sections": .array([.object(["role": .string("Proof"), "text": .string("Done.")])])])))
+            XCTAssertTrue(separated.success, separated.text)
+        }
+        let notes = try library.read().records(.note)
+        XCTAssertEqual(notes.compactMap { $0.record.content.note?.blocks.count }.sorted(), [1, 2])
+        XCTAssertEqual(Set(notes.map(\.record.text)), [try XCTUnwrap(prose["text"])])
+    }
+
+    func testNoteContextReusesOnlyTheSamePassageWithinOneNote() throws {
+        let book = try library.save(Record(title: "Two hypotheses", content: .note(Note(blocks: [
+            Block(text: "The origin is fixed. The radius is positive.")
+        ]))))
+        let section = try XCTUnwrap(book.record.content.note?.blocks.first?.id)
+        let fixed = book.reference(block: section, quote: "The origin is fixed.")
+        let positive = book.reference(block: section, quote: "The radius is positive.")
+        let link = InlineLink(text: "[[R1]]", label: "Original text", targets: [positive])
+        let note = Note(blocks: [
+            Block(text: "Check both.", citations: [fixed, positive]),
+            Block(text: "Use the sign. [[R1]]", citations: [positive], inlineLinks: [link]),
+            Block(text: "Use the center.", citations: [fixed])
+        ])
+        let item = try library.save(Record(title: "Apply", content: .note(note)))
+        let context = try ContextRequest(selection: item.ref).assemble(in: library, state: library.read())
+        let excerpt = try XCTUnwrap(context.excerpts.first { $0.reference.record == item.id })
+        XCTAssertEqual(excerpt.text.components(separatedBy: fixed.quote).count, 2)
+        XCTAssertEqual(excerpt.text.components(separatedBy: positive.quote).count, 2)
+        XCTAssertTrue(excerpt.text.contains("Use the sign. (citation 2)"))
+        XCTAssertTrue(excerpt.text.contains("Use the center.\nCitation 1\n"))
+        XCTAssertFalse(excerpt.text.contains("[[R1]]"))
+        XCTAssertEqual(try library.get(item.id).record.content.note, note)
+    }
+
+    @MainActor func testCitationTrailRestoresTheProofAsTheNextQuestionContext() throws {
+        let (definition, proof) = (Block(role: .definition, text: "Coset"), Block(role: .proof, text: "Suppose..."))
+        let note = try library.save(Record(title: "Classes", content: .note(Note(blocks: [definition, proof]))))
+        let companion = try library.save(Record(title: "Companion", content: .note(Note(blocks: [Block(text: "Other")]))))
+        let desk = Desk()
+        desk.library = library
+        desk.state = try library.read()
+        desk.access = .full
+        let first = note.reference(block: definition.id)
+        let second = note.reference(block: proof.id)
+        desk.visit(.item(note.id), anchor: first)
+        desk.selectSection(proof.id, in: note)
+        desk.openCitation(InlineLink(text: "Earlier", label: "Definition", targets: [first]))
+        XCTAssertEqual(desk.nextContext.selection, first)
+        desk.back()
+        XCTAssertEqual(desk.nextContext.selection, second)
+        desk.openCitation(InlineLink(text: "See also", label: "Companion", targets: [companion.ref]))
+        desk.selectSection(definition.id, in: note)
+        XCTAssertEqual(desk.location.anchor, companion.ref)
+        desk.back()
+        XCTAssertEqual(desk.location.anchor, second)
+        XCTAssertEqual(desk.nextContext.selection, second)
+        desk.forward()
+        XCTAssertEqual(desk.nextContext.selection, companion.ref)
+    }
+
+    func testHintsDoNotTriggerSessionDraftsAndQuestionsKeepCompleteMath() throws {
+        let hint = Question(chat: UUID(), text: "How do I start?", mode: .hint, options: AgentOptions())
+        XCTAssertFalse(hint.retainDraft)
+        let request = Question(chat: UUID(), text: "Just the first hint please.", mode: .teach, options: AgentOptions())
+        XCTAssertFalse(request.retainDraft)
+        let text = "Can you check this product?\n$$" + String(repeating: "x+", count: 80) + "x=81x$$"
+        let turn = Turn(mode: .teach, question: text, answer: "There are 81 terms.", status: .finished)
+        let chat = try library.save(Record(title: "Product", content: .conversation(Dialogue(turns: [turn]))))
+        var note = Note(blocks: [])
+        note.retain(turn, in: chat)
+        note.retain(turn, in: chat)
+        XCTAssertEqual(note.blocks.map(\.role), [.question, .paragraph])
+        XCTAssertEqual(note.blocks.map(\.text), [text, turn.answer])
+        XCTAssertEqual(note.blocks.last?.citations.last?.block, turn.id)
+    }
+
     func testPlanCreatesLinkedEditableObjectsAndReusesOnlyItsOwnHome() async throws {
         let tools = try toolset()
         let fields = ["subject": "Algebra", "subfield": "Actions", "goal": "Lines",

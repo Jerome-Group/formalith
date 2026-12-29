@@ -175,7 +175,10 @@ private struct PaperFrame: NSViewRepresentable {
             case "citation":
                 if let value = body["value"] as? [String: String], let key = value["id"], let text = value["text"],
                    let row = frame.paper.sections.first(where: { ($0.key?.uuidString ?? "") == key }),
-                   let link = row.links?.first(where: { $0.text == text }) { frame.open(link) }
+                   let link = row.links?.first(where: { $0.text == text }) {
+                    if let id = row.key { frame.paper.onPick?(id, false) }
+                    frame.open(link)
+                }
             case "link":
                 if let link = body["value"] as? String, let url = URL(string: link),
                    ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil { NSWorkspace.shared.open(url) }

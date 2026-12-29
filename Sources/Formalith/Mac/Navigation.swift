@@ -247,6 +247,9 @@ extension Desk {
         if let ref = next.anchor, ref.record == next.screen.record, let page = ref.page {
             readingPages[ref.record] = page
         }
+        if location.screen != next.screen || location.anchor != next.anchor {
+            activeBlock = next.anchor?.block
+        }
         location = next
         if let id = next.screen.record, let item = state.current[id] {
             if item.kind == .conversation {
@@ -260,6 +263,12 @@ extension Desk {
             endSession(tabs.remove(at: first))
         }
         remember()
+    }
+
+    func selectSection(_ block: UUID, in item: Saved) {
+        guard selected?.id == item.id, item.record.content.note?.blocks.contains(where: { $0.id == block }) == true else { return }
+        activeBlock = block
+        if location.anchor?.block != block { location.anchor = item.reference(block: block) }
     }
 
     func openCitation(_ link: InlineLink) {

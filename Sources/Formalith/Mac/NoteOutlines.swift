@@ -82,8 +82,8 @@ extension Note {
         for ref in refs where !sources.contains(ref) { sources.append(ref) }
         refs.append(chat.reference(block: turn.id, quote: turn.question))
         blocks += [
-            Block(id: turn.id.derived("question"), role: .heading, text: turn.question.clipped(130), author: "You"),
-            Block(id: turn.id, role: turn.mode == .example ? .example : .observation,
+            Block(id: turn.id.derived("question"), role: .question, text: turn.question, author: "You"),
+            Block(id: turn.id, role: turn.mode == .example ? .example : .paragraph,
                   text: turn.answer, citations: refs, inlineLinks: turn.inlineLinks, author: "Agent")
         ]
     }

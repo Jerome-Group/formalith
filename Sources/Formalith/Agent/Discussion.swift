@@ -103,7 +103,7 @@ extension Question {
     }
 
     var retainDraft: Bool {
-        !readOnly && !limitsExtras && !forbidsNotes && !normalized.contains(#/\b(?:do not|don't|never) (?:save|file|retain|record)\b|\bno (?:edits|notes|(?:new )?drafts)\b|\b(?:just (?:a |one )?hint|hint only|only a hint)\b/#)
+        mode != .hint && !readOnly && !limitsExtras && !forbidsNotes && !normalized.contains(#/\b(?:do not|don't|never) (?:save|file|retain|record)\b|\bno (?:edits|notes|(?:new )?drafts)\b|\b(?:(?:just|only) (?:a |one |the first |a single )?hint|hint only)\b/#)
     }
 }
 

@@ -47,14 +47,28 @@ actor WorkspaceTools {
         observed = context.revisions
     }
 
+    static let maxNoteSections = 80
+
     static let tools: [ProviderTool] = {
-        func tool(_ name: String, _ description: String, _ fields: [String: String], optional: [String] = []) -> ProviderTool {
-            let properties = fields.mapValues { ProviderJSON.object(["type": .string("string"), "description": .string($0)]) }
+        func tool(_ name: String, _ description: String, _ fields: [String: String], optional: [String] = [],
+                  additions: [String: ProviderJSON] = [:]) -> ProviderTool {
+            var properties = fields.mapValues { ProviderJSON.object(["type": .string("string"), "description": .string($0)]) }
+            properties.merge(additions) { _, schema in schema }
             return ProviderTool(name: name, description: description, inputSchema: .object([
                 "type": .string("object"), "properties": .object(properties), "additionalProperties": .bool(false),
                 "required": .array(fields.keys.sorted().filter { !optional.contains($0) }.map(ProviderJSON.string))
             ]))
         }
+        let role: ProviderJSON = .object([
+            "type": .string("string"), "enum": .array(Block.Role.allCases.map { .string($0.rawValue) })
+        ])
+        let sections: ProviderJSON = .object([
+            "type": .string("array"), "maxItems": .integer(Int64(maxNoteSections - 1)), "items": .object([
+                "type": .string("object"), "additionalProperties": .bool(false),
+                "properties": .object(["role": role, "text": .object(["type": .string("string")])]),
+                "required": .array([.string("role"), .string("text")])
+            ])
+        ])
         let id = "Exact workspace record UUID"
         let why = "Briefly explain why the user request needs this action"
         return [
@@ -79,10 +93,10 @@ actor WorkspaceTools {
                   "record": "Source UUID if different from study material", "page": "For sourced exercises give the PDF page",
                   "section": "Source section number, e.g. 2.5, especially on shared pages", "why": why],
                  optional: ["hints", "record", "page", "section"]),
-            tool("save_note", "Retain a concise, useful session draft with the selected source. Avoid duplicating the conversation.",
-                 ["title": "Descriptive title", "text": "Self-contained explanation in Markdown and LaTeX", "why": why,
-                  "kind": Note.Kind.allCases.map(\.rawValue).joined(separator: ", "),
-                  "role": Block.Role.allCases.map(\.rawValue).joined(separator: ", ")], optional: ["kind", "role"]),
+            tool("save_note", "File one draft. Give the first block, then optional sections for distinct definitions, proofs or examples. Roles supply labels. Cite inline in prose only.",
+                 ["title": "Short name", "text": "First block in Markdown and LaTeX. For Equation or Code use just the body.", "why": why,
+                  "kind": Note.Kind.allCases.map(\.rawValue).joined(separator: ", ")],
+                 optional: ["kind"], additions: ["role": role, "sections": sections]),
             tool("bind_premise", "Only for an explicit mathematical dependency. Attach a premise to a proof or argument step for future review. Preserve both texts.",
                  ["step": "Exact dependent note section citation key, e.g. [[R1:b2]]",
                   "premise": "Exact supporting note section or local source page key, e.g. [[R2:b1]] or [[T1:p4:s2.1]]",
