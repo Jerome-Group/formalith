@@ -108,6 +108,8 @@ final class Desk: ObservableObject {
         return value
     }
     var writer: Writer?
+    var visibleMap: MapSnapshot?
+    var mapViews = [String: MapCamera]()
     var backStack: [Visit] = []
     var forwardStack: [Visit] = []
     private var timer: Task<Void, Never>?
@@ -188,6 +190,7 @@ final class Desk: ObservableObject {
                 epoch += 1
                 location = Location()
                 tabs = []
+                mapViews = [:]
                 backStack = []
                 forwardStack = []
                 panel = nil
@@ -433,6 +436,11 @@ final class Desk: ObservableObject {
             case "views":
                 return try .success(navigationCommand(args))
             case "select":
+                if request.arguments == ["select", "--map"] {
+                    visit(.map(nil))
+                    try await changeWindow("show")
+                    return try .success(["map": "workspace"])
+                }
                 let ref = try select(args)
                 try await changeWindow("show")
                 return try .success(["selection": ref.record.uuidString, "anchor": ref.locator])
@@ -446,7 +454,7 @@ final class Desk: ObservableObject {
             default: break
             }
             let service = CommandService(library: library, instance: writer.instance, owner: "desktop",
-                                         selection: location.screen.record, transcript: transcript?.snapshot, layout: display, fullScreen: fullScreen, windowVisible: windowVisible, jobs: jobs.map { $0.id.uuidString }, prepare: { [weak self] in
+                                         selection: location.screen.record, map: visibleMap, transcript: transcript?.snapshot, layout: display, fullScreen: fullScreen, windowVisible: windowVisible, jobs: jobs.map { $0.id.uuidString }, prepare: { [weak self] in
                 guard let self, !self.quitting, self.library === library else { throw CancellationError() }
                 try self.flush()
             })

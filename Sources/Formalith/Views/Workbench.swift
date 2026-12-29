@@ -72,7 +72,7 @@ private struct Destination: View {
         case .item(let id):
             if let item = desk.state.current[id] { DocumentPage(item: item) }
             else { Empty("Waiting for this record", "Check the Review pane for missing files or different versions.", symbol: "tray") }
-        case .map(let id): AttentionMap(root: id)
+        case .map(let id): AttentionMap(root: id).id(desk.location.anchor?.mapKey ?? id?.uuidString ?? MapLayout.overview)
         case .discover: DiscoverPage()
         case .inbox: ReviewPage()
         case .calculator: CalculatorPage()
@@ -215,6 +215,9 @@ private struct WorkspaceBar: View {
             Spacer(minLength: 6)
             if let item = desk.selected, !item.record.archived {
                 ShortcutMenu(item: item)
+            }
+            if desk.selected != nil {
+                Glyph("Attention map", "point.3.connected.trianglepath.dotted") { desk.visit(desk.attentionScreen) }
             }
             Glyph("Commands · ⇧⌘P", "command") { desk.panel = .switcher(.commands) }
             Glyph("Search · ⌘K", "magnifyingglass") { desk.panel = .search }

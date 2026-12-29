@@ -70,7 +70,7 @@ private struct NavigationRail: View {
                 VStack(spacing: 10) {
                     NavigatorMenu(compact: true)
                     entry(.home)
-                    entry(.map(desk.goal))
+                    entry(desk.attentionScreen)
                     entry(.inbox).overlay(alignment: .topTrailing) {
                         if desk.state.reviewCount > 0 { Circle().fill(Color.rust).frame(width: 6, height: 6) }
                     }

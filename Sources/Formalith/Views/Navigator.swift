@@ -32,7 +32,7 @@ struct Navigator: View {
                 VStack(alignment: .leading, spacing: 2) {
                     NavigatorMenu(compact: false)
                     row(.home, title: "Overview")
-                    row(.map(desk.goal))
+                    row(desk.attentionScreen)
                     row(.inbox, count: desk.state.reviewCount)
                     if !profile.shortcuts.isEmpty {
                         GroupHeader("Bookmarks", expanded: $bookmarksOpen)

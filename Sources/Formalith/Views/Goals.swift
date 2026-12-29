@@ -16,6 +16,16 @@ struct GoalPage: View {
     }
 
     var body: some View {
+        ScrollViewReader { reader in
+            page.onChange(of: desk.location.anchor, initial: true) { _, ref in
+                guard ref?.record == item.id, let key = ref?.block, goal.path.contains(where: { $0.id == key }) else { return }
+                section = "Path"
+                DispatchQueue.main.async { reader.scrollTo(key, anchor: .center) }
+            }
+        }
+    }
+
+    private var page: some View {
         PaperScroll {
             HStack {
                 Badge(goal.kind.rawValue)
@@ -215,6 +225,12 @@ struct GoalPage: View {
                         }
                     }
                 }.tableSurface()
+                    .overlay {
+                        if desk.location.anchor?.block == step.id {
+                            RoundedRectangle(cornerRadius: 9).stroke(Color.jade, lineWidth: 1.2)
+                        }
+                    }
+                    .id(step.id)
             }
             HStack {
                 TextField("Add a step", text: $newStep).field().onSubmit { append() }

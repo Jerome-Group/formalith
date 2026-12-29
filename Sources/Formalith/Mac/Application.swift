@@ -169,7 +169,7 @@ private struct DeskCommands: Commands {
                 .keyboardShortcut("w", modifiers: [.command, .option]).disabled(!desk.tabs.contains(desk.location.screen))
         }
         CommandMenu("Mathematics") {
-            Button("Attention Map") { desk.visit(.map(desk.goal)) }.keyboardShortcut("m", modifiers: [.option, .command])
+            Button("Attention Map") { desk.visit(desk.attentionScreen) }.keyboardShortcut("m", modifiers: [.option, .command])
             Button("Find Literature") { desk.visit(.discover) }.keyboardShortcut("l", modifiers: [.option, .command])
             Button("Calculator") { desk.visit(.calculator) }.keyboardShortcut("=", modifiers: [.command, .option])
             Button("Review Changes") { desk.visit(.inbox) }.keyboardShortcut("r", modifiers: [.command, .shift])

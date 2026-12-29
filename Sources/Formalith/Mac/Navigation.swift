@@ -170,6 +170,12 @@ extension LibraryState {
 }
 
 extension Desk {
+    var attentionScreen: Screen {
+        if case .map = location.screen { return location.screen }
+        guard let selected, ![.proposal, .relation].contains(selected.kind), !selected.record.archived else { return .map(goal) }
+        return .map(selected.id)
+    }
+
     private var here: Visit {
         Visit(destination: location, chat: activeChat, inspector: inspector)
     }
@@ -191,6 +197,14 @@ extension Desk {
             else if explicit == nil && (!item.record.belongs(to: next.goal) || next.goal == nil) { next.goal = item.record.goals.first }
         }
         if screen == .home { next.goal = nil }
+        if case .map(let root) = screen {
+            let item = root.flatMap { state.current[$0] }
+            if item?.kind == .goal { next.goal = root }
+            else if item?.kind == .subject || root == nil { next.goal = nil }
+            else if next.goal == nil || item?.record.belongs(to: next.goal) != true {
+                next.goal = item?.record.goals.first
+            }
+        }
         if location != next {
             backStack.append(here)
             if backStack.count > 160 { backStack.removeFirst() }

@@ -52,10 +52,6 @@ struct NavigationSet: Codable, Equatable {
 extension LibraryState {
     func shortcut(_ ref: Reference) -> Reference? {
         guard let item = current[ref.record], !item.record.archived else { return nil }
-        if let block = ref.block {
-            guard item.record.content.note?.blocks.contains(where: { $0.id == block }) == true else { return nil }
-        }
-        if let file = ref.file, item.record.content.project?.files[file] == nil { return nil }
         var updated = ref
         updated.revision = item.revision
         if ref.page != nil || ref.unit != nil {
@@ -67,7 +63,7 @@ extension LibraryState {
             }
             if let page = updated.page, page < 1 || page > source.pages { return nil }
         }
-        return updated
+        return item.contains(updated) ? updated : nil
     }
 
     func shortcutName(_ ref: Reference) -> String {
@@ -120,7 +116,10 @@ extension Desk {
                                         unit: args.option("unit").map(args.id), file: args.option("file"), line: positive("line"))
         guard target.line == nil || target.file != nil, target.unit == nil || target.page == nil,
               let ref = state.shortcut(target) else { throw Problem.message("Choose an available page, unit, file or section.") }
-        if ref.page != nil { follow(ref) }
+        if args.values.contains("--map") {
+            guard ![.relation, .proposal].contains(item.kind) else { throw Problem.message("Choose a map object.") }
+            visit(.map(id), anchor: ref.mapKey == item.ref.mapKey ? nil : ref)
+        } else if ref.page != nil { follow(ref) }
         else { visit(.item(id), anchor: ref) }
         if args.values.contains("--bookmark"), !navigation.current.shortcuts.contains(where: { $0.sameDestination(as: ref) }) {
             toggleShortcut(ref)

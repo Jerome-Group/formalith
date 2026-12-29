@@ -15,6 +15,9 @@ struct Dashboard: View {
                     Text(desk.title).serif(32)
                 }
                 Spacer()
+                if !desk.state.current.isEmpty {
+                    Button { desk.visit(.map(nil)) } label: { Label("Map", systemImage: "point.3.connected.trianglepath.dotted") }
+                }
                 Button { desk.panel = .search } label: { Label("Search", systemImage: "magnifyingglass") }
                 Button { desk.chooseImport() } label: { Label("Import", systemImage: "square.and.arrow.down") }.buttonStyle(.borderedProminent)
             }

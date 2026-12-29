@@ -129,20 +129,6 @@ extension Saved {
         return ref
     }
 
-    fileprivate var declarationTargets: [Reference] {
-        guard let project = record.content.project, let name = project.declaration.nonempty else { return [] }
-        var found: [Reference] = []
-        for file in project.files.keys.sorted() where file.hasSuffix(".lean") {
-            guard let body = project.files[file]?.text else { continue }
-            for (index, line) in body.components(separatedBy: "\n").enumerated() {
-                guard let match = line.firstMatch(of: #/^\s*(?:(?:private|protected|noncomputable)\s+)*(?:theorem|lemma|def|abbrev|example)\s+([^\s:({\[]+)/#),
-                      match.1 == name else { continue }
-                found.append(reference(file: file, line: index + 1))
-            }
-        }
-        return found
-    }
-
     fileprivate func pageTargets(number: Int?, physical: Bool, section: String?) -> [Reference] {
         guard let source = record.content.source, source.pages > 0 else { return [] }
         let positions: [Int]

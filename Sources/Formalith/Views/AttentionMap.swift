@@ -1,299 +1,323 @@
 import SwiftUI
 
-struct MapGraph {
-    struct Node: Identifiable {
-        var id: UUID { saved.id }
-        var saved: Saved
-        var emphasis: Int
-        var warning: Bool
-    }
-    struct Edge: Identifiable {
-        let id = UUID()
-        let start: Reference
-        let end: Reference
-        let kind: String
-        let detail: String
-        var tentative = false
-        var link: UUID?
-        var warning = false
-    }
-    var nodes: [Node]
-    var edges: [Edge]
-
-    init(state: LibraryState, root: UUID?, search: String, tentative: Bool, all: Bool) {
-        let owner = root.flatMap { state.current[$0] }
-        let goal = owner?.kind == .goal ? root : nil
-        let steps = state.reviewSteps
-        let warnings = Set(steps.map(\.note))
-        let premises = Set(steps.map(\.id))
-        var members = Set<UUID>()
-        for entry in state.active {
-            if entry.kind == .proposal || entry.kind == .relation { continue }
-            if !all && [.result, .conversation, .annotation].contains(entry.kind) { continue }
-            if let root, root != entry.id {
-                if goal != nil {
-                    if !entry.record.goals.contains(root) && entry.record.content.goal?.parent != root { continue }
-                } else {
-                    let parents = entry.record.subjects + [entry.record.content.subject?.parent].compactMap { $0 }
-                    if !parents.contains(where: { state.ancestry($0).contains(root) }) { continue }
-                }
-            }
-            if search.isEmpty || entry.id == root || entry.title.localizedCaseInsensitiveContains(search)
-                || entry.record.tags.contains(where: { $0.localizedCaseInsensitiveContains(search) }) { members.insert(entry.id) }
-        }
-        var links: [Edge] = []
-        for entry in state.active {
-            let record = entry.record
-            if let link = record.content.relation {
-                if link.tentative && !tentative { continue }
-                links.append(Edge(start: link.from, end: link.to, kind: link.kind.rawValue, detail: link.reason, tentative: link.tentative, link: record.id))
-            }
-            if let note = record.content.note {
-                for block in note.blocks {
-                    let step = entry.reference(block: block.id, quote: block.text)
-                    for dependency in block.premises {
-                        links.append(Edge(start: step, end: dependency.current, kind: "Uses premise", detail: dependency.reason, warning: premises.contains(ReviewStep.ID(note: entry.id, block: block.id, use: dependency.id))))
-                    }
-                    for citation in block.citations { links.append(Edge(start: step, end: citation, kind: "Cites", detail: citation.quote)) }
-                }
-                for citation in note.sources { links.append(Edge(start: entry.ref, end: citation, kind: "Study source", detail: citation.quote)) }
-            }
-            if let passage = record.content.annotation?.passage {
-                links.append(Edge(start: entry.ref, end: passage, kind: "Annotates", detail: passage.quote))
-            }
-            for cite in record.content.project?.citations ?? [] {
-                links.append(Edge(start: entry.ref, end: cite.source, kind: "Cites", detail: cite.key))
-            }
-            if case .result(let run) = record.content, let input = run.input {
-                links.append(Edge(start: entry.ref, end: input, kind: run.action, detail: run.state.rawValue))
-            }
-        }
-        nodes = members.compactMap { id in
-            state.current[id].map { Node(saved: $0, emphasis: $0.record.priority(in: goal), warning: warnings.contains(id)) }
-        }.sorted {
-            if $0.id == root { return true }
-            if $1.id == root { return false }
-            if $0.emphasis != $1.emphasis { return $0.emphasis > $1.emphasis }
-            if $0.saved.kind != $1.saved.kind { return $0.saved.kind.rawValue < $1.saved.kind.rawValue }
-            return $0.id.uuidString < $1.id.uuidString
-        }
-        edges = links.filter { members.contains($0.start.record) && members.contains($0.end.record) }
-    }
-
-    func positions() -> [UUID: CGPoint] {
-        var positions: [UUID: CGPoint] = [:]
-        var count = 0
-        var ring = 0
-        while count < nodes.count {
-            let size = min(max(1, 7 * ring), nodes.count - count)
-            for index in 0..<size {
-                let angle = 2 * Double.pi * Double(index) / Double(size) - .pi / 2 + (ring.isMultiple(of: 2) ? 0.3 : 0)
-                let radius = CGFloat(ring) * 174
-                positions[nodes[count + index].id] = CGPoint(x: 1.22 * radius * cos(angle), y: 0.84 * radius * sin(angle))
-            }
-            count += size
-            ring += 1
-        }
-        return positions
-    }
-}
-
 struct AttentionMap: View {
-    @EnvironmentObject var desk: Desk
+    @EnvironmentObject private var desk: Desk
     var root: UUID?
-    @State private var scale = 0.85
-    @State private var position = CGSize.zero
-    @GestureState private var drag = CGSize.zero
-    @GestureState private var pinch = 1.0
-    @State private var selected: UUID?
-    @State private var query = ""
-    @State private var tentative = true
-    @State private var all = false
+    @State private var camera = MapCamera()
+    @State private var pins = [String: CGPoint]()
+    @State private var evidence = false
+    @FocusState private var keyboard: Bool
+    @GestureState private var pan = CGSize.zero
+    @GestureState private var pinch: CGFloat = 1
+    @GestureState private var moving: (String, CGSize)?
+
+    private var graph: MapGraph {
+        MapGraph(state: desk.state, root: root, anchor: desk.location.anchor, goal: desk.goal,
+                 query: camera.query, tentative: camera.tentative, all: camera.all)
+    }
+
+    private func store(_ key: String) -> MapPins {
+        MapPins(key: desk.viewKey("map.v1." + key, goalID: desk.goal))
+    }
 
     var body: some View {
-        let graph = MapGraph(state: desk.state, root: root, search: query, tentative: tentative, all: all)
-        VStack(spacing: 0) {
-            HStack {
-                Text("Attention map").fontWeight(.semibold)
-                Spacer()
-                TextField("Filter nodes", text: $query).textFieldStyle(.roundedBorder).frame(maxWidth: 155)
-                Menu {
-                    Toggle("Tentative links", isOn: $tentative)
-                    Toggle("Results, chats and annotations", isOn: $all)
-                } label: { Image(systemName: "slider.horizontal.3") }.fixedSize()
-                Glyph("Zoom out", "minus") { scale = max(0.2, scale / 1.2) }
-                Glyph("Reset view", "scope") { position = .zero; scale = 0.85 }
-                Glyph("Zoom in", "plus") { scale = min(2.5, scale * 1.2) }
-            }.padding(10)
+        let graph = graph
+        let key = graph.center?.id ?? MapLayout.overview
+        let storage = store(key)
+        let content = graph.displayed(camera.display)
+        return VStack(spacing: 0) {
+            header(graph)
             Divider()
-            if graph.nodes.isEmpty {
-                Empty("No records here", "Add work to this goal or subject, or widen the filter.", symbol: "point.3.connected.trianglepath.dotted")
+            if root != nil && graph.center == nil {
+                Empty("Missing record", "Go back or open the workspace map.")
+                Spacer()
+            } else if root == nil && graph.nodes.isEmpty {
+                Empty(camera.query.isEmpty ? "Start with a question" : "No match",
+                      camera.query.isEmpty ? "Create a goal or import a source. Its connections will appear here." : "Try a shorter title or a tag.")
+                if camera.query.isEmpty {
+                    Button("Ask a question") { desk.focusAgent() }
+                } else {
+                    Button("Clear filter") { camera.query = "" }
+                }
                 Spacer()
             } else {
-                GeometryReader { geo in map(graph, bounds: geo.size) }
-                Divider()
-                if let id = selected, let item = desk.state.current[id], graph.nodes.contains(where: { $0.id == id }) {
-                    details(item, graph: graph)
-                } else {
-                    HStack {
-                        Text("\(graph.nodes.count) records · \(graph.edges.count) links")
-                        Spacer()
-                        Text("Dashes indicate tentative links. Select a record for evidence.")
-                    }.font(.caption).foregroundStyle(.secondary).padding(12)
+                GeometryReader { geo in
+                    let count = MapLayout.pageSize(geo.size)
+                    let last = max(0, (content.count - 1) / count)
+                    let page = min(camera.page, last)
+                    let nodes = Array(content.dropFirst(page * count).prefix(count))
+                    let layout = MapLayout(size: geo.size, center: key, nodes: nodes.map(\.id), pins: pins)
+                    stage(graph, key: key, items: nodes, layout: layout)
+                        .overlay(alignment: .bottomTrailing) {
+                            if last > 0 { pager(page, last: last) }
+                        }
                 }
+                Divider()
+                details(graph)
             }
-        }
+        }.background(Color.parchment)
+            .onAppear {
+                camera = desk.mapViews[storage.key] ?? MapCamera()
+                pins = storage.read()
+                keyboard = true
+            }
+            .onDisappear {
+                desk.mapViews[storage.key] = camera
+                if desk.visibleMap?.center == key { desk.visibleMap = nil }
+            }
+            .onChange(of: camera.query) { _, _ in page(0) }
+            .onChange(of: camera.display) { _, _ in page(0) }
+            .onChange(of: camera.all) { _, _ in page(0) }
+            .onChange(of: camera.tentative) { _, _ in page(0) }
+            .onChange(of: pins) { _, value in storage.save(value) }
+            .sheet(isPresented: $evidence) {
+                MapEvidence(graph: graph, target: camera.focused).environmentObject(desk)
+            }
     }
 
-    private func map(_ graph: MapGraph, bounds: CGSize) -> some View {
-        let factor = max(0.2, min(2.5, scale * pinch))
-        let center = CGPoint(x: bounds.width / 2 + position.width + drag.width, y: bounds.height / 2 + position.height + drag.height)
-        let points = graph.positions().mapValues { point in
-            CGPoint(x: center.x + point.x * factor, y: center.y + point.y * factor)
-        }
-        return ZStack {
-            Canvas { context, _ in
-                if let root, let origin = points[root] {
-                    for point in points.values {
-                        var path = Path()
-                        path.move(to: origin)
-                        path.addLine(to: point)
-                        context.stroke(path, with: .color(.secondary.opacity(0.14)), lineWidth: 0.8)
+    private func header(_ graph: MapGraph) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 6) {
+                Button { desk.visit(.map(nil)) } label: { Label("Workspace", systemImage: "point.3.connected.trianglepath.dotted") }
+                    .buttonStyle(.link).fixedSize()
+                if let home = graph.center {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 6) {
+                            ForEach(graph.ancestors) { parent in
+                                Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.secondary)
+                                Button(parent.title) { desk.visit(.map(parent.id)) }.buttonStyle(.link)
+                            }
+                            Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.secondary)
+                            Text(home.title).fontWeight(.semibold)
+                        }.fixedSize()
+                        HStack(spacing: 6) {
+                            if !graph.ancestors.isEmpty {
+                                Menu {
+                                    ForEach(graph.ancestors) { parent in
+                                        Button(parent.title) { desk.visit(.map(parent.id)) }
+                                    }
+                                } label: { Image(systemName: "ellipsis") }
+                                    .menuStyle(.borderlessButton).fixedSize().help("Parent maps").accessibilityLabel("Parent maps")
+                            }
+                            Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.secondary)
+                            Text(home.title).lineLimit(1).fontWeight(.semibold).help(home.title)
+                        }
                     }
                 }
-                for edge in graph.edges {
-                    guard let a = points[edge.start.record], let b = points[edge.end.record] else { continue }
-                    let on = selected == nil || edge.start.record == selected || edge.end.record == selected
-                    var path = Path()
-                    let bend = edge.start.record == edge.end.record ? CGPoint(x: a.x - 95, y: a.y - 134) :
-                        CGPoint(x: (a.x + b.x) / 2 - 0.16 * (b.y - a.y), y: (a.y + b.y) / 2 + 0.16 * (b.x - a.x))
-                    path.move(to: a)
-                    path.addQuadCurve(to: b, control: bend)
-                    let color = edge.warning ? Color.rust : edge.tentative ? .secondary : edge.kind == "Uses premise" ? .lake : .jade
-                    context.stroke(path, with: .color(color.opacity(on ? 0.72 : 0.13)), style: StrokeStyle(lineWidth: on ? 1.7 : 0.8, dash: edge.tentative ? [5, 4] : []))
+                Spacer(minLength: 0)
+            }.font(.callout)
+            HStack(spacing: 5) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField(root == nil ? "Find anywhere" : "Filter connections", text: $camera.query)
+                    .textFieldStyle(.plain).frame(maxWidth: 220).onSubmit { keyboard = true }
+                if !camera.query.isEmpty { Glyph("Clear filter", "xmark.circle.fill") { camera.query = "" } }
+                Spacer(minLength: 0)
+                if camera.display != .together || (graph.nodes.contains(where: \.isPart) && graph.nodes.contains(where: { !$0.isPart })) {
+                    Picker("Show", selection: $camera.display) {
+                        ForEach(MapGraph.Display.allCases, id: \.self) { Text($0.rawValue) }
+                    }.labelsHidden().pickerStyle(.segmented).controlSize(.small).frame(width: 150)
                 }
-            }.contentShape(Rectangle()).onTapGesture { selected = nil }
-            ForEach(graph.nodes) { node in
-                if let center = points[node.id], center.x > -170, center.x < bounds.width + 170,
-                   center.y > -100, center.y < bounds.height + 100 {
-                    nodeView(node).scaleEffect(factor).position(center)
-                }
+                Menu {
+                    if root == nil { Toggle("All objects", isOn: $camera.all) }
+                    else { Toggle("Tentative links", isOn: $camera.tentative) }
+                    Divider()
+                    Button("Reset positions") { reset() }.disabled(pins.isEmpty)
+                    Button("Keyboard shortcuts") {
+                        desk.panel = .inspect("Map shortcuts", "Arrows move focus between neighbours. Return explores a node. Command-Return opens it. P pins or unpins it. Drag a node to place it, or drag the background to pan. Escape returns to the center.")
+                    }
+                } label: { Image(systemName: "slider.horizontal.3") }
+                    .fixedSize().menuIndicator(.hidden).menuStyle(.borderlessButton)
+                    .help("Map options").accessibilityLabel("Map options")
+                Glyph("Zoom out", "minus") { zoom(1 / 1.2) }
+                Glyph("Fit", "scope") { fit() }
+                Glyph("Zoom in", "plus") { zoom(1.2) }
+                Glyph("Reset positions", "arrow.counterclockwise") { reset() }
             }
-        }.clipped().background(Color.parchment)
-            .simultaneousGesture(DragGesture(minimumDistance: 6).updating($drag) { value, offset, _ in offset = value.translation }
-                .onEnded { value in position.width += value.translation.width; position.height += value.translation.height })
-            .simultaneousGesture(MagnifyGesture().updating($pinch) { value, zoom, _ in zoom = value.magnification }
-                .onEnded { value in scale = max(0.2, min(2.5, scale * value.magnification)) })
+        }.padding(.horizontal, 14).padding(.vertical, 9)
     }
 
-    private func nodeView(_ node: MapGraph.Node) -> some View {
-        let emphasized = selected == node.id
-        let tint = node.warning ? Color.rust : node.saved.kind == .source ? .lake : .jade
-        return VStack(spacing: 4) {
-            ZStack {
-                Circle().fill(Color.parchment)
-                Circle().fill(tint.opacity(emphasized ? 1 : 0.12))
-                Circle().stroke(tint, lineWidth: emphasized ? 2.1 : 0.9)
-                Image(systemName: node.warning ? "exclamationmark" : node.saved.kind.symbol)
-                    .font(.system(size: CGFloat(11 + node.emphasis))).foregroundStyle(emphasized ? .white : tint)
-            }.frame(width: CGFloat(20 + node.emphasis * 6), height: CGFloat(20 + node.emphasis * 6))
-            Text(node.saved.title).font(.system(size: 12, weight: .medium)).lineLimit(2).multilineTextAlignment(.center)
-                .padding(.horizontal, 3).background(Color.parchment)
-        }.frame(width: 145).contentShape(Rectangle())
-            .onTapGesture(count: 2) { desk.visit(.item(node.id)) }
-            .onTapGesture { selected = node.id }
-            .contextMenu { ItemMenu(item: node.saved) }
-            .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
+    private func pager(_ number: Int, last: Int) -> some View {
+        HStack(spacing: 3) {
+            Glyph("Previous neighbors", "chevron.left") { page(number - 1) }.disabled(number == 0)
+            Text("\(number + 1) / \(last + 1)").font(.caption).monospacedDigit()
+            Glyph("Next neighbors", "chevron.right") { page(number + 1) }.disabled(number == last)
+        }.padding(.horizontal, 3).background(.regularMaterial, in: Capsule()).padding(6)
     }
 
-    private func details(_ item: Saved, graph: MapGraph) -> some View {
-        let edges = graph.edges.filter { $0.start.record == item.id || $0.end.record == item.id }
-        return VStack(alignment: .leading, spacing: 7) {
-            HStack {
-                Text(item.title).fontWeight(.medium).lineLimit(1)
-                Spacer()
-                Button("Link…") { desk.panel = .connect(item.ref) }
-                Button("Open") { desk.visit(.item(item.id)) }
-            }
-            if let root, desk.state.current[root]?.kind == .goal, item.id != root { Importance(item: item, goal: root) }
-            if !edges.isEmpty {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(edges) { edge in
-                            VStack(alignment: .leading) {
-                                HStack {
-                                    Badge(edge.kind, edge.warning ? .rust : .jade)
-                                    if edge.tentative { Badge("Tentative", .rust) }
-                                    if let link = edge.link { Button("Review link") { desk.visit(.item(link)) }.buttonStyle(.link) }
-                                }
-                                HStack { ReferenceButton(ref: edge.start); Image(systemName: "arrow.right"); ReferenceButton(ref: edge.end) }
-                                Text(edge.detail).font(.caption).foregroundStyle(.secondary).lineLimit(3)
-                            }
-                        }
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                }.frame(maxHeight: 105)
-            }
-        }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+    private func page(_ n: Int) {
+        camera.page = max(n, 0)
+        camera.focused = nil
+        fit()
     }
-}
 
-struct LinkPanel: View {
-    @EnvironmentObject var desk: Desk
-    var from: Reference
-    @State private var other: UUID?
-    @State private var section: UUID?
-    @State private var kind = Relation.Kind.related
-    @State private var reason = ""
-    @State private var tentative = false
-    private var target: Saved? { other.flatMap { desk.state.current[$0] } }
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            SheetTop("Connect passages")
-            Text(desk.state.caption(from)).fontWeight(.medium)
-            Picker("Relationship", selection: $kind) { ForEach(Relation.Kind.allCases, id: \.self) { Text($0.rawValue) } }
-            RecordPicker(label: "To", entries: desk.state.active.filter { ![.proposal, .relation].contains($0.kind) }, selection: $other)
-            if let note = target?.record.content.note {
-                Picker("Section", selection: $section) {
-                    Text("Whole note").tag(UUID?.none)
-                    ForEach(note.blocks) { block in Text(block.text.clipped(60)).tag(Optional(block.id)) }
-                }
-            }
-            LabeledText("Reason", $reason, "Explain the connection without assuming the same hypotheses", lines: 3)
-            Toggle("Tentative", isOn: $tentative)
-            Text("Use Add premise in a proof to record a logical dependency.").font(.caption).foregroundStyle(.secondary)
-            HStack {
-                Spacer()
-                Button("Save link") { save() }.keyboardShortcut(.defaultAction).disabled(other == nil || reason.trimmed.isEmpty)
-            }
-        }.sheetSurface(545).onChange(of: other) { _, _ in section = nil }
-    }
-    private func save() {
-        guard let target else { return }
-        desk.attempt {
-            let quote = target.record.content.note?.blocks.first(where: { $0.id == section })?.text ?? ""
-            let value = Relation(from: from, to: target.reference(block: section, quote: quote), kind: kind, tentative: tentative, reason: reason)
-            let title = desk.state.name(from.record) + " ↔ " + target.title
-            try desk.add(Record(title: title.clipped(300), content: .relation(value), goals: desk.goal.map { [$0] } ?? []), navigate: false)
-            desk.panel = nil
+    private func reset() { pins = [:]; fit() }
+    private func fit() { camera.zoom = 1; camera.offset = .zero }
+    private func zoom(_ factor: CGFloat) { camera.zoom = min(max(camera.zoom * factor, 0.35), 4) }
+
+    private func stage(_ graph: MapGraph, key: String, items: [MapGraph.Node], layout: MapLayout) -> some View {
+        let factor = layout.fit * camera.zoom * pinch
+        let centered = CGPoint(x: layout.size.width / 2 + camera.offset.width + pan.width,
+                               y: layout.size.height / 2 + camera.offset.height + pan.height)
+        let points = layout.points.reduce(into: [String: CGPoint]()) { result, pair in
+            let delta = moving?.0 == pair.key ? moving?.1 ?? .zero : .zero
+            result[pair.key] = CGPoint(x: centered.x + factor * pair.value.x + delta.width,
+                                       y: centered.y + factor * pair.value.y + delta.height)
         }
+        let selected = items.first { $0.id == camera.focused } ?? graph.center
+        let snapshot = MapSnapshot(center: key, points: points, pins: pins, zoom: factor,
+                                   focus: selected?.id, visible: items.map(\.ref))
+        return ZStack {
+            Canvas { context, _ in
+                guard let start = points[key] else { return }
+                for item in items {
+                    guard let end = points[item.id] else { continue }
+                    let edge = item.connections.first
+                    let active = camera.focused == item.id
+                    var path = Path()
+                    path.move(to: start)
+                    let middle = (start.x + end.x) / 2
+                    path.addCurve(to: end, control1: CGPoint(x: middle, y: start.y), control2: CGPoint(x: middle, y: end.y))
+                    let tint = edge?.tint ?? .jade
+                    context.stroke(path, with: .color(tint.opacity(active ? 0.95 : 0.55)),
+                                   style: StrokeStyle(lineWidth: active ? 2 : 1.35, dash: edge?.tentative == true ? [6, 4] : []))
+                }
+            }.contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 4).updating($pan) { v, offset, _ in offset = v.translation }
+                    .onEnded { v in
+                        camera.offset.width += v.translation.width
+                        camera.offset.height += v.translation.height
+                    })
+                .onTapGesture { keyboard = true; camera.focused = nil }
+            if let point = points[key] {
+                card(graph.center, key: key, center: true, layout: layout, factor: factor)
+                    .position(point)
+            }
+            ForEach(items) { node in
+                if let point = points[node.id] {
+                    card(node, key: node.id, center: false, layout: layout, factor: factor)
+                        .position(point)
+                }
+            }
+        }.coordinateSpace(name: "map")
+            .onChange(of: snapshot, initial: true) { _, current in desk.visibleMap = current }
+            .clipped()
+            .focusable().focused($keyboard).focusEffectDisabled()
+            .onMoveCommand { direction in move(direction, from: selected?.id ?? key, layout: layout) }
+            .onKeyPress(.return, phases: .down) { event in
+                guard let selected else { return .ignored }
+                if event.modifiers.contains(.command) || selected.id == key { open(selected) }
+                else { explore(selected) }
+                return .handled
+            }
+            .onKeyPress("p") {
+                togglePin(selected?.id ?? key, layout: layout)
+                return .handled
+            }
+            .onKeyPress(.escape) { camera.focused = nil; return .handled }
+            .simultaneousGesture(MagnifyGesture().updating($pinch) { value, zoom, _ in zoom = value.magnification }
+                .onEnded { value in zoom(value.magnification) })
     }
-}
 
-struct RelationPage: View {
-    @EnvironmentObject var desk: Desk
-    var item: Saved
-    @Binding var relation: Relation
-    var body: some View {
-        PaperScroll {
-            Text("Connection").serif(27)
-            if relation.tentative { Badge("Tentative", .rust) }
-            ReferenceButton(ref: relation.from)
-            Picker("Relationship", selection: $relation.kind) { ForEach(Relation.Kind.allCases, id: \.self) { Text($0.rawValue) } }
-            ReferenceButton(ref: relation.to)
-            LabeledText("Why these are related", $relation.reason, lines: 4)
-            Toggle("Tentative relationship", isOn: $relation.tentative)
-            Text("Confirming a link records your interpretation. A mathematical dependency needs its own premise and evidence.").foregroundStyle(.secondary)
-            Button("Show attention map") { desk.visit(.map(desk.goal)) }
+    private func card(_ node: MapGraph.Node?, key: String, center: Bool, layout: MapLayout, factor: CGFloat) -> some View {
+        let selected = (camera.focused == nil && center) || camera.focused == key
+        let pinned = pins[key] != nil
+        let name = node?.title ?? "All work"
+        let action = {
+            keyboard = true
+            guard let node else { camera.focused = nil; return }
+            if center { open(node) } else { explore(node) }
+        }
+        return MapCard(node: node, center: center, selected: selected, pinned: pinned)
+            .scaleEffect(factor)
+            .contentShape(Rectangle())
+            .onTapGesture(perform: action)
+            .gesture(DragGesture(minimumDistance: 5, coordinateSpace: .named("map"))
+                .updating($moving) { v, state, _ in state = (key, v.translation) }
+                .onEnded { value in
+                    guard let start = layout.points[key], factor > 0 else { return }
+                    let point = CGPoint(x: start.x + value.translation.width / factor, y: start.y + value.translation.height / factor)
+                    pins[key] = layout.confined(point)
+                    camera.focused = key
+                    keyboard = true
+                })
+            .contextMenu {
+                if let node {
+                    if !center { Button("Explore") { explore(node) } }
+                    Button("Open") { open(node) }
+                    Button("Link…") { desk.panel = .connect(node.ref) }
+                    if !center, !node.connections.isEmpty {
+                        Button("Why connected?") { camera.focused = key; evidence = true }
+                    }
+                    Divider()
+                }
+                Button(pinned ? "Unpin" : "Pin") { togglePin(key, layout: layout) }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel((center ? "Open " : "Explore ") + name)
+            .accessibilityValue([node?.subtitle, pinned ? "Pinned" : nil, node?.connections.first?.explanation].compactMap { $0 }.joined(separator: " · "))
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction(.default) { action() }
+            .accessibilityAction(named: Text(pinned ? "Unpin" : "Pin")) { togglePin(key, layout: layout) }
+    }
+
+    private func move(_ direction: MoveCommandDirection, from key: String, layout: MapLayout) {
+        let delta: (CGFloat, CGFloat)
+        switch direction {
+        case .up: delta = (0, -1)
+        case .down: delta = (0, 1)
+        case .left: delta = (-1, 0)
+        case .right: delta = (1, 0)
+        @unknown default: return
+        }
+        if let next = layout.next(from: key, dx: delta.0, dy: delta.1) { camera.focused = next }
+    }
+
+    private func togglePin(_ key: String, layout: MapLayout) {
+        pins[key] = pins[key] == nil ? layout.points[key] : nil
+    }
+
+    private func explore(_ node: MapGraph.Node) {
+        desk.visit(.map(node.item.id), anchor: node.isPart ? node.ref : nil)
+    }
+
+    private func open(_ node: MapGraph.Node) {
+        desk.follow(node.ref, in: node.item.record.belongs(to: desk.goal) ? desk.goal : nil)
+    }
+
+    @ViewBuilder private func details(_ graph: MapGraph) -> some View {
+        let selected = graph.nodes.first { $0.id == camera.focused }
+        if let item = selected ?? graph.center {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(item.title).fontWeight(.semibold).lineLimit(1).help(item.title)
+                    Spacer()
+                    if !item.connections.isEmpty || !graph.nodes.isEmpty || !graph.missing.isEmpty {
+                        Button("Connections") { evidence = true }
+                    }
+                    if desk.attachment == nil, !desk.excludedContext.contains(item.item.id),
+                       item.item.kind != .conversation || item.ref.block != nil {
+                        Glyph("Attach", "paperclip") { desk.askAbout(item.ref) }
+                    }
+                    Button("Link…") { desk.panel = .connect(item.ref) }
+                    Button("Open") { open(item) }.buttonStyle(.borderedProminent)
+                }
+                let caption = item.connections.first(where: { $0.category != .component })?.explanation ?? item.detail.nonempty ?? item.subtitle
+                if caption.contains("$") {
+                    ScrollView { MathPaper(caption, size: 13) }.frame(height: 38)
+                } else {
+                    Text(caption).font(.callout).foregroundStyle(.secondary).lineLimit(2).frame(height: 38, alignment: .topLeading)
+                }
+                if let goal = graph.goal, item.item.record.goals.contains(goal) {
+                    Importance(item: item.item, goal: goal)
+                }
+            }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            HStack {
+                Text("Select an object to explore it. Drag to pin. Use arrows and Return to navigate.")
+                    .font(.callout).foregroundStyle(.secondary)
+                Spacer()
+                Button(camera.all ? "Overview" : "All objects") { camera.all.toggle() }
+            }.padding(12)
         }
     }
 }

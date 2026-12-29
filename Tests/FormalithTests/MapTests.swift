@@ -33,6 +33,32 @@ final class MapTests: XCTestCase {
         XCTAssertEqual(MapGraph(state: state, root: note.id).ancestors.map(\.id), [broad.id, area.id, goal.id])
     }
 
+    func testPinCoordinatesSurviveRelaunchAndLeaveOtherLabelsReadable() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let storage = MapPins(key: "first", defaults: defaults)
+        let old = MapLayout(size: CGSize(width: 817, height: 500), center: "home", nodes: (0..<10).map(String.init), pins: [:])
+        let right = try XCTUnwrap(old.next(from: "home", dx: 1, dy: 0))
+        let fixed = try XCTUnwrap(old.points[right])
+        storage.save([right: fixed])
+        let reused = MapPins(key: "first", defaults: defaults).read()
+        XCTAssertEqual(reused[right], fixed)
+        XCTAssertTrue(MapPins(key: "other", defaults: defaults).read().isEmpty)
+        for size in [CGSize(width: 817, height: 466), CGSize(width: 1030, height: 812), CGSize(width: 1420, height: 1180)] {
+            let plan = MapLayout(size: size, center: "home", nodes: (0..<MapLayout.pageSize(size)).map(String.init), pins: reused)
+            XCTAssertEqual(plan.points[right], fixed)
+            XCTAssertGreaterThanOrEqual(plan.fit, 0.94)
+            for (key, point) in plan.points {
+                for (other, match) in plan.points where other != key {
+                    XCTAssertTrue(abs(point.x - match.x) >= MapLayout.node.width || abs(point.y - match.y) >= MapLayout.node.height)
+                }
+            }
+        }
+        storage.save([:])
+        XCTAssertNil(defaults.data(forKey: storage.key))
+    }
+
     func testOneNeighbourRetainsExactEvidenceAndDistinctLinkMeanings() throws {
         let original = Block(role: .definition, text: "A line")
         let note = add("Definition", .note(Note(blocks: [original])))
@@ -44,6 +70,9 @@ final class MapTests: XCTestCase {
         let exploration = add("Why?", .conversation(Dialogue(origin: claim)))
         let annotation = add("Comment", .annotation(Annotation(passage: claim)))
         let graph = MapGraph(state: state, root: proof.id)
+        XCTAssertTrue(graph.displayed(.inside).allSatisfy(\.isPart))
+        XCTAssertEqual(graph.displayed(.together).count, graph.nodes.count)
+        XCTAssertTrue(graph.displayed(.together)[1].isPart)
         let branch = try XCTUnwrap(graph.nodes.first { $0.item.id == exploration.id })
         XCTAssertEqual(branch.connections.first?.end, claim)
         XCTAssertTrue(graph.nodes.contains { $0.item.id == annotation.id })

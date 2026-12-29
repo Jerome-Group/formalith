@@ -156,7 +156,7 @@ struct ItemMenu: View {
     let item: Saved
     var body: some View {
         Button("Open") { desk.visit(.item(item.id)) }
-        if [.goal, .subject].contains(item.kind) { Button("Show attention map") { desk.visit(.map(item.id)) } }
+        if ![.proposal, .relation].contains(item.kind) { Button("Show attention map") { desk.visit(.map(item.id)) } }
         Button("Include in next question") { desk.extraContext.insert(item.id); desk.inspect = true; desk.inspector = .chat }
         Button("Link to…") { desk.panel = .connect(item.ref) }
         Button("Copy record ID") { copyString(item.id.uuidString) }
