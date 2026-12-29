@@ -17,6 +17,7 @@ struct Modal: View {
         case .export(let item): ExportPanel(item: item)
         case .inspect(let title, let text): InspectPanel(title: title, text: text)
         case .connect(let ref): LinkPanel(from: ref)
+        case .request(let turn, let trace): RequestPanel(turn: turn, trace: trace)
         case .context: ContextPanel()
         case .change(let earlier, let later, let ref): EarlierPanel(item: earlier, ref: ref, compared: later)
         case .previous(let item, let ref): EarlierPanel(item: item, ref: ref)

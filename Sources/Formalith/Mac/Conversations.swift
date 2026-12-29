@@ -11,6 +11,19 @@ extension Desk {
         }
     }
 
+    func continueDiscussion(_ turn: Turn) {
+        attempt {
+            try flush()
+            guard let chat, chat.record.content.conversation?.turns.contains(turn) == true else {
+                throw Problem.message("Reopen the reply before starting another discussion.")
+            }
+            let record = try Record.make(kind: .conversation, title: "New chat", goal: goal)
+            let created = try add(record, navigate: false)
+            chooseChat(created, expanded: selected?.kind == .conversation)
+            askAbout(chat.reference(block: turn.id), mode: .discuss)
+        }
+    }
+
     func chooseChat(_ item: Saved, expanded: Bool) {
         switchChat(item.id, in: goal)
         inspect = true
@@ -101,25 +114,8 @@ extension Desk {
             guard let digest = turn.request else { throw Problem.message("No transport receipt is available for this turn.") }
             let data = try store().vault.data(digest)
             let trace = try Codec.decode(AgentTrace.self, data)
-            let payloads = trace.requests.map { entry in
-                let text: String
-                if let parsed = try? JSONSerialization.jsonObject(with: entry.data.utf8Data),
-                   let pretty = try? JSONSerialization.data(withJSONObject: parsed, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]) {
-                    text = String(decoding: pretty, as: UTF8.self)
-                } else { text = entry.data }
-                return "\(entry.boundary)\n\(text)"
-            }
-            let header = """
-            \(turn.provider)
-            \(turn.trace)
-            Task \(trace.turn)
-            \(trace.access) · review edits \(trace.reviewChanges) · review drafts \(trace.reviewDrafts)
-
-            \(trace.actions.joined(separator: "\n"))
-
-            Exact requests at the provider adapter boundary
-            """
-            panel = .inspect("Request and tool history", ([header] + payloads).joined(separator: "\n\n"))
+            guard trace.turn == turn.id else { throw Problem.message("The request belongs to a different turn.") }
+            panel = .request(turn, trace)
         }
     }
 }
@@ -144,6 +140,9 @@ extension LibraryState {
         if let block = ref.block {
             if let section = latest.record.content.note?.blocks.first(where: { $0.id == block }) {
                 return latest.reference(block: block, quote: section.text)
+            }
+            if latest.record.content.conversation?.turns.contains(where: { $0.id == block }) == true {
+                return latest.reference(block: block)
             }
             if let attempt = latest.record.content.exercise?.attempts.first(where: { $0.id == block }) {
                 return latest.reference(block: block, quote: attempt.summary)

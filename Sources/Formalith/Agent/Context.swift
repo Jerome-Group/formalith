@@ -13,6 +13,7 @@ struct ContextManifest: Codable, Sendable {
     let goal: UUID?
     var created = Date()
     var selection: Reference?
+    var selectedReply: Bool?
     var excerpts: [Excerpt] = []
     var passages: [Excerpt]?
     var companions: [Reference]?
@@ -42,7 +43,7 @@ struct ContextManifest: Codable, Sendable {
     var revisions: [UUID: String] {
         var result: [UUID: String] = [:]
         for row in excerpts { result[row.reference.record] = row.reference.revision }
-        if let ref = selection { result[ref.record] = ref.revision }
+        if let ref = selection, selectedReply != true { result[ref.record] = ref.revision }
         return result
     }
 }

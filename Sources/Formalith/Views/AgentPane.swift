@@ -149,6 +149,9 @@ struct AgentPane: View {
                     Spacer()
                     Glyph("Detach", "xmark") { desk.attachment = nil }
                 }
+                if desk.state.current[ref.record]?.kind == .conversation {
+                    Label("One earlier exchange · new task", systemImage: "arrow.triangle.branch").font(.caption)
+                }
                 if ref.region?.snapshot != nil { Label("Selected image included", systemImage: "photo").font(.caption) }
                 if !ref.quote.isEmpty { Text(ref.quote).lineLimit(3).font(.caption).foregroundStyle(.secondary) }
                 if original { Toggle(desk.replyingTo == nil ? "Keep the answer on this passage" : "Update this annotation with the reply", isOn: $annotate).font(.caption) }
@@ -270,6 +273,9 @@ private struct TurnView: View {
                     Glyph("Copy Markdown", "doc.on.doc") { copyString(turn.answer) }
                     Glyph("Inspect request", "list.bullet.rectangle") { desk.inspectTrace(turn) }
                     Glyph("Keep in a new note", "note.text.badge.plus") { saveNote() }.disabled(turn.answer.isEmpty)
+                    if turn.status == .finished || turn.status == .stale, !turn.answer.isEmpty {
+                        Glyph("Discuss this answer in a new chat", "arrow.triangle.branch") { desk.continueDiscussion(turn) }
+                    }
                     Glyph("Prepare retry with current context", "arrow.clockwise") {
                         desk.composer = turn.question
                         desk.mode = turn.mode

@@ -1,4 +1,5 @@
 import Foundation
+import Providers
 import Vault
 
 extension Proposal {
@@ -92,7 +93,41 @@ struct AgentTrace: Codable, Sendable {
     var access: String
     var reviewChanges: Bool
     var reviewDrafts: Bool
+    var requested: Provider?
+    var execution: Provider?
     var requests: [Transport] = []
+
+    struct Provider: Codable, Sendable {
+        var route: String
+        var billing: String
+        var account: String?
+        var client: String?
+        var model: String?
+        var effort: String?
+        var session: String?
+        var turn: String?
+
+        init(_ route: ProviderRoute, model: String?, effort: String?) {
+            switch route {
+            case .codexChatGPT:
+                self.route = "Installed Codex"
+                billing = "ChatGPT account"
+            case .openAICompatible(let endpoint):
+                self.route = "API · " + (endpoint.baseURL.host ?? "Unknown host")
+                billing = "Separate API billing"
+            }
+            self.model = model
+            self.effort = effort
+        }
+
+        init(_ reported: ProviderExecution) {
+            self.init(reported.route, model: reported.model, effort: reported.effort)
+            account = reported.accountLabel
+            client = reported.clientVersion
+            session = reported.sessionID
+            turn = reported.turnID
+        }
+    }
     var actions: [String] = []
 
     struct Transport: Codable, Sendable {

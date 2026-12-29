@@ -58,7 +58,8 @@ struct Session: Sendable {
         let options = question.options
         let tools = WorkspaceTools(library: library, task: question.id, context: manifest, mode: question.mode, options: options, hooks: hooks)
         var trace = AgentTrace(turn: question.id, manifest: manifest, access: options.access.rawValue,
-                               reviewChanges: options.reviewChanges, reviewDrafts: options.reviewDrafts)
+                               reviewChanges: options.reviewChanges, reviewDrafts: options.reviewDrafts,
+                               requested: .init(options.route, model: options.model, effort: options.effort))
         var turn = Turn(id: question.id, mode: question.mode, question: prompt, passage: question.selection, annotation: question.replyingTo,
                         companions: companions.isEmpty ? nil : companions,
                         context: ((manifest.passages ?? []) + manifest.excerpts).map(\.reference))
@@ -89,6 +90,7 @@ struct Session: Sendable {
                 case .request(let evidence):
                     trace.requests.append(.init(boundary: evidence.boundary.rawValue, data: String(decoding: evidence.payload, as: UTF8.self)))
                 case .started(let info):
+                    trace.execution = .init(info)
                     turn.provider = Self.provider(info)
                     await hooks.progress(turn.provider)
                 case .textDelta(let text):
@@ -97,6 +99,7 @@ struct Session: Sendable {
                 case .toolCall(let call):
                     await hooks.progress(call.name.replacingOccurrences(of: "_", with: " ").capitalized)
                 case .completed(let completion):
+                    trace.execution = .init(completion.execution)
                     turn.provider = Self.provider(completion.execution)
                     turn.answer = completion.text
                     turn.reportedTokens = completion.reportedTokens

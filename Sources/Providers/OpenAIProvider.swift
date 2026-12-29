@@ -30,7 +30,7 @@ extension ProviderClient {
     func apiModels(_ endpoint: OpenAIEndpoint) async throws -> [ProviderModel] {
         let session = apiSession()
         defer { session.invalidateAndCancel() }
-        let request = try makeAPIRequest(endpoint, path: ["models"])
+        let request = try makeAPIRequest(endpoint, path: ["models"]).request
         do {
             let (data, response) = try await session.data(for: request)
             try requireSuccess(response)
@@ -50,12 +50,12 @@ extension ProviderClient {
         }
     }
 
-    private func makeAPIRequest(_ endpoint: OpenAIEndpoint, path: [String]) throws -> URLRequest {
-        let key = try apiKeys.key(for: endpoint)
+    private func makeAPIRequest(_ endpoint: OpenAIEndpoint, path: [String]) throws -> (request: URLRequest, label: String?) {
+        let (key, label) = try apiKeys.credential(for: endpoint)
         let url = path.reduce(endpoint.baseURL) { $0.appendingPathComponent($1) }
         var request = URLRequest(url: url)
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
-        return request
+        return (request, label)
     }
 
     func runAPI(
@@ -65,11 +65,11 @@ extension ProviderClient {
         guard let model = request.model else {
             throw ProviderError.invalidRequest("Select an API model.")
         }
-        let transportRequest = try makeAPIRequest(endpoint, path: ["chat", "completions"])
+        let (transportRequest, label) = try makeAPIRequest(endpoint, path: ["chat", "completions"])
         let session = apiSession()
         defer { session.invalidateAndCancel() }
         try await withTaskCancellationHandler {
-            try await runAPIExchange(request, model: model, transportRequest: transportRequest, session: session,
+            try await runAPIExchange(request, model: model, accountLabel: label, transportRequest: transportRequest, session: session,
                                      emitter: emitter, handleTool: handleTool)
         } onCancel: {
             session.invalidateAndCancel()
@@ -77,7 +77,7 @@ extension ProviderClient {
     }
 
     private func runAPIExchange(
-        _ request: ProviderRequest, model: String, transportRequest: URLRequest, session: URLSession,
+        _ request: ProviderRequest, model: String, accountLabel: String?, transportRequest: URLRequest, session: URLSession,
         emitter: ProviderEmitter, handleTool: ProviderToolHandler?
     ) async throws {
         var messages: [ProviderJSON] = []
@@ -130,7 +130,7 @@ extension ProviderClient {
                     if execution == nil, let actualModel = reply.model {
                         let value = ProviderExecution(
                             requestID: request.id, route: request.route, model: actualModel, effort: request.effort,
-                            sessionID: nil, turnID: reply.id
+                            sessionID: nil, turnID: reply.id, accountLabel: accountLabel
                         )
                         execution = value
                         emitter.yield(.started(value))

@@ -211,6 +211,8 @@ public struct ProviderExecution: Codable, Equatable, Sendable {
     public let effort: String?
     public let sessionID: String?
     public let turnID: String?
+    public internal(set) var accountLabel: String? = nil
+    public internal(set) var clientVersion: String? = nil
 }
 
 public struct ProviderCompletion: Codable, Equatable, Sendable {

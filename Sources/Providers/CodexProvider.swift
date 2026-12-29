@@ -1,5 +1,6 @@
 #if os(macOS)
 import Darwin
+import CryptoKit
 import Foundation
 
 extension ProviderClient {
@@ -39,6 +40,15 @@ final class CodexWire: @unchecked Sendable {
     private let input: FileHandle
     private var lines: AsyncLineSequence<FileHandle.AsyncBytes>.AsyncIterator
     private var nextID: Int64 = 0
+    private var clientVersion: String?
+    private var accountLabel: String?
+    private static let deviceSalt: String = {
+        let key = "provider.accountSalt"
+        if let stored = UserDefaults.standard.string(forKey: key) { return stored }
+        let salt = UUID().uuidString
+        UserDefaults.standard.set(salt, forKey: key)
+        return salt
+    }()
 
     init(executable: URL?, authFile: URL?) throws {
         let machine = FileManager.default
@@ -149,9 +159,14 @@ final class CodexWire: @unchecked Sendable {
                 .lexicographicallyPrecedes([0, 180, 0]) == false
         else { throw ProviderError.unsupportedCodex }
         try send(.object(["method": .string("initialized")]))
+        clientVersion = String(version)
         let account = try await request("account/read", .object(["refreshToken": .bool(false)]))
         guard account["account"]["type"].string == "chatgpt" else {
             throw ProviderError.chatGPTLoginRequired
+        }
+        if let email = account["account"]["email"].string, !email.isEmpty {
+            let stamp = SHA256.hash(data: Data((Self.deviceSalt + email.lowercased()).utf8))
+            accountLabel = stamp.prefix(6).map { String(format: "%02x", $0) }.joined()
         }
     }
 
@@ -266,7 +281,7 @@ final class CodexWire: @unchecked Sendable {
             if execution == nil, let observedTurnID {
                 let value = ProviderExecution(
                     requestID: request.id, route: request.route, model: choice.id, effort: selectedEffort,
-                    sessionID: threadID, turnID: observedTurnID
+                    sessionID: threadID, turnID: observedTurnID, accountLabel: accountLabel, clientVersion: clientVersion
                 )
                 execution = value
                 emitter.yield(.started(value))

@@ -77,7 +77,9 @@ final class ProviderTests: XCTestCase {
         XCTAssertTrue(try keys.hasKey(for: endpoint))
         XCTAssertFalse(try keys.hasKey(for: .init(baseURL: url.appendingPathComponent("other"))))
         XCTAssertEqual(try keys.key(for: endpoint), "synthetic-fixture")
+        let first = try XCTUnwrap(keys.credential(for: endpoint).label)
         try keys.save("updated-synthetic-fixture", for: endpoint)
+        XCTAssertNotEqual(try XCTUnwrap(keys.credential(for: endpoint).label), first)
         XCTAssertEqual(try keys.key(for: endpoint), "updated-synthetic-fixture")
         try keys.remove(for: endpoint)
         XCTAssertFalse(try keys.hasKey(for: endpoint))
@@ -162,6 +164,8 @@ final class ProviderTests: XCTestCase {
         XCTAssertEqual(toolNames, ["lookup_fixture"])
         XCTAssertEqual(boundaries, [.codexThread, .codexTurn, .codexToolResult])
         XCTAssertEqual(completion?.execution.model, model.id)
+        XCTAssertNotNil(completion?.execution.clientVersion)
+        XCTAssertFalse(completion?.execution.accountLabel?.contains("@") == true)
         XCTAssertEqual(completion?.text.trimmingCharacters(in: .whitespacesAndNewlines), "57")
         XCTAssertTrue(streamed.contains("57"))
     }

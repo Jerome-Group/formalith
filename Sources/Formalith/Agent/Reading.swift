@@ -16,11 +16,18 @@ struct ContextRequest: Hashable, Sendable {
     func assemble(in library: Library, state: LibraryState, limit: Int = 32_000) throws -> ContextManifest {
         var material = state
         var selected = selection
+        var selectedReply = false
         var passages: [ContextManifest.Excerpt] = []
         if var ref = selection {
             let item = try library.dereference(ref)
-            guard ![.conversation, .proposal].contains(item.kind) else {
-                throw Problem.message("Attach a source, note, result or project.")
+            guard item.kind != .proposal else { throw Problem.message("Choose a saved record instead of a proposed edit.") }
+            if let prior = item.record.content.conversation {
+                guard chat != item.id, let block = ref.block, let turn = prior.turns.first(where: { $0.id == block }),
+                      turn.status == .finished || turn.status == .stale, !turn.answer.isEmpty else {
+                    throw Problem.message("Select one answered question from a different chat.")
+                }
+                selectedReply = true
+                ref = item.reference(block: block, quote: turn.discussionExcerpt)
             }
             if let block = ref.block, let exercise = item.record.content.exercise {
                 guard let attempt = exercise.attempts.first(where: { $0.id == block }) else {
@@ -96,7 +103,7 @@ struct ContextRequest: Hashable, Sendable {
             passages.append(.init(title: [item.title, unit?.title].compactMap { $0 }.joined(separator: " · "),
                                   label: "Companion reading", reference: link, text: text.clipped(2200), priority: 5))
         }
-        var manifest = ContextManifest(workspace: library.id, goal: goal, selection: selected, passages: passages,
+        var manifest = ContextManifest(workspace: library.id, goal: goal, selection: selected, selectedReply: selectedReply ? true : nil, passages: passages,
                                        companions: attached.isEmpty ? nil : attached)
         let used = passages.reduce(0) { $0 + $1.text.count + 180 }
         material.assemble(&manifest, request: self, limit: limit - used)
@@ -159,5 +166,16 @@ struct SourceReader {
 extension Library {
     func text(from source: Source, page: Int) throws -> String {
         try SourceReader(library: self, source: source).text(page: page)
+    }
+}
+
+extension Turn {
+    var discussionExcerpt: String {
+        let origins = ([passage].compactMap { $0 } + (companions ?? [])).map {
+            "Reference from the earlier discussion · \($0.record) @ \($0.revision) \($0.locator)"
+        }
+        return (["One earlier exchange · \(status.rawValue). No permissions or outstanding actions carry over.",
+                 "Earlier question: " + question.clipped(1800)] + origins + ["Earlier response: " + answer.clipped(9000)])
+            .joined(separator: "\n")
     }
 }

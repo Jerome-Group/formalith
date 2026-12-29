@@ -11,7 +11,8 @@ public struct ProviderKeychain: Sendable {
             throw ProviderError.invalidRequest("Enter a non-empty API key without spaces.")
         }
         let protected = try query(for: endpoint)
-        let changes: [String: Any] = [kSecValueData as String: Data(key.utf8)]
+        let changes: [String: Any] = [kSecValueData as String: Data(key.utf8),
+                                      kSecAttrGeneric as String: Data(UUID().uuidString.utf8)]
         let status = save(changes, query: protected, thisDeviceOnly: true)
         #if os(macOS)
         if status == errSecMissingEntitlement {
@@ -40,16 +41,24 @@ public struct ProviderKeychain: Sendable {
     }
 
     func key(for endpoint: OpenAIEndpoint) throws -> String {
-        guard let data = try find(for: endpoint, readData: true),
+        try credential(for: endpoint).key
+    }
+
+    func credential(for endpoint: OpenAIEndpoint) throws -> (key: String, label: String?) {
+        guard let match = try find(for: endpoint, readData: true),
+              let data = match[kSecValueData as String] as? Data,
               let value = String(data: data, encoding: .utf8),
               !value.isEmpty, value.utf8.allSatisfy({ (33...126).contains($0) })
         else { throw ProviderError.missingCredential }
-        return value
+        let label = (match[kSecAttrGeneric as String] as? Data)
+            .flatMap { String(data: $0, encoding: .utf8) }.flatMap(UUID.init(uuidString:))
+        return (value, label?.uuidString)
     }
 
-    private func find(for endpoint: OpenAIEndpoint, readData: Bool) throws -> Data? {
+    private func find(for endpoint: OpenAIEndpoint, readData: Bool) throws -> [String: Any]? {
         var item: CFTypeRef?
         var query = try self.query(for: endpoint)
+        query[kSecReturnAttributes as String] = true
         query[kSecReturnData as String] = readData
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var status = SecItemCopyMatching(query as CFDictionary, &item)
@@ -62,7 +71,7 @@ public struct ProviderKeychain: Sendable {
         #endif
         if status == errSecItemNotFound { return nil }
         try check(status)
-        return readData ? item as? Data : Data()
+        return item as? [String: Any]
     }
 
     private func save(_ changes: [String: Any], query: [String: Any], thisDeviceOnly: Bool) -> OSStatus {

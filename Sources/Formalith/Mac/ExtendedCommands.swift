@@ -203,8 +203,9 @@ extension CommandService {
                 let block = try args.option(args.values.first == "bind" ? "section" : "block").map(args.id)
                 let section = source.record.content.note?.blocks.first { $0.id == block }
                 let attempt = source.record.content.exercise?.attempts.first { $0.id == block }
-                guard block == nil || section != nil || attempt != nil, name.map({ source.record.content.project?.files[$0] != nil }) ?? true else {
-                    throw Problem.message("Choose an existing file, note block or exercise attempt.")
+                let answer = source.record.content.conversation?.turns.first { $0.id == block }
+                guard block == nil || section != nil || attempt != nil || (answer != nil && ["ask", "context"].contains(args.values.first ?? "")), name.map({ source.record.content.project?.files[$0] != nil }) ?? true else {
+                    throw Problem.message("Choose an existing file, note block, exercise attempt or chat reply.")
                 }
                 request.selection = source.reference(block: block, file: name, quote: (section?.text ?? attempt?.summary ?? "").clipped(8000))
             }

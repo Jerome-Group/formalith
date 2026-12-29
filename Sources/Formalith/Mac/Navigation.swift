@@ -116,11 +116,14 @@ enum Inspector: String, CaseIterable, Codable {
 }
 
 enum Panel: Identifiable {
-    case exchange(Saved?)
+    case exchange(Saved?), request(Turn, AgentTrace)
     case readingPath(Saved), readingHistory(Reference), gather(UUID?), navigator, search, create(Kind), annotation(Reference), connect(Reference), inspect(String, String)
     case change(Saved, Saved, Reference)
     case previous(Saved, Reference), context, jobs, merge(UUID), premises(UUID, UUID), export(Saved), importFiles([URL])
-    var id: String { String(describing: self).clipped(64) }
+    var id: String {
+        if case .request(let turn, _) = self { return "request/" + turn.id.uuidString }
+        return String(describing: self).clipped(64)
+    }
 }
 
 struct Location: Hashable {

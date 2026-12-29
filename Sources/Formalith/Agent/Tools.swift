@@ -141,6 +141,13 @@ actor WorkspaceTools {
         try check()
         switch tool {
         case "read_passage":
+            if context.selectedReply == true, let selected = context.selection, try id() == selected.record {
+                guard (arguments["revision"].string ?? selected.revision) == selected.revision,
+                      arguments["block"].string == nil || (try? id("block")) == selected.block else {
+                    throw Problem.message("Only one reply from that conversation was attached.")
+                }
+                return selected.quote
+            }
             let item = try await passage(arguments, reason: reason)
             let content: String
             switch item.record.content {
