@@ -91,7 +91,11 @@ struct ReviewPage: View {
             let proposals = desk.state.proposals
             if !proposals.isEmpty {
                 SectionTitle("Suggested changes", proposals.count)
-                ForEach(proposals) { item in EntryRow(item: item, detail: item.record.content.proposal?.explanation) }
+                ForEach(proposals) { item in
+                    if let proposal = item.record.content.proposal {
+                        EntryRow(item: item, detail: proposal.obstacle(in: desk.state)?.message ?? proposal.explanation)
+                    }
+                }
             }
             if desk.state.reviewCount == 0 && desk.saveError == nil {
                 Empty("Nothing waiting", "No unresolved versions, pending changes or changed premises in this local copy.", symbol: "checkmark.circle")
@@ -181,7 +185,16 @@ struct ProposalPage: View {
     let item: Saved
     let proposal: Proposal
     @State private var showAll = false
+    @State private var original: Saved?
+
     var body: some View {
+        let candidate = try? proposal.proposedRecord()
+        let obstacle = proposal.obstacle(in: desk.state)
+        let base = proposal.target.flatMap { target -> Record? in
+            let current = desk.state.current[target.record]
+            if current?.revision == target.revision { return current?.record }
+            return original?.id == target.record && original?.revision == target.revision ? original?.record : nil
+        }
         PaperScroll {
             HStack {
                 Badge(proposal.role.capitalized)
@@ -191,44 +204,58 @@ struct ProposalPage: View {
             }
             Text(proposal.title).serif(26)
             Text(proposal.explanation).lineSpacing(3)
-            if let target = proposal.target {
-                ReferenceButton(ref: target)
-                if let current = desk.state.current[target.record] {
-                    SectionTitle("Current")
-                    if current.revision != target.revision && proposal.heads.isEmpty {
-                        Text("A later edit exists. Accepting this suggestion cannot replace it. Copy the parts you want into the current document.")
-                            .foregroundStyle(Color.rust)
-                    }
-                    content(current.record)
+            if let obstacle {
+                Label(obstacle.message, systemImage: "exclamationmark.triangle").foregroundStyle(Color.rust)
+                if let id = obstacle.requiredReview {
+                    Button("Review \(desk.state.name(id))") { desk.visit(.item(id)) }.buttonStyle(.link)
                 }
             }
-            if let premise = proposal.proposedPremise, !showAll {
-                SectionTitle("Required premise")
-                ReferenceButton(ref: premise.reference)
-                if let quote = premise.reference.quote.nonempty { MathPaper(quote).tableSurface() }
-                if let requirement = premise.requirement { MathPaper(requirement) }
-                if desk.state.current[premise.reference.record]?.revision != premise.reference.revision {
-                    Text("The premise changed. Review it again before linking the step.").foregroundStyle(Color.rust)
+            if let target = proposal.target { ReferenceButton(ref: target) }
+            if !showAll, let base, let candidate, let changes = ProjectChanges(from: base, to: candidate) {
+                if changes.otherChanges {
+                    Text("This proposal also changes project details. Turn on Full record to compare them.").foregroundStyle(.secondary)
+                }
+                ForEach(changes.paths, id: \.self) { path in
+                    ProjectFileChange(changes: changes, path: path).id(item.revision + path)
                 }
             } else {
-                SectionTitle("Proposed")
-                if let candidate = try? proposal.proposedRecord() { content(candidate) }
-                else { Text(proposal.change).textSelection(.enabled) }
+                if let base {
+                    SectionTitle("Original")
+                    content(base)
+                }
+                if let premise = proposal.proposedPremise, !showAll {
+                    SectionTitle("Required premise")
+                    ReferenceButton(ref: premise.reference)
+                    if let quote = premise.reference.quote.nonempty { MathPaper(quote).tableSurface() }
+                    if let requirement = premise.requirement { MathPaper(requirement) }
+                } else {
+                    SectionTitle("Proposed")
+                    if let candidate { content(candidate) }
+                    else { Text(proposal.change).textSelection(.enabled) }
+                }
             }
             if proposal.state == .waiting {
                 HStack {
                     Button("Decline") { decide(false) }
-                    Button("Copy text") { copyString(proposal.change) }
+                    if base?.content.project == nil {
+                        Button("Copy text") { copyString(candidate?.content.goal?.outline(includeReferences: false) ?? proposal.change) }
+                    }
                     Spacer()
                     Button("Accept change") { decide(true) }.buttonStyle(.borderedProminent)
+                        .disabled(obstacle != nil || candidate == nil || (proposal.target != nil && base == nil))
                 }
             }
+        }
+        .task(id: proposal.target) {
+            guard let target = proposal.target, let library = desk.library else { return }
+            let value = await Task.detached { try? library.dereference(target) }.value
+            if !Task.isCancelled { original = value }
         }
     }
 
     private func content(_ record: Record) -> some View {
         let value = showAll ? (try? Codec.encode(record, pretty: true)).map { String(decoding: $0, as: UTF8.self) } :
-            record.content.project.flatMap { $0.files[proposal.target?.file ?? $0.root]?.text } ?? record.content.goal?.summaryWithPath ?? record.text
+            record.content.project.flatMap { $0.files[proposal.target?.file ?? $0.root]?.text } ?? record.content.goal?.outline(includeReferences: false) ?? record.text
         return Text(verbatim: value ?? "").textSelection(.enabled).font(.system(size: 12, design: .monospaced))
             .frame(maxWidth: .infinity, alignment: .leading).tableSurface()
     }
@@ -239,10 +266,64 @@ struct ProposalPage: View {
             let library = try desk.store()
             let applied = try library.review(item, accept: accept)
             desk.adopt(try library.read())
-            if let applied { desk.visit(.item(applied.id)) } else { desk.visit(.inbox) }
+            guard let applied else { return desk.visit(.inbox) }
+            if let turn = proposal.turn, let next = desk.state.proposals.reversed().first(where: {
+                guard let change = $0.record.content.proposal, change.turn == turn else { return false }
+                return change.obstacle(in: desk.state) == nil
+            }) {
+                desk.visit(.item(next.id))
+            } else if let target = proposal.target, let base = try? library.dereference(target),
+                      let files = ProjectChanges(from: base.record, to: applied.record),
+                      let path = files.paths.first(where: { files.proposed[$0]?.text != nil }) {
+                desk.visit(.item(applied.id), anchor: applied.reference(file: path))
+            } else {
+                desk.visit(.item(applied.id))
+            }
         }
     }
 }
+
+private struct ProjectFileChange: View {
+    let changes: ProjectChanges
+    let path: String
+    @State private var lines: [RevisionDiff.Line]?
+    @State private var issue: String?
+    @State private var expand = false
+
+    var body: some View {
+        let before = changes.original[path]
+        let after = changes.proposed[path]
+        VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                Label(path, systemImage: "doc.text").font(.callout.monospaced())
+                Badge(before == nil ? "Added" : after == nil ? "Removed" : "Changed")
+                Spacer()
+                if let text = after?.text {
+                    Button("Copy file") { copyString(text) }.buttonStyle(.link)
+                }
+            }
+            if before != nil && before?.text == nil || after != nil && after?.text == nil {
+                Text("Attachment changed. Full record shows the file references.")
+            }
+            if let issue { Text(issue).foregroundStyle(.secondary) }
+            if let lines {
+                ForEach(lines.indices.prefix(expand ? lines.count : 80), id: \.self) { index in
+                    ChangeLine(line: lines[index])
+                }
+                if lines.count > 80 {
+                    Button(expand ? "Show less" : "Show all \(lines.count) lines") { expand.toggle() }
+                }
+            } else if issue == nil { ProgressView().controlSize(.small) }
+        }.tableSurface()
+            .task {
+                do {
+                    let comparison = try await Task.detached { try changes.lines(in: path) }.value
+                    if !Task.isCancelled { lines = comparison.lines }
+                } catch { if !Task.isCancelled { issue = "Use Full record to compare this file." } }
+            }
+    }
+}
+
 
 struct MergePanel: View {
     @EnvironmentObject var desk: Desk

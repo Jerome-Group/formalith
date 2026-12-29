@@ -202,6 +202,10 @@ final class WorkspaceAgentTests: XCTestCase {
         XCTAssertNil(goalChange.obstacle(in: try library.read()))
         let goal = try XCTUnwrap(library.review(proposal, accept: true))
         XCTAssertEqual(goal.record.subjects, [subject.id])
+        let plan = try XCTUnwrap(goal.record.content.goal)
+        let first = try XCTUnwrap(plan.path.first)
+        XCTAssertTrue(plan.summaryWithPath.contains(first.id.uuidString))
+        XCTAssertFalse(plan.outline(includeReferences: false).contains(first.id.uuidString))
     }
 
     func testExclusionSurvivesSearchReadAndEditWithWorkspaceAccess() async throws {

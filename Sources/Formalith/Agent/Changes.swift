@@ -11,6 +11,50 @@ extension Proposal {
                   candidate: String(decoding: try Codec.encode(record), as: UTF8.self), attachments: record.assets)
     }
 
+    struct Obstacle {
+        let message: String
+        var requiredReview: UUID?
+    }
+
+    func obstacle(in state: LibraryState) -> Obstacle? {
+        guard self.state == .waiting else { return nil }
+        if let target {
+            let versions = state.conflicts[target.record] ?? []
+            if state.waiting[target.record] != nil {
+                return Obstacle(message: "Waiting for files. Check the folder again before accepting.")
+            }
+            if !heads.isEmpty {
+                guard Set(versions.map(\.revision)) == Set(heads) else {
+                    return Obstacle(message: "The versions have changed. Compare them again before merging.")
+                }
+            } else if !versions.isEmpty || state.current[target.record]?.revision != target.revision {
+                return Obstacle(message: "Outdated. A newer edit or a conflict needs attention. Copy only the parts you still want.")
+            }
+        }
+        if let ref = proposedPremise?.reference, state.current[ref.record]?.revision != ref.revision ||
+            state.conflicts[ref.record] != nil || state.waiting[ref.record] != nil {
+            return Obstacle(message: "The premise changed. Review the evidence again before linking the step.")
+        }
+        guard turn != nil, let candidate = try? proposedRecord() else { return nil }
+        return requiredParent(of: candidate, in: state)
+    }
+
+    func requiredParent(of candidate: Record, in state: LibraryState) -> Obstacle? {
+        guard let turn else { return nil }
+        let parents = [candidate.content.subject?.parent, candidate.content.goal?.parent].compactMap { $0 }
+        let dependencies = Set(candidate.goals + candidate.subjects + parents)
+        guard !dependencies.isEmpty else { return nil }
+        for other in state.records(.proposal) {
+            guard let previous = other.record.content.proposal, previous.turn == turn, previous.target == nil,
+                  let dependency = try? previous.proposedRecord(), dependencies.contains(dependency.id),
+                  state.current[dependency.id]?.record.archived != false else { continue }
+            let waiting = previous.state == .waiting
+            return Obstacle(message: waiting ? "Review \(dependency.title) first." : "\(dependency.title) is unavailable. Ask for this work again under a different goal.",
+                            requiredReview: waiting ? other.id : nil)
+        }
+        return nil
+    }
+
     func proposedRecord() throws -> Record {
         guard let candidate else { throw Problem.message("The proposed content is unavailable.") }
         let record = try Codec.decode(Record.self, candidate.utf8Data)
@@ -58,16 +102,8 @@ extension Library {
         if accept {
             let candidate = try proposal.proposedRecord()
             if proposal.role == "premise" { try checkPremise(candidate, target: proposal.target) }
-            if let turn = proposal.turn {
-                let parents = [candidate.content.subject?.parent, candidate.content.goal?.parent].compactMap { $0 }
-                let dependencies = Set(candidate.goals + candidate.subjects + parents)
-                let state = try read()
-                for other in state.records(.proposal) {
-                    guard let previous = other.record.content.proposal, previous.turn == turn, previous.target == nil,
-                          let dependency = try? previous.proposedRecord(), dependencies.contains(dependency.id),
-                          state.current[dependency.id]?.record.archived != false else { continue }
-                    throw Problem.message("Review \(dependency.title) first. This change needs its filing home.")
-                }
+            if proposal.turn != nil, let issue = proposal.requiredParent(of: candidate, in: try read()) {
+                throw Problem.message(issue.message)
             }
             if let target = proposal.target {
                 let original = try dereference(target)

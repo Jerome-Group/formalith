@@ -76,12 +76,16 @@ extension LibraryState {
 }
 
 extension Goal {
-    var summaryWithPath: String {
+    var summaryWithPath: String { outline(includeReferences: true) }
+
+    func outline(includeReferences: Bool) -> String {
         let overview = [objective, notation, decisions, progress, questions, guidance].compactMap(\.nonempty)
         let steps = path.enumerated().map { index, step in
-            let heading = "\(index + 1). \(step.title) · \(step.stage.rawValue) · \(step.author) · \(step.id)"
+            let heading = "\(index + 1). \(step.title) · \(step.stage.rawValue) · \(step.author)" +
+                (includeReferences ? " · \(step.id)" : "")
             let readings = ([step.source].compactMap { $0 } + (step.companions ?? [])).map {
-                "\($0.sourceTitle ?? $0.record.uuidString) \($0.locator) @ \($0.revision)"
+                "\($0.sourceTitle ?? (includeReferences ? $0.record.uuidString : "Source")) \($0.locator)" +
+                    (includeReferences ? " @ \($0.revision)" : "")
             }
             return ([heading] + [step.reason].compactMap(\.nonempty) + readings).joined(separator: "\n")
         }

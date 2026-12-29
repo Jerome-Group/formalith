@@ -25,6 +25,10 @@ struct RevisionDiff: Encodable, Sendable {
         self.structured = structured || (file == nil && a == b && before.record != after.record)
         let start = self.structured && !structured ? try Self.content(before.record, structured: true) : a
         let end = self.structured && !structured ? try Self.content(after.record, structured: true) : b
+        (lines, replacementsGrouped) = try Self.compare(start, end)
+    }
+
+    static func compare(_ start: String, _ end: String) throws -> (lines: [Line], grouped: Bool) {
         let old = start.components(separatedBy: "\n")
         let new = end.components(separatedBy: "\n")
         var prefix = 0, suffix = 0
@@ -37,7 +41,6 @@ struct RevisionDiff: Encodable, Sendable {
             throw Problem.message("Too many changed lines for a text diff. Use the side-by-side view.")
         }
         let grouped = left.count > 0 && right.count > 0 && left.count * right.count > 1_000_000
-        replacementsGrouped = grouped
         var deletions = Set<Int>(), additions = Set<Int>()
         if !grouped {
             for difference in right.difference(from: left) {
@@ -65,7 +68,7 @@ struct RevisionDiff: Encodable, Sendable {
                 j += 1
             }
         }
-        lines = result
+        return (result, grouped)
     }
 
     static func content(_ record: Record, file: String? = nil, structured: Bool = false) throws -> String {
@@ -78,5 +81,26 @@ struct RevisionDiff: Encodable, Sendable {
             }
         }
         return record.content.goal?.summaryWithPath ?? record.text
+    }
+}
+
+struct ProjectChanges: Sendable {
+    let original: [String: FileValue]
+    let proposed: [String: FileValue]
+    let paths: [String]
+    let otherChanges: Bool
+
+    init?(from before: Record, to after: Record) {
+        guard before.id == after.id, let a = before.content.project, let b = after.content.project else { return nil }
+        original = a.files
+        proposed = b.files
+        paths = Set(a.files.keys).union(b.files.keys).filter { a.files[$0] != b.files[$0] }.sorted()
+        var filesOnly = before
+        filesOnly.content.project?.files = b.files
+        otherChanges = filesOnly != after
+    }
+
+    func lines(in path: String) throws -> (lines: [RevisionDiff.Line], grouped: Bool) {
+        try RevisionDiff.compare(original[path]?.text ?? "", proposed[path]?.text ?? "")
     }
 }

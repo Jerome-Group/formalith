@@ -160,7 +160,7 @@ private struct ChangeLines: View {
                 } else {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 0) {
-                            ForEach(change.lines.indices, id: \.self) { index in row(change.lines[index]) }
+                            ForEach(change.lines.indices, id: \.self) { index in ChangeLine(line: change.lines[index]) }
                         }
                     }
                 }
@@ -177,7 +177,11 @@ private struct ChangeLines: View {
             }
     }
 
-    private func row(_ line: RevisionDiff.Line) -> some View {
+}
+
+struct ChangeLine: View {
+    let line: RevisionDiff.Line
+    var body: some View {
         let sign = line.before == nil ? "+" : line.after == nil ? "−" : " "
         let color = line.before == nil ? Color.jade : line.after == nil ? Color.rust : Color.clear
         return HStack(alignment: .firstTextBaseline, spacing: 9) {
