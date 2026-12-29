@@ -9,19 +9,19 @@ public enum ManagedTool: String, CaseIterable, Sendable {
             throw EngineError.unavailable("The tool installer is missing from this app.")
         }
         let environment = ToolEnvironment(configuration: EngineConfiguration())
-        return try await environment.run(installer, [rawValue], at: FileManager.default.homeDirectoryForCurrentUser,
-                                         limits: .init(timeout: 7200, maximumOutputBytes: 16 * 1024 * 1024),
-                                         exchange: InstallationProgress(onProgress))
+        let command = ToolCommand(executable: installer, arguments: [rawValue],
+                                  directory: FileManager.default.homeDirectoryForCurrentUser,
+                                  environment: environment.variables,
+                                  limits: .init(timeout: 7200, maximumOutputBytes: 16 * 1024 * 1024))
+        return try await runTool(command, exchange: InstallationProgress(onProgress)).0
     }
 }
 
-private final class InstallationProgress: ToolExchange, @unchecked Sendable {
-    let inputClosed = true
+private struct InstallationProgress: ToolExchange {
     private let update: @Sendable (String) -> Void
     private var last = Date.distantPast
     init(_ update: @escaping @Sendable (String) -> Void) { self.update = update }
-    func takeInput() -> Data { Data() }
-    func receive(_ bytes: Data) {
+    mutating func receive(_ bytes: Data) {
         let now = Date()
         if now.timeIntervalSince(last) > 0.3,
            let line = String(decoding: bytes, as: UTF8.self).split(whereSeparator: \.isNewline).last {

@@ -89,18 +89,19 @@ extension Engines {
                 return LeanInspection(feedback: LeanFeedback(goals: nil, expectedType: nil, completions: [], diagnostics: problems), run: build)
             }
         }
-        let exchange = LeanLanguageExchange(
+        let initial = LeanLanguageExchange(
             directory: project.directory, document: try snapshot.scratch.file(LeanSnapshot.main), path: path,
             source: source, line: line - 1, column: column - 1, editor: editor
         )
-        let run = try await snapshot.run(project, script: "exec lean --server", arguments: [], exchange: exchange)
+        let command = try snapshot.command(project, script: "exec lean --server")
+        let (run, exchange) = try await runTool(command, exchange: initial)
         let diagnostics = exchange.diagnostics + runDiagnostic(run, operation: "Lean language server", existing: exchange.diagnostics)
         return LeanInspection(feedback: LeanFeedback(goals: exchange.goals, expectedType: exchange.expectedType,
                                                      completions: exchange.completions, diagnostics: diagnostics), run: run)
     }
 }
 
-private final class LeanLanguageExchange: ToolExchange, @unchecked Sendable {
+private struct LeanLanguageExchange: ToolExchange {
     private let uri: String
     private let path: String
     private var source: String
@@ -137,13 +138,13 @@ private final class LeanLanguageExchange: ToolExchange, @unchecked Sendable {
         ])
     }
 
-    private func finish() {
+    private mutating func finish() {
         idle = false
         send("textDocument/didClose", params: ["textDocument": ["uri": uri]])
         send("shutdown", id: 6)
     }
 
-    func takeInput() -> Data {
+    mutating func takeInput() -> Data {
         if idle, let next = editor?.take() {
             switch next {
             case .finish: finish()
@@ -174,7 +175,7 @@ private final class LeanLanguageExchange: ToolExchange, @unchecked Sendable {
         return pending
     }
 
-    func receive(_ bytes: Data) {
+    mutating func receive(_ bytes: Data) {
         received.append(bytes)
         let separator = Data("\r\n\r\n".utf8)
         while let headerEnd = received.range(of: separator) {
@@ -200,14 +201,14 @@ private final class LeanLanguageExchange: ToolExchange, @unchecked Sendable {
         }
     }
 
-    private func queryCursor() {
+    private mutating func queryCursor() {
         let atPosition: [String: Any] = ["textDocument": ["uri": uri], "position": position]
         send("$/lean/plainGoal", id: 3, params: atPosition)
         send("$/lean/plainTermGoal", id: 4, params: atPosition)
         send("textDocument/completion", id: 5, params: atPosition)
     }
 
-    private func handle(_ message: [String: Any]) {
+    private mutating func handle(_ message: [String: Any]) {
         if let method = message["method"] as? String {
             if method == "textDocument/publishDiagnostics", let params = message["params"] as? [String: Any],
                (params["version"] as? Int ?? version) == version, params["uri"] as? String == uri, let diagnostics = params["diagnostics"] as? [[String: Any]] {
@@ -280,14 +281,14 @@ private final class LeanLanguageExchange: ToolExchange, @unchecked Sendable {
         return EngineDiagnostic(severity, message, location: location)
     }
 
-    private func send(_ method: String, id: Int? = nil, params: [String: Any]? = nil) {
+    private mutating func send(_ method: String, id: Int? = nil, params: [String: Any]? = nil) {
         var message: [String: Any] = ["jsonrpc": "2.0", "method": method]
         if let id { message["id"] = id }
         if let params { message["params"] = params }
         enqueue(message)
     }
 
-    private func enqueue(_ message: [String: Any]) {
+    private mutating func enqueue(_ message: [String: Any]) {
         guard let body = try? JSONSerialization.data(withJSONObject: message) else {
             problems.append(.init(.error, "Could not encode a Lean language server request."))
             inputClosed = true

@@ -79,12 +79,10 @@ public struct ManuscriptGit: Sendable {
     }
 }
 
-private final class GitInput: ToolExchange, @unchecked Sendable {
+private struct GitInput: ToolExchange {
     var data: Data
-    init(_ data: Data) { self.data = data }
-    func receive(_ bytes: Data) {}
-    func takeInput() -> Data { defer { data = Data() }; return data }
-    var inputClosed: Bool { true }
+    var inputClosed: Bool { data.isEmpty }
+    mutating func takeInput() -> Data { defer { data = Data() }; return data }
 }
 
 private final class Checkout {
@@ -126,7 +124,7 @@ private final class Checkout {
         let command = ToolCommand(executable: URL(fileURLWithPath: "/usr/bin/git"), arguments: common + args,
                                   directory: scratch.root, environment: env,
                                   limits: RunLimits(timeout: Double(seconds), maximumOutputBytes: limit))
-        let run = try await runTool(command, exchange: input.map(GitInput.init))
+        let (run, _) = try await runTool(command, exchange: GitInput(data: input ?? Data()))
         try Task.checkCancellation()
         guard run.succeeded else {
             let reason = run.standardError

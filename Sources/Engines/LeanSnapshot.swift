@@ -36,7 +36,11 @@ struct LeanSnapshot {
         return relative == Self.main ? entry : relative
     }
 
-    func run(_ project: LeanProject, script: String, arguments: [String], exchange: (any ToolExchange)? = nil) async throws -> ToolRun {
+    func run(_ project: LeanProject, script: String, arguments: [String]) async throws -> ToolRun {
+        try await runTool(command(project, script: script, arguments: arguments))
+    }
+
+    func command(_ project: LeanProject, script: String, arguments: [String] = []) throws -> ToolCommand {
         let budget = remaining
         guard budget.timeout > 0 else { throw EngineError.launch("Lean exceeded its time limit.") }
         let setup = #"""
@@ -46,8 +50,9 @@ struct LeanSnapshot {
         export LEAN_PATH="$root:$LEAN_PATH"
         export LEAN_SRC_PATH="$root:$LEAN_SRC_PATH"
         """#
-        return try await project.run(["/bin/sh", "-c", setup + "\n" + script, "formalith", scratch.root.path] + arguments,
-                                     limits: budget, exchange: exchange)
+        return ToolCommand(executable: project.lake,
+                           arguments: ["env", "/bin/sh", "-c", setup + "\n" + script, "formalith", scratch.root.path] + arguments,
+                           directory: project.directory, environment: project.environment.variables, limits: budget)
     }
 
     func dependencies(in project: LeanProject) async throws -> [String] {

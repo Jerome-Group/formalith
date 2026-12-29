@@ -157,10 +157,6 @@ struct LeanProject {
         lake = try environment.executable("lake", configured: configuration.lake)
     }
 
-    func run(_ arguments: [String], limits: RunLimits, exchange: (any ToolExchange)? = nil) async throws -> ToolRun {
-        try await environment.run(lake, ["env"] + arguments, at: directory, limits: limits, exchange: exchange)
-    }
-
     var mathlibPackage: Package? {
         let url = directory.appendingPathComponent("lake-manifest.json")
         guard let bytes = try? readArtifact(url, within: directory, limit: 4 * 1024 * 1024),

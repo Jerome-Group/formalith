@@ -8,11 +8,19 @@ struct ToolCommand: Sendable {
     let limits: RunLimits
 }
 
-protocol ToolExchange: AnyObject, Sendable {
-    func receive(_ bytes: Data)
-    func takeInput() -> Data
+protocol ToolExchange: Sendable {
+    mutating func receive(_ bytes: Data)
+    mutating func takeInput() -> Data
     var inputClosed: Bool { get }
 }
+
+extension ToolExchange {
+    mutating func receive(_ bytes: Data) {}
+    mutating func takeInput() -> Data { Data() }
+    var inputClosed: Bool { true }
+}
+
+private struct NoInput: ToolExchange {}
 
 #if os(macOS)
 import Darwin
@@ -160,10 +168,10 @@ private struct ProcessFamily {
     }
 }
 
-private func execute(
+private func execute<Exchange: ToolExchange>(
     _ command: ToolCommand,
     cancellation: CancellationFlag,
-    exchange: (any ToolExchange)?
+    exchange: inout Exchange
 ) throws -> ToolRun {
     var input = try DescriptorPipe()
     defer {
@@ -204,7 +212,7 @@ private func execute(
         _ = fcntl(fd, F_SETFL, O_NONBLOCK)
     }
     _ = fcntl(input.write, F_SETNOSIGPIPE, 1)
-    if exchange == nil { closeDescriptor(&input.write) }
+    if exchange.inputClosed { closeDescriptor(&input.write) }
 
     var family = ProcessFamily(leader: pid)
     var nextFamilyScan = clock.now
@@ -252,7 +260,7 @@ private func execute(
             }
         }
 
-        if let exchange, input.write >= 0 {
+        if input.write >= 0 {
             pending.append(exchange.takeInput())
             if !pending.isEmpty {
                 let amount = pending.withUnsafeBytes { write(input.write, $0.baseAddress, $0.count) }
@@ -273,7 +281,7 @@ private func execute(
                 if retained > 0 {
                     let bytes = Data(buffer.prefix(retained))
                     capture.append(bytes)
-                    if informsExchange { exchange?.receive(bytes) }
+                    if informsExchange { exchange.receive(bytes) }
                 }
                 if retained < amount, forced == nil { forced = .outputLimit }
             } else if amount == 0 || (errno != EAGAIN && errno != EINTR) {
@@ -298,7 +306,13 @@ private func execute(
 }
 #endif
 
-func runTool(_ command: ToolCommand, exchange: (any ToolExchange)? = nil) async throws -> ToolRun {
+func runTool(_ command: ToolCommand) async throws -> ToolRun {
+    try await runTool(command, exchange: NoInput()).0
+}
+
+func runTool<Exchange: ToolExchange>(
+    _ command: ToolCommand, exchange initial: Exchange
+) async throws -> (ToolRun, Exchange) {
     let limits = command.limits
     guard limits.timeout.isFinite, limits.timeout > 0, limits.timeout <= 86_400,
           (1...64 * 1024 * 1024).contains(limits.maximumOutputBytes),
@@ -311,7 +325,9 @@ func runTool(_ command: ToolCommand, exchange: (any ToolExchange)? = nil) async 
         try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 continuation.resume(with: Result {
-                    try execute(command, cancellation: cancellation, exchange: exchange)
+                    var exchange = initial
+                    let run = try execute(command, cancellation: cancellation, exchange: &exchange)
+                    return (run, exchange)
                 })
             }
         }
@@ -329,13 +345,9 @@ extension ToolEnvironment {
         _ arguments: [String],
         at directory: URL,
         limits: RunLimits,
-        variables overrides: [String: String] = [:],
-        exchange: (any ToolExchange)? = nil
+        variables overrides: [String: String] = [:]
     ) async throws -> ToolRun {
-        try await runTool(
-            ToolCommand(executable: executable, arguments: arguments, directory: directory,
-                        environment: variables.merging(overrides) { _, override in override }, limits: limits),
-            exchange: exchange
-        )
+        try await runTool(ToolCommand(executable: executable, arguments: arguments, directory: directory,
+                                      environment: variables.merging(overrides) { _, override in override }, limits: limits))
     }
 }
