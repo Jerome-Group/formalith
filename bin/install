@@ -1,12 +1,16 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-if [[ "${1:-}" != "--built" ]]; then bin/build release; fi
+case "${1:-}" in
+    '') bin/build release ;;
+    --built) ;;
+    *) echo 'Usage: bin/install [--built]' >&2; exit 2 ;;
+esac
 sourceApp="$PWD/dist/Formalith.app"
 applications="${FORMALITH_APPS:-$HOME/Applications}"
 commands="${FORMALITH_BIN:-$HOME/.local/bin}"
 app="$applications/Formalith.app"
-target="$app/Contents/MacOS/Formalith"
+target="$app/Contents/Resources/formalith"
 id=org.jeromegroup.Formalith
 [[ "$(plutil -extract CFBundleIdentifier raw "$sourceApp/Contents/Info.plist")" == "$id" ]]
 codesign --verify --strict --deep "$sourceApp"
@@ -15,20 +19,33 @@ if [[ -e "$app" || -L "$app" ]]; then
     if [[ -L "$app" || "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" != "$id" ]]; then
         echo "An unrelated application exists at $app" >&2; exit 1
     fi
-    if pgrep -fx "$target" >/dev/null; then echo "Quit Formalith before replacing this installation." >&2; exit 1; fi
+    if /usr/sbin/lsof -t "$app/Contents/MacOS/Formalith" >/dev/null 2>&1; then echo "Quit Formalith before replacing this installation." >&2; exit 1; fi
 fi
 if [[ -e "$commands/formalith" || -L "$commands/formalith" ]]; then
     [[ "$(readlink "$commands/formalith")" == "$target" ]] || { echo "Choose a different FORMALITH_BIN directory." >&2; exit 1; }
 fi
 stage="$(mktemp -d "$applications/.formalith-install-XXXXXX")"
+linked=false
+installed=false
+finish() {
+    local status=$?
+    if [[ "$status" != 0 ]]; then
+        if $linked; then rm "$commands/formalith"; fi
+        if $installed; then mv "$app" "$stage/rejected.app"; fi
+        if [[ -d "$stage/old.app" ]]; then mv "$stage/old.app" "$app"; fi
+    fi
+    rm -rf "$stage"
+}
+trap finish EXIT
 ditto "$sourceApp" "$stage/Formalith.app"
 codesign --verify --strict --deep "$stage/Formalith.app"
+"$stage/Formalith.app/Contents/MacOS/Formalith" --help >/dev/null
 if [[ -d "$app" ]]; then mv "$app" "$stage/old.app"; fi
-if ! mv "$stage/Formalith.app" "$app"; then
-    if [[ -d "$stage/old.app" ]]; then mv "$stage/old.app" "$app"; fi
-    exit 1
+mv "$stage/Formalith.app" "$app"
+installed=true
+if [[ ! -L "$commands/formalith" ]]; then
+    ln -s "$target" "$commands/formalith"
+    linked=true
 fi
-if [[ ! -L "$commands/formalith" ]]; then ln -s "$target" "$commands/formalith"; fi
 "$commands/formalith" --help >/dev/null
-rm -rf "$stage"
 echo "Installed $app and $commands/formalith"

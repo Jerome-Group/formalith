@@ -53,6 +53,7 @@ def run():
             doctor = invoke("doctor")
             assert doctor["workspace"] == created["workspace"] and doctor["records"] == 0
             assert not doctor["pending"] and not doctor["conflicts"]
+            assert doctor["revision"] != "development" and doctor["tools"]["formalith-search"] != "Unavailable"
             goal = invoke("new", "goal", "Quotient groups")
             group = ["--goal", goal["id"]]
             source = invoke("import", paper, *group)[0]

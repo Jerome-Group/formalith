@@ -6,7 +6,7 @@ case "$config" in
     release|debug) ;;
     *) echo 'Usage: bin/build [debug|release]' >&2; exit 2 ;;
 esac
-for command in swift npm cargo iconutil codesign; do
+for command in swift npm cargo rustc python3 iconutil codesign; do
     command -v "$command" >/dev/null || { echo "Install $command first. See README.md." >&2; exit 1; }
 done
 swift build -c "$config" --product Formalith
@@ -28,11 +28,11 @@ if [[ -n "$(git status --porcelain --untracked-files=normal 2>/dev/null)" ]]; th
 plutil -replace FormalithRevision -string "$revision" "$app/Contents/Info.plist"
 cp "$products/Formalith" Search/target/release/formalith-search "$mac"
 cp -R Resources/Examples "$resources"
+cp Resources/formalith "$resources/"
 cp Resources/Math/* "$resources/Math"
 cp node_modules/katex/dist/{katex.min.js,katex.min.css} node_modules/markdown-it/dist/markdown-it.min.js "$resources/Math/"
 cp node_modules/katex/dist/fonts/*.woff2 "$resources/Math/fonts/"
-cp node_modules/katex/LICENSE "$resources/Notices/KaTeX.txt"
-cp node_modules/markdown-it/LICENSE "$resources/Notices/markdown-it.txt"
+python3 bin/notices "$resources/Notices"
 cp .build/checkouts/ZIPFoundation/LICENSE "$resources/Notices/ZIPFoundation.txt"
 if [[ -x bin/install-tools ]]; then cp bin/install-tools "$resources/"; fi
 swift bin/icon.swift Resources/Mark.svg "$workspace/Formalith.iconset"
