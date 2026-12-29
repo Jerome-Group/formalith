@@ -196,7 +196,10 @@ final class WorkspaceAgentTests: XCTestCase {
         let proposal = try XCTUnwrap(state.proposals.first { $0.title == "Matrices" })
         XCTAssertThrowsError(try library.review(proposal, accept: true))
         let home = try XCTUnwrap(state.proposals.first { $0.title == "Algebra" })
+        let goalChange = try XCTUnwrap(proposal.record.content.proposal)
+        XCTAssertEqual(goalChange.obstacle(in: state)?.requiredReview, home.id)
         let subject = try XCTUnwrap(library.review(home, accept: true))
+        XCTAssertNil(goalChange.obstacle(in: try library.read()))
         let goal = try XCTUnwrap(library.review(proposal, accept: true))
         XCTAssertEqual(goal.record.subjects, [subject.id])
     }
@@ -322,6 +325,7 @@ final class WorkspaceAgentTests: XCTestCase {
         var edit = source.record
         try edit.edit(text: "q")
         try library.save(edit, base: source.revision)
+        XCTAssertNotNil(try proposal.record.content.proposal?.obstacle(in: library.read()))
         XCTAssertThrowsError(try library.review(proposal, accept: true)) {
             XCTAssertTrue($0.localizedDescription.contains("premise"))
         }
