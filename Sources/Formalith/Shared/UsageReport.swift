@@ -97,9 +97,9 @@ struct UsageTotals: Codable, Sendable {
 
     var priceLabel: String {
         guard let amount = equivalentUSD else { return "Price unavailable" }
-        let digits = amount >= 1 ? 2 : amount >= 0.01 ? 5 : amount >= 0.001 ? 6 : 7
-        let price = amount.formatted(.number.locale(Locale(identifier: "en_US")).precision(.fractionLength(2...digits)))
         let caveat = unpriced > 0 ? " · partial" : estimatedSplits > 0 ? " · assumed split" : ""
+        if amount > 0, amount < 0.01 { return "< US$0.01" + caveat }
+        let price = amount.formatted(.number.locale(Locale(identifier: "en_US")).precision(.fractionLength(2)))
         return "≈ US$" + price + caveat
     }
 
