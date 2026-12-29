@@ -80,8 +80,9 @@ extension Desk {
 
     func switchChat(_ id: UUID?, in nextGoal: UUID?) {
         guard activeChat != id || goal != nextGoal else { return }
+        if highlight?.record == activeChat { highlight = nil }
         let key = ComposerKey(goal: goal, chat: activeChat)
-        if !composer.isEmpty || attachment != nil || !extraContext.isEmpty || !excludedContext.isEmpty {
+        if !composer.isEmpty || attachment != nil || !extraContext.isEmpty || !excludedContext.isEmpty || access != AgentOptions.defaultAccess || literature || replyingTo != nil || !readAlong.isEmpty {
             unsent[key] = UnsentMessage(text: composer, mode: mode, attachment: attachment, replyingTo: replyingTo, readings: readAlong, additional: extraContext, excluded: excludedContext, access: access, literature: literature, retryOf: retryOf)
         } else {
             unsent[key] = nil

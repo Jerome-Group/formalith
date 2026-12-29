@@ -14,11 +14,11 @@ struct MathPaper: View {
     var reading: Bool
     var current: UUID?
     var onPick: ((UUID, Bool) -> Void)?
-    var onQuote: ((UUID?, String) -> Void)?
+    var onQuote: ((UUID?, String, PassageAction?) -> Void)?
     @State private var height: CGFloat = 36
     @State private var unavailable = false
 
-    init(_ text: String, size: CGFloat = 14, reading: Bool = false, links: [InlineLink]? = nil, onQuote: ((UUID?, String) -> Void)? = nil) {
+    init(_ text: String, size: CGFloat = 14, reading: Bool = false, links: [InlineLink]? = nil, onQuote: ((UUID?, String, PassageAction?) -> Void)? = nil) {
         sections = [PaperSection(source: text, links: links)]
         self.size = size
         self.reading = reading
@@ -26,7 +26,7 @@ struct MathPaper: View {
     }
 
     init(sections: [PaperSection], size: CGFloat, current: UUID? = nil,
-         onPick: ((UUID, Bool) -> Void)? = nil, onQuote: ((UUID?, String) -> Void)? = nil) {
+         onPick: ((UUID, Bool) -> Void)? = nil, onQuote: ((UUID?, String, PassageAction?) -> Void)? = nil) {
         self.sections = sections
         self.size = size
         self.current = current
@@ -43,7 +43,8 @@ struct MathPaper: View {
             }
         } else {
             let states = sections.map { row in (row.links ?? []).map { $0.status(in: desk.state) } }
-            PaperFrame(paper: self, states: states, open: { desk.openCitation($0) }, height: $height, failed: $unavailable)
+            let labels = sections.map { row in (row.links ?? []).map { $0.displayLabel(in: desk.state) } }
+            PaperFrame(paper: self, states: states, labels: labels, open: { desk.openCitation($0) }, height: $height, failed: $unavailable)
                 .frame(maxWidth: .infinity).frame(height: max(18, height))
                 .accessibilityLabel("Typeset mathematics")
         }
@@ -51,6 +52,13 @@ struct MathPaper: View {
 }
 
 private final class FlowingPaper: WKWebView {
+    var study: ((PassageAction) -> Void)?
+
+    override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+        super.willOpenMenu(menu, with: event)
+        if let study { PassageAction.prepend(to: menu, apply: study) }
+    }
+
     override func scrollWheel(with event: NSEvent) {
         if abs(event.scrollingDeltaY) >= abs(event.scrollingDeltaX),
            let parent = superview?.enclosingScrollView {
@@ -62,6 +70,7 @@ private final class FlowingPaper: WKWebView {
 private struct PaperFrame: NSViewRepresentable {
     let paper: MathPaper
     let states: [[InlineLink.Status]]
+    let labels: [[String]]
     let open: (InlineLink) -> Void
     @Binding var height: CGFloat
     @Binding var failed: Bool
@@ -95,8 +104,9 @@ private struct PaperFrame: NSViewRepresentable {
     func updateNSView(_ view: WKWebView, context: Context) {
         let delegate = context.coordinator
         let old = delegate.frame.paper
-        let changed = delegate.frame.states != states
+        let changed = delegate.frame.states != states || delegate.frame.labels != labels
         delegate.frame = self
+        if old.sections != paper.sections { (view as? FlowingPaper)?.study = nil }
         if changed || old.sections != paper.sections || old.size != paper.size || old.reading != paper.reading || old.current != paper.current {
             delegate.render(view)
         }
@@ -127,12 +137,12 @@ private struct PaperFrame: NSViewRepresentable {
             let values: [[String: Any]] = paper.sections.enumerated().map { index, row in
                 let links = (row.links ?? []).enumerated().map { n, link in
                     let status = frame.states[index][n]
-                    return ["text": link.text, "label": link.label, "status": status == .current ? "" : status.rawValue]
+                    return ["text": link.text, "label": frame.labels[index][n], "status": status == .current ? "" : status.rawValue]
                 }
-                return ["key": row.key?.uuidString ?? "", "source": row.source, "links": links]
+                return ["key": row.key?.uuidString ?? "", "source": row.links?.displayText(row.source) ?? row.source, "links": links]
             }
-            view.callAsyncJavaScript("render(sections, size, reading, current)", arguments: [
-                "sections": values, "size": Double(paper.size), "reading": paper.reading, "current": paper.current?.uuidString ?? ""
+            view.callAsyncJavaScript("window.canSelectPassage = interactive; render(sections, size, reading, current)", arguments: [
+                "sections": values, "interactive": paper.onQuote != nil, "size": Double(paper.size), "reading": paper.reading, "current": paper.current?.uuidString ?? ""
             ], in: nil, in: .page) { [weak self] result in
                 if case .failure = result { self?.frame.failed = true }
             }
@@ -166,9 +176,11 @@ private struct PaperFrame: NSViewRepresentable {
             case "select", "edit":
                 if let value = body["value"] as? String, let id = UUID(uuidString: value) { frame.paper.onPick?(id, name == "edit") }
             case "quote":
-                if let value = body["value"] as? [String: String], let quote = value["quote"] {
-                    frame.paper.onQuote?(UUID(uuidString: value["id"] ?? ""), quote)
-                }
+                guard let value = body["value"] as? [String: String], let quote = value["quote"],
+                      let callback = frame.paper.onQuote, let view = message.webView as? FlowingPaper else { return }
+                let key = UUID(uuidString: value["id"] ?? "")
+                view.study = quote.isEmpty ? nil : { callback(key, quote, $0) }
+                callback(key, quote, nil)
             default: break
             }
         }

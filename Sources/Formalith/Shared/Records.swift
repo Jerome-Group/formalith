@@ -56,6 +56,24 @@ struct InlineLink: Codable, Hashable, Sendable {
     }
 
     var resolved: Reference? { targets.count == 1 ? targets.first : nil }
+
+    func displayLabel(in state: LibraryState) -> String {
+        guard text.hasPrefix("[["), let ref = resolved, ref.block != nil,
+              let item = state.current[ref.record], ref.revision == item.revision else { return label }
+        return item.caption(for: ref).clipped(92)
+    }
+}
+
+extension Array where Element == InlineLink {
+    func displayText(_ body: String) -> String {
+        var text = body
+        for key in self where key.text.hasPrefix("[[") && key.resolved != nil {
+            for title in self where !title.text.hasPrefix("[[") && title.resolved == key.resolved {
+                text = text.replacingOccurrences(of: title.text + " " + key.text, with: title.text)
+            }
+        }
+        return text
+    }
 }
 
 struct Reference: Codable, Hashable, Sendable {

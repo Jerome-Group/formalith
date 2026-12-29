@@ -268,7 +268,9 @@ struct ProjectPage: View {
                                   }
                               }, onSuggest: {
                                   session.cursor.assistance.suggestOrInsert(item.id, desk: desk, cursor: session.cursor, file: path)
-                              }, onRun: { execute(.run(nil, nil)) }).id(path)
+                              }, onRun: { execute(.run(nil, nil)) }, passageAction: {
+                                  desk.editorAction(item: item, file: path, intent: $0, selection: $1, line: $2, contents: $3)
+                              }).id(path)
                     .background(Color(nsColor: .textBackgroundColor))
             } else if case .asset(let hash) = file {
                 if path.lowercased().hasSuffix(".pdf"), let lib = desk.library {

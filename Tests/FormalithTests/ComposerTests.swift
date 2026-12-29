@@ -95,6 +95,46 @@ final class ComposerTests: XCTestCase {
         XCTAssertEqual(desk.attachment, target.ref)
     }
 
+    @MainActor func testSelectingAndAskingAreSeparateAndRespectDestinationDraft() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let lib = try Library(dir, create: true)
+        let original = try lib.save(Record(title: "Question", content: .conversation(Dialogue())))
+        let target = try lib.save(Record(title: "Exploration", content: .conversation(Dialogue())))
+        let note = try lib.save(Record(title: "Lemma", content: .note(Note(blocks: [Block(text: "The middle flag")]))))
+        let desk = Desk()
+        desk.library = lib
+        desk.state = try lib.read()
+        desk.activeChat = target.id
+        desk.composer = "Draft"
+        desk.excludedContext = [note.id]
+        desk.switchChat(original.id, in: nil)
+        desk.composer = "Keep this"
+        desk.access = .scoped
+        let ref = note.reference(block: note.record.content.note!.blocks[0].id, quote: "middle flag")
+        desk.selectPassage(ref, action: nil)
+        XCTAssertEqual(desk.highlight, ref)
+        XCTAssertNil(desk.attachment)
+        XCTAssertNil(desk.clip)
+        XCTAssertEqual(desk.composer, "Keep this")
+        XCTAssertEqual(desk.activeChat, original.id)
+        desk.selectPassage(ref, action: .why)
+        XCTAssertEqual(desk.passagePrompt?.reference, ref)
+        XCTAssertThrowsError(try desk.preparePassage(ref, text: "Why?", mode: .teach, in: target))
+        XCTAssertNil(desk.attachment)
+        XCTAssertEqual(desk.activeChat, original.id)
+        desk.switchChat(target.id, in: nil)
+        desk.excludedContext = []
+        desk.switchChat(original.id, in: nil)
+        try desk.preparePassage(ref, text: "Why?", mode: .teach, in: target)
+        XCTAssertEqual(desk.composer, "Draft\nWhy?")
+        XCTAssertEqual(desk.access, .scoped)
+        XCTAssertEqual(desk.attachment, ref)
+        XCTAssertEqual(try lib.read().current.count, 3)
+        desk.switchChat(original.id, in: nil)
+        XCTAssertEqual(desk.composer, "Keep this")
+    }
+
     func testReadingAwayPausesFollowAndManualPauseSurvivesAtTail() {
         var view = ChatPosition()
         view.moved(to: 80, range: 100)

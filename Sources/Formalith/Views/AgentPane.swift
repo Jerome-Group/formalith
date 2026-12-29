@@ -38,9 +38,16 @@ struct AgentPane: View {
                     Image(systemName: "arrow.triangle.branch")
                     ReferenceButton(ref: origin)
                     Spacer()
+                    if desk.attachment == nil {
+                        Glyph("Use passage", "paperclip") { desk.askAbout(origin) }
+                    }
                 }.font(.callout).padding(.horizontal, 14).padding(.bottom, 5)
             }
-            ChatModels()
+            ChatModels().overlay {
+                if let ref = desk.highlight, ref.record == desk.activeChat {
+                    SelectionTools(ref: ref).frame(maxHeight: .infinity).background(Color.chalk)
+                }
+            }
             Divider()
             messages
             if !desk.extraContext.isEmpty || desk.attachment != nil {
@@ -297,7 +304,12 @@ private struct TurnView: View {
             if current {
                 if !delta.isEmpty { MathPaper(delta, size: chatSize) }
             } else {
-                if !turn.answer.isEmpty { MathPaper(turn.answer, size: chatSize, links: turn.inlineLinks) }
+                if !turn.answer.isEmpty {
+                    MathPaper(turn.answer, size: chatSize, links: turn.inlineLinks) { _, selection, action in
+                        guard let chat = desk.chat, !selection.isEmpty else { desk.highlight = nil; return }
+                        desk.selectPassage(chat.reference(block: turn.id, quote: selection), action: action)
+                    }
+                }
                 if turn.status != .finished {
                     Text(detail).font(.callout).foregroundStyle(Color.rust).textSelection(.enabled)
                 }

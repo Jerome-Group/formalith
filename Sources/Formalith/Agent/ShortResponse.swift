@@ -9,10 +9,10 @@ struct ShortResponse: Sendable {
     var goal: UUID?
     var material: UUID?
 
-    func complete(timeout: Duration = .seconds(15)) async throws -> ProviderCompletion {
+    func complete(timeout: Duration = .seconds(15), maxBytes: Int = 2_000) async throws -> ProviderCompletion {
         try Task.checkCancellation()
         return try await withThrowingTaskGroup(of: ProviderCompletion.self) { group in
-            group.addTask { try await receive() }
+            group.addTask { try await receive(maxBytes: maxBytes) }
             group.addTask {
                 try await Task.sleep(for: timeout)
                 throw ProviderError.timedOut
@@ -23,7 +23,7 @@ struct ShortResponse: Sendable {
         }
     }
 
-    private func receive() async throws -> ProviderCompletion {
+    private func receive(maxBytes: Int) async throws -> ProviderCompletion {
         let start = ContinuousClock.now
         let client = ProviderClient(codexExecutable: Device.codex)
         let journal = UsageJournal(workspace)
@@ -36,11 +36,11 @@ struct ShortResponse: Sendable {
                 switch event {
                 case .textDelta(let fragment):
                     bytes += fragment.utf8.count
-                    guard bytes <= 2_000 else { throw Problem.message("The suggestion was too long.") }
-                case .toolCall: throw Problem.message("A suggestion cannot run a tool.")
+                    guard bytes <= maxBytes else { throw Problem.message("The response was too long for this panel.") }
+                case .toolCall: throw Problem.message("Tools are off for short replies.")
                 case .completed(let value):
                     guard ["stop", "completed"].contains(value.finishReason), !value.text.trimmed.isEmpty,
-                          value.text.utf8.count <= 2_000 else { throw Problem.message("No short suggestion was returned.") }
+                          value.text.utf8.count <= maxBytes else { throw Problem.message("No complete short reply was returned.") }
                     usage.seconds = start.duration(to: .now).inSeconds
                     usage.status = Turn.Status.finished.rawValue
                     try journal.save(usage)
@@ -49,7 +49,7 @@ struct ShortResponse: Sendable {
                 }
             }
             try Task.checkCancellation()
-            throw Problem.message("No suggestion was received.")
+            throw Problem.message("No response was received.")
         } catch {
             usage.status = Task.isCancelled ? "cancelled" : "failed"
             usage.seconds = start.duration(to: .now).inSeconds

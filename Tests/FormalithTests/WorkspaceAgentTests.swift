@@ -155,6 +155,29 @@ final class WorkspaceAgentTests: XCTestCase {
         }
     }
 
+    func testSameChatExcerptRestrictsToolsAndShortReplyToSelectedMaterial() async throws {
+        let first = Turn(mode: .discuss, question: "LineCount", answer: "Chosen clause. More detail.", status: .finished)
+        let other = Turn(mode: .discuss, question: "Second", answer: "LineCount hidden", status: .finished)
+        let chat = try library.save(Record(title: "Geometry", content: .conversation(Dialogue(turns: [first, other]))))
+        let ref = chat.reference(block: first.id, quote: "Chosen clause.")
+        let request = ContextRequest(selection: ref, chat: chat.id, fullWorkspace: true)
+        let tools = try toolset(request)
+        let read = try await call(tools, "read_passage", ["record": chat.id.uuidString])
+        XCTAssertTrue(read.text.contains("Chosen clause"))
+        XCTAssertFalse(read.text.contains("hidden"))
+        let reply = PassageReply(library: library, source: ref, question: "Why?", goal: nil, options: AgentOptions(), excluded: [])
+        let value = try reply.request()
+        XCTAssertEqual(value.purpose, .answer)
+        XCTAssertTrue(value.request.tools.isEmpty)
+        XCTAssertEqual(value.request.input.count, 1)
+        guard case .text(let text) = value.request.input.first else { return XCTFail("Expected text only") }
+        XCTAssertTrue(text.contains("Chosen clause."))
+        XCTAssertFalse(text.contains("hidden"))
+        XCTAssertFalse(text.contains("More detail"))
+        let blocked = PassageReply(library: library, source: ref, question: "Why?", goal: nil, options: AgentOptions(), excluded: [chat.id])
+        XCTAssertThrowsError(try blocked.request())
+    }
+
     func testOneExchangeDoesNotAuthorizeOtherTurnsInSearch() async throws {
         let first = Turn(mode: .discuss, question: "First", answer: "LineCount chosen", status: .finished)
         let next = Turn(mode: .discuss, question: "Later", answer: "LineCount other", status: .finished)

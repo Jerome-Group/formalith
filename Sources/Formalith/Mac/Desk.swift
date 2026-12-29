@@ -81,6 +81,8 @@ final class Desk: ObservableObject {
     @Published var lastSync: Date?
     @Published var trust: Set<String> = []
     @Published var activeBlock: UUID?
+    @Published var highlight: Reference?
+    @Published var passagePrompt: PassagePrompt?
     @Published var clip: Reference?
     @Published var showWelcome = false
     var quitting = false
@@ -192,6 +194,8 @@ final class Desk: ObservableObject {
                 composer = ""
                 attachment = nil
                 clip = nil
+                highlight = nil
+                passagePrompt = nil
                 extraContext = []
                 excludedContext = []
                 activeBlock = nil

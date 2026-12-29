@@ -34,13 +34,13 @@ struct ContextRequest: Hashable, Sendable {
             let item = try library.dereference(ref)
             guard item.kind != .proposal else { throw Problem.message("Choose a saved record instead of a proposed edit.") }
             if let prior = item.record.content.conversation {
-                guard chat != item.id, let block = ref.block, let turn = prior.turns.first(where: { $0.id == block }),
+                guard let block = ref.block, let turn = prior.turns.first(where: { $0.id == block }),
                       turn.status == .finished || turn.status == .stale, !turn.answer.isEmpty else {
-                    throw Problem.message("Select one answered question from a different chat.")
+                    throw Problem.message("Select one answered question.")
                 }
                 guard !turn.intersects(excluded) else { throw Problem.message("The selected reply includes excluded material.") }
                 selectedReply = true
-                ref = item.reference(block: block, quote: turn.discussionExcerpt)
+                ref = item.reference(block: block, quote: ref.quote.nonempty ?? turn.discussionExcerpt)
             }
             if let block = ref.block, let exercise = item.record.content.exercise {
                 guard let attempt = exercise.attempts.first(where: { $0.id == block }) else {

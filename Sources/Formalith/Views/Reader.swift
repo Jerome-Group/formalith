@@ -43,7 +43,7 @@ struct ReaderPage: View {
                 HStack(spacing: 0) {
                     if outline { unitList.frame(width: 175); Divider() }
                     ZStack(alignment: .top) {
-                        PDFSurface(reader: reader)
+                        PDFSurface(reader: reader, passageAction: act)
                             .onChange(of: readingFit, initial: true) { _, mode in reader.choose(mode) }
                             .onChange(of: marks, initial: true) { _, values in reader.updateMarks(values) }
                         if reader.document == nil && reader.error == nil { ProgressView().padding() }
@@ -67,10 +67,9 @@ struct ReaderPage: View {
             } else if let loadedText {
                 PaperScroll {
                     Text(item.title).serif(26)
-                    MathPaper(loadedText, size: 15, reading: true) { _, quote in
-                        let ref = item.reference(page: 1, quote: quote)
-                        desk.clip = ref
-                        reader.selection = PageSelection(page: 1, quote: quote)
+                    MathPaper(loadedText, size: 15, reading: true) { _, quote, action in
+                        reader.selection = quote.isEmpty ? nil : PageSelection(page: 1, quote: quote)
+                        if let action { act(action) }
                     }
                 }
                 if reader.selection != nil { selectionBar }
@@ -87,9 +86,6 @@ struct ReaderPage: View {
             if let data = try? Codec.encode(bookmark) { UserDefaults.standard.set(data, forKey: bookmarkKey) }
         }
         .onChange(of: reader.page) { _, page in UserDefaults.standard.set(page, forKey: positionKey) }
-        .onChange(of: reader.selection) { _, pick in
-            if let pick, pick.image == nil { desk.clip = item.reference(page: pick.page, unit: unit?.id, quote: pick.quote, region: pick.region) }
-        }
     }
 
     private var tools: some View {
@@ -162,13 +158,13 @@ struct ReaderPage: View {
                 }
             }
             Spacer()
-            Glyph("Keep as a reference", "paperclip") { useSelection { _ in desk.tell("Reference available in notes and links") } }
-            Glyph("Write a linked note", "note.text.badge.plus") {
-                useSelection { desk.noteFromReading($0, title: item.title) }
+            Button("Ask") { act(.ask) }.keyboardShortcut("j", modifiers: [.command, .shift])
+            PassageActions(perform: act) {
+                reader.selection = nil
+                reader.clearHighlight()
+                reader.view?.clearSelection()
+                reader.tool = .text
             }
-            Button("Annotate") { useSelection { desk.panel = .annotation($0) } }
-            Button("Ask") { useSelection { desk.askAbout($0) } }.buttonStyle(.borderedProminent).keyboardShortcut("j", modifiers: [.command, .shift])
-            Glyph("Clear selection", "xmark") { reader.selection = nil; reader.clearHighlight(); reader.view?.clearSelection(); reader.tool = .text }
         }.padding(.horizontal, 10).padding(.vertical, 9).background(Color.chalk)
     }
 
@@ -272,6 +268,10 @@ struct ReaderPage: View {
         }
     }
 
+    private func act(_ intent: PassageAction) {
+        useSelection { desk.perform(intent, on: $0) }
+    }
+
     private func useSelection(_ action: (Reference) -> Void) {
         desk.attempt {
             guard let value = reader.selection else { return }
@@ -283,7 +283,6 @@ struct ReaderPage: View {
             if let bytes = value.image { region?.snapshot = try lib.vault.put(bytes) }
             let unit = source.uniqueUnit(on: value.page, preferred: desk.location.anchor?.unit)
             let ref = saved.reference(page: value.page, unit: unit?.id, quote: value.quote, region: region)
-            desk.clip = ref
             action(ref)
         }
     }

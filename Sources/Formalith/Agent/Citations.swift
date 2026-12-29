@@ -28,11 +28,7 @@ struct CitationIndex {
 
     mutating func bind(_ body: inout String) -> [InlineLink]? {
         guard let links = links(in: body) else { return nil }
-        for key in links where key.text.hasPrefix("[[") && key.resolved != nil {
-            if let title = links.first(where: { !$0.text.hasPrefix("[[") && $0.resolved == key.resolved }) {
-                body = body.replacingOccurrences(of: title.text + " " + key.text, with: title.text)
-            }
-        }
+        body = links.displayText(body)
         return links.filter { body.contains($0.text) }
     }
 

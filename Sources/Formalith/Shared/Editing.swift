@@ -235,8 +235,10 @@ extension Saved {
     func caption(for ref: Reference) -> String {
         var detail = ref.locator.nonempty
         if let block = ref.block {
-            if let step = record.content.note?.blocks.first(where: { $0.id == block }) {
-                detail = step.role.rawValue + " · " + step.text.clipped(48)
+            if let sections = record.content.note?.blocks, let index = sections.firstIndex(where: { $0.id == block }) {
+                let role = sections[index].role
+                detail = role.rawValue
+                if sections.lazy.filter({ $0.role == role }).count > 1 { detail = role.rawValue + " · §" + String(index + 1) }
             } else if let question = record.content.conversation?.turns.first(where: { $0.id == block })?.question {
                 detail = question.clipped(56)
             } else if record.content.exercise != nil { detail = "Attempt" }

@@ -55,6 +55,9 @@ struct Workbench: View {
             desk.panel = .importFiles(files)
             return true
         } isTargeted: { dropTarget = $0 }
+        .popover(item: $desk.passagePrompt, attachmentAnchor: .point(.center)) { prompt in
+            PassagePopover(prompt).environmentObject(desk).tint(.jade)
+        }
         .sheet(item: $desk.panel) { panel in Modal(panel: panel).environmentObject(desk).tint(.jade) }
         .alert(item: $desk.notice) { notice in Alert(title: Text(notice.title), message: Text(notice.message)) }
     }

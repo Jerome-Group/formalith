@@ -15,7 +15,9 @@ struct NotePage: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            toolbar
+            if let ref = desk.highlight, ref.record == item.id {
+                SelectionTools(ref: ref).frame(height: 36)
+            } else { toolbar }
             Divider()
             VSplitView {
                 PaperScroll(maxWidth: 760) {
@@ -43,10 +45,11 @@ struct NotePage: View {
                                   size: size, current: active, onPick: pick, onQuote: quote)
                     }
                     if showEvidence, let block { evidence(block) }
-                    if !note.sources.isEmpty {
+                    let otherSources = note.sources.filter { ref in !note.blocks.contains { $0.citations.contains(ref) } }
+                    if !otherSources.isEmpty {
                         Divider()
-                        SectionTitle("Source material", note.sources.count)
-                        ForEach(note.sources, id: \.self) { ref in ReferenceButton(ref: ref) }
+                        SectionTitle("Source material", otherSources.count)
+                        ForEach(otherSources, id: \.self) { ref in ReferenceButton(ref: ref) }
                     }
                 }.frame(minHeight: 148)
                 if editing, let block {
@@ -193,7 +196,9 @@ struct NotePage: View {
                                         set: { text in update(block.id) { $0.text = text; $0.author = "You" } }),
                           cursor: cursor, positionKey: block.id.uuidString, language: block.role == .equation ? "tex" : "md",
                           onSuggest: { cursor.assistance.suggestOrInsert(item.id, desk: desk, cursor: cursor, block: block.id) },
-                          onRun: { insert(.paragraph) })
+                          onRun: { insert(.paragraph) }, passageAction: {
+                              desk.editorAction(item: item, block: block.id, intent: $0, selection: $1, line: $2, contents: $3)
+                          })
                 .id(block.id).background(Color(nsColor: .textBackgroundColor))
                 .onAppear { DispatchQueue.main.async { cursor.text?.window?.makeFirstResponder(cursor.text) } }
                 .onDisappear { cursor.assistance.dismiss() }
@@ -204,16 +209,10 @@ struct NotePage: View {
     private func pick(_ id: UUID, _ edit: Bool) {
         active = id
         if edit { editing = true }
-        withReference { desk.clip = $0 }
     }
-    private func quote(_ id: UUID?, _ quote: String) {
-        if let id { active = id }
-        withReference { ref in
-            var selection = ref
-            selection.quote = quote
-            desk.clip = selection
-            desk.askAbout(selection)
-        }
+    private func quote(_ id: UUID?, _ quote: String, _ action: PassageAction?) {
+        guard !quote.isEmpty else { desk.highlight = nil; return }
+        desk.selectPassage(item.reference(block: id, quote: quote), action: action)
     }
     private func withReference(_ action: (Reference) -> Void) {
         guard let block else { return }

@@ -142,6 +142,7 @@ final class CodeTextView: NSTextView {
     var onSuggest: (() -> Void)?
     var words: [String] = []
     var onRun: (() -> Void)?
+    var passageAction: ((PassageAction, String, Int, String) -> Void)?
     var ghost: Insertion? { didSet { needsDisplay = true } }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -163,6 +164,17 @@ final class CodeTextView: NSTextView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         cursor?.connect(self)
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let native = super.menu(for: event)
+        let contents = string
+        guard let passageAction, let range = Range(selectedRange(), in: contents), !range.isEmpty else { return native }
+        let selection = String(contents[range])
+        let line = 1 + contents[..<range.lowerBound].filter(\.isNewline).count
+        let menu = native ?? NSMenu()
+        PassageAction.prepend(to: menu) { passageAction($0, selection, line, contents) }
+        return menu
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -205,6 +217,7 @@ struct EditorSurface: NSViewRepresentable {
     var onTyping: (() -> Void)?
     var onSuggest: (() -> Void)?
     var onRun: (() -> Void)?
+    var passageAction: ((PassageAction, String, Int, String) -> Void)?
 
     func makeCoordinator() -> Delegate { Delegate(self) }
 
@@ -263,6 +276,7 @@ struct EditorSurface: NSViewRepresentable {
         delegate.parent = self
         view.onSuggest = onSuggest
         view.onRun = onRun
+        view.passageAction = passageAction
         view.words = words
         if relayout { configure(view, in: scroll) }
         if view.string != value && !view.hasMarkedText() {
@@ -280,6 +294,7 @@ struct EditorSurface: NSViewRepresentable {
     private func configure(_ text: CodeTextView, in scroll: NSScrollView) {
         text.onSuggest = onSuggest
         text.onRun = onRun
+        text.passageAction = passageAction
         text.words = words
         text.font = .monospacedSystemFont(ofSize: fontSize, weight: .regular)
         scroll.hasHorizontalScroller = !wrap

@@ -220,6 +220,7 @@ extension Desk {
     }
 
     private func navigate(_ next: Location) {
+        if next != location { highlight = nil }
         if next.goal != goal {
             saveArrangement()
             loadArrangement(next.goal)
