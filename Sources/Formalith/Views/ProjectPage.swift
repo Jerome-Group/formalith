@@ -81,7 +81,9 @@ struct ProjectPage: View {
         .onAppear {
             session.invalidateIfNeeded(project)
             session.setup(item, anchor: desk.location.anchor)
-            if session.job == nil, latest != nil && !manuscript { session.footer = !notebook }
+            if session.job == nil, let latest {
+                session.footer = manuscript || notebook ? latest.1.state != .completed : true
+            }
         }
         .onChange(of: desk.location.anchor) { _, next in session.setup(item, anchor: next) }
         .onChange(of: session.path) { _, _ in session.dismissSuggestion(); session.cancelInspection(); session.insight = nil }
@@ -138,7 +140,8 @@ struct ProjectPage: View {
                 Button("Comments (\(project.remarks.filter { !$0.resolved }.count))") { panel = .comments }
                 if manuscript {
                     Toggle("Rebuild after edits", isOn: $auto)
-                    Button("Fix build with agent…") { askForRepair() }.disabled(latest?.1.diagnostics.isEmpty != false)
+                    Button("Fix build") { session.repair(item.id, desk: desk) }.disabled(session.job != nil)
+                    Button("Discuss build failure…") { askForRepair() }.disabled(latest?.1.diagnostics.isEmpty != false)
                 }
                 if proof {
                     Button(session.live ? "Pause live goals" : "Enable live goals") {
@@ -244,8 +247,12 @@ struct ProjectPage: View {
     private var preview: some View {
         ManuscriptPreview(item: item, session: session, reader: session.reader)
     }
+    private var mappedResult: ResultRecord? {
+        BuildPreview(desk.state.results(for: item.id)).visible(preferPartial: session.partial)
+    }
     private var canSync: Bool {
-        session.latest?.tex?.syncTeX != nil && item.revision == session.version && !desk.dirty.contains(item.id)
+        guard !desk.dirty.contains(item.id), let run = mappedResult else { return false }
+        return run.input?.revision == item.revision && run.mappedPDF != nil
     }
 
     private func execute(_ request: Execution) {
@@ -274,11 +281,13 @@ struct ProjectPage: View {
     }
 
     private func forward() {
-        guard canSync, let build = session.latest?.tex else { return }
+        guard canSync, let result = mappedResult else { return }
+        let input = item
         let file = path, line = session.cursor.line, column = session.cursor.column
         let revision = item.revision
         if session.showing == .source { session.showing = .split }
-        desk.perform("Sync to PDF") { _ in
+        desk.perform("Sync to PDF") { lib in
+            let build = try await Task.detached { try result.navigation(input, library: lib) }.value
             guard let point = try await Device.engines.texToPDF(build: build, path: file, line: line, column: column) else {
                 throw Problem.message("This line has no matching PDF location.")
             }

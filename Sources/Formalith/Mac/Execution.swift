@@ -45,7 +45,9 @@ extension CommandService {
             try Task.checkCancellation()
             let runner = Runner(library)
             let output: RunOutput
-            if let target { output = try await runner.execute(target, kernel: args.option("kernel")) }
+            if let target, request.command == "fix-build" {
+                output = try await runner.repair(target, review: args.values.contains("--review"), prepare: prepare)
+            } else if let target { output = try await runner.execute(target, kernel: args.option("kernel")) }
             else { output = try await runner.calculate(source, goal: goal) }
             var result = output.result
             result.runRequest = signature

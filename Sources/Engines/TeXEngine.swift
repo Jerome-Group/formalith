@@ -36,7 +36,29 @@ public struct TeXBuild: Sendable {
 
     let capturedPaths: Set<String>
     let projectDirectory: URL
-    let sourceDirectory: URL
+    public var navigation: TeXNavigation? {
+        guard let pdf, let syncTeX else { return nil }
+        return TeXNavigation(pdf: pdf, syncTeX: syncTeX, root: root, capturedPaths: capturedPaths, projectPath: projectDirectory.path)
+    }
+}
+
+public struct TeXNavigation: Sendable {
+    let pdf: Data
+    let syncTeX: Data
+    let root: String
+    let capturedPaths: Set<String>
+    public let projectPath: String
+
+    public init(pdf: Data, syncTeX: Data, root: String, capturedPaths: Set<String>, projectPath: String) {
+        self.pdf = pdf
+        self.syncTeX = syncTeX
+        self.root = root
+        self.capturedPaths = capturedPaths
+        self.projectPath = projectPath
+    }
+
+    var projectDirectory: URL { URL(fileURLWithPath: projectPath, isDirectory: true) }
+    var sourceDirectory: URL { projectDirectory.appendingPathComponent(root).deletingLastPathComponent() }
 }
 
 extension Engines {
@@ -125,12 +147,12 @@ extension Engines {
             texEngineVersion: (log ?? stdout).components(separatedBy: .newlines).first { $0.hasPrefix("This is pdfTeX") },
             diagnostics: diagnostics + artifactDiagnostics + summary,
             repairs: recommendTeXRepairs(diagnostics, files: files),
-            run: run, capturedPaths: Set(files.keys), projectDirectory: canonicalProject, sourceDirectory: canonicalSource
+            run: run, capturedPaths: Set(files.keys), projectDirectory: canonicalProject
         )
     }
 
     public func texToPDF(
-        build: TeXBuild, path: String, line: Int, column: Int = 1
+        build: TeXNavigation, path: String, line: Int, column: Int = 1
     ) async throws -> TeXPageLocation? {
         guard build.capturedPaths.contains(path), line >= 1, column >= 1 else {
             throw EngineError.invalidInput("Select a location in a source file from this TeX build.")
@@ -148,7 +170,7 @@ extension Engines {
         return nil
     }
 
-    public func pdfToTeX(build: TeXBuild, page: Int, x: Double, y: Double) async throws -> SourceLocation? {
+    public func pdfToTeX(build: TeXNavigation, page: Int, x: Double, y: Double) async throws -> SourceLocation? {
         guard page >= 1, x.isFinite, y.isFinite else {
             throw EngineError.invalidInput("Select a finite point on a one-based PDF page.")
         }
@@ -167,9 +189,13 @@ extension Engines {
     }
 
     private func syncTeXRecords(
-        build: TeXBuild, arguments: (String) -> [String]
+        build: TeXNavigation, arguments: (String) -> [String]
     ) async throws -> [[String: String]] {
-        guard let pdf = build.pdf, let map = build.syncTeX else { return [] }
+        try Scratch.validate(build.root)
+        guard build.capturedPaths.contains(build.root), build.projectPath.hasPrefix("/") else {
+            throw EngineError.invalidInput("This build has no matching SyncTeX map.")
+        }
+        let pdf = build.pdf, map = build.syncTeX
         let job = ((build.root as NSString).lastPathComponent as NSString).deletingPathExtension
         let scratch = try Scratch(files: [job + ".pdf": pdf, job + ".synctex.gz": map])
         defer { scratch.remove() }
@@ -303,7 +329,7 @@ private func recommendTeXRepairs(_ diagnostics: [EngineDiagnostic], files: [Stri
             repair = TeXRepair(summary: "Check the command spelling or its required package.", location: location, edit: nil)
             if let location, let data = files[location.path], data.count <= 2 * 1024 * 1024,
                let source = String(data: data, encoding: .utf8) {
-                let lines = source.components(separatedBy: .newlines)
+                let lines = source.components(separatedBy: "\n")
                 if lines.indices.contains(location.line - 1) {
                     let original = lines[location.line - 1]
                     let matches = commands.matches(in: original, range: NSRange(original.startIndex..., in: original))

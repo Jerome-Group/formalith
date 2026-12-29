@@ -76,6 +76,7 @@ struct CommandService: Sendable {
     var owner = "headless"
     var selection: UUID?
     var jobs: [String] = []
+    var prepare: @MainActor @Sendable () throws -> Void = {}
 
     func handle(_ request: Invocation) async -> Reply {
         do { return try await execute(request) }
@@ -196,7 +197,7 @@ struct CommandService: Sendable {
             }
             let mark = try Annotation(passage: source.reference(page: page, quote: args.required("quote")), idea: args.required("text"))
             return try saved(Record(id: op, title: "\(source.title) · p. \(page)", content: .annotation(mark), goals: goal.map { [$0] } ?? []))
-        case "calculate", "run":
+        case "calculate", "run", "fix-build":
             return try await executeOnce(request, args: args, goal: goal)
         case "lean-goals":
             let source = try item()

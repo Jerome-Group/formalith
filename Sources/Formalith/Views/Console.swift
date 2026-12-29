@@ -7,6 +7,7 @@ struct Console: View {
     @ObservedObject var session: ProjectSession
     var repair: (TeXRepair.LineEdit) -> Void
     @State private var log = false
+    @State private var historic: [EngineDiagnostic] = []
     private var current: (Saved, ResultRecord)? { desk.state.results(for: item.id).first }
 
     var body: some View {
@@ -15,7 +16,14 @@ struct Console: View {
                 SectionTitle(item.kind == .lean ? "Proof state" : item.kind == .manuscript ? "Build" : "Output")
                 if session.inspecting { ProgressView().controlSize(.mini); Button("Stop") { session.cancelInspection() } }
                 Spacer()
-                if item.kind == .manuscript { Toggle("Log", isOn: $log).toggleStyle(.button).controlSize(.small) }
+                if item.kind == .manuscript {
+                    if current?.1.state == .failed {
+                        Button("Fix build") { log = false; session.repair(item.id, desk: desk) }
+                            .help("Try up to three command spelling corrections and rebuild before saving.")
+                            .disabled(session.job != nil).controlSize(.small)
+                    }
+                    Toggle("Log", isOn: $log).toggleStyle(.button).controlSize(.small)
+                }
                 Menu("History") {
                     ForEach(desk.state.results(for: item.id), id: \.0.id) { saved, result in
                         Button("\(result.started.formatted()) · \(result.state.rawValue)") { desk.visit(.item(saved.id)) }
@@ -30,10 +38,11 @@ struct Console: View {
                     if log, let digest = current?.1.files["build.log"], let data = try? desk.library?.vault.data(digest) {
                         OutputText(text: String(decoding: data, as: UTF8.self))
                     } else if let (saved, result) = current {
-                        if session.actual?.id == saved.id, let output = session.latest {
-                            ForEach(Array(output.diagnostics.prefix(50).enumerated()), id: \.offset) { _, info in
-                                diagnostic(info, stale: result.input?.revision != item.revision || desk.dirty.contains(item.id))
-                            }
+                        let live = session.actual?.id == saved.id ? session.latest : nil
+                        ForEach(Array((live?.diagnostics ?? historic).prefix(50).enumerated()), id: \.offset) { _, info in
+                            diagnostic(info, stale: result.input?.revision != item.revision || desk.dirty.contains(item.id))
+                        }
+                        if let output = live {
                             if let tex = output.tex, !tex.succeeded {
                                 ForEach(Array(tex.repairs.enumerated()), id: \.offset) { _, plan in
                                     Text(plan.summary)
@@ -55,6 +64,15 @@ struct Console: View {
                 }.padding(11).frame(maxWidth: .infinity, alignment: .leading)
             }
         }.background(Color.parchment)
+            .task(id: current?.0.revision) {
+                historic = []
+                guard current?.0.id != session.actual?.id, let lib = desk.library,
+                      let digest = current?.1.files["diagnostics.json"] else { return }
+                let saved = try? await Task.detached {
+                    try Codec.decode([EngineDiagnostic].self, lib.vault.data(digest))
+                }.value
+                if !Task.isCancelled { historic = saved ?? [] }
+            }
     }
 
     private func diagnostic(_ info: EngineDiagnostic, stale: Bool = false) -> some View {
@@ -103,22 +121,21 @@ struct ManuscriptPreview: View {
     var item: Saved
     @ObservedObject var session: ProjectSession
     @ObservedObject var reader: ReaderController
-    private var runs: [ResultRecord] { desk.state.results(for: item.id).map(\.1) }
-    private var latestGood: ResultRecord? { runs.first { $0.state == .completed && $0.files["manuscript.pdf"] != nil } }
-    private var partial: ResultRecord? { runs.first?.files["partial.pdf"] != nil ? runs.first : nil }
-    private var visible: ResultRecord? { session.partial ? (partial ?? latestGood) : (latestGood ?? partial) }
+    private var builds: BuildPreview { BuildPreview(desk.state.results(for: item.id)) }
+    private var visible: ResultRecord? { builds.visible(preferPartial: session.partial) }
+    private var failed: Bool { desk.state.results(for: item.id).first?.1.state == .failed }
     private var digest: String? { visible?.files["manuscript.pdf"] ?? visible?.files["partial.pdf"] }
     private var stale: Bool { visible?.input?.revision != item.revision || desk.dirty.contains(item.id) }
 
     var body: some View {
         VStack(spacing: 0) {
             if let value = visible, let digest {
-                if stale || value.state != .completed || partial != nil {
+                if failed || stale || value.state != .completed || builds.partial != nil {
                     HStack {
                         if value.state != .completed { Badge("Partial PDF", .rust) }
-                        else if stale { Badge("Last successful build", .rust) }
+                        else if stale || failed { Badge("Last successful build", .rust) }
                         Spacer()
-                        if partial != nil, latestGood != nil {
+                        if builds.partial != nil, builds.good != nil {
                             Button(session.partial ? "Last good" : "Partial") { session.partial.toggle() }.buttonStyle(.link)
                         }
                     }.padding(.horizontal, 8).frame(height: 28).background(Color.margin)
@@ -154,14 +171,16 @@ struct ManuscriptPreview: View {
 
     private func hook() {
         let projectID = item.id
+        let result = visible, input = item
         let target = visible?.input?.revision
         reader.onDoubleClick = { [weak session, weak desk] page, x, y in
-            guard let desk, let session, let build = session.latest?.tex, let target, session.version == target,
+            guard let desk, let session, let result, let target, input.revision == target,
                   desk.state.current[projectID]?.revision == target && !desk.dirty.contains(projectID) else {
                 desk?.tell("Build the current revision to enable source navigation.")
                 return
             }
-            desk.perform("Sync to source") { _ in
+            desk.perform("Sync to source") { lib in
+                let build = try await Task.detached { try result.navigation(input, library: lib) }.value
                 guard let location = try await Device.engines.pdfToTeX(build: build, page: page, x: x, y: y) else {
                     throw Problem.message("This point has no matching source location.")
                 }

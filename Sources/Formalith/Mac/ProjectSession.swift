@@ -143,7 +143,7 @@ final class ProjectSession: ObservableObject {
                 version = input.revision
                 latest = output
                 if project.language == .manuscript {
-                    partial = !output.result.files.keys.contains("manuscript.pdf") && output.result.files["partial.pdf"] != nil
+                    partial = false
                     if !automatic { showing = .split }
                     footer = output.result.state != .completed
                 } else {
@@ -152,6 +152,36 @@ final class ProjectSession: ObservableObject {
                 desk.tell("\(output.result.action) · \(output.result.state.rawValue)")
             }
             job = jobID
+        }
+    }
+
+    func repair(_ id: UUID, desk: Desk) {
+        guard job == nil else { return }
+        auto?.cancel()
+        nextBuild = false
+        issue = nil
+        footer = true
+        job = desk.perform("Fix build", record: id, finish: { [self] in
+            job = nil
+            if nextBuild { nextBuild = false; queueBuild(id, desk: desk) }
+        }) { [self] library in
+            let input = try library.get(id)
+            let output = try await Runner(library).repair(input, review: AgentOptions.load().reviewChanges) {
+                guard !desk.quitting && desk.library === library else { throw CancellationError() }
+                try desk.flush()
+            }
+            let current = try library.get(id)
+            if current.revision == output.result.input?.revision {
+                filesAtLaunch = current.record.content.project?.files
+                desk.accept(current)
+            }
+            actual = try desk.add(output.record, author: "Tool", navigate: false)
+            version = output.result.input?.revision ?? input.revision
+            latest = output
+            partial = false
+            showing = .split
+            desk.tell(output.result.output.components(separatedBy: "\n").first ?? "Repair finished")
+            await desk.refresh()
         }
     }
 

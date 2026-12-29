@@ -62,7 +62,7 @@ public struct ToolRun: Sendable {
     public var standardError: String { String(decoding: stderr, as: UTF8.self) }
 }
 
-public struct SourceLocation: Equatable, Sendable {
+public struct SourceLocation: Codable, Equatable, Sendable {
     public let path: String
     /// One-based source line.
     public let line: Int
@@ -76,8 +76,8 @@ public struct SourceLocation: Equatable, Sendable {
     }
 }
 
-public struct EngineDiagnostic: Equatable, Sendable {
-    public enum Severity: String, Sendable {
+public struct EngineDiagnostic: Codable, Equatable, Sendable {
+    public enum Severity: String, Codable, Sendable {
         case error, warning, information
     }
 

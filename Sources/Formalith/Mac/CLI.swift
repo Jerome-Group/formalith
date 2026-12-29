@@ -23,6 +23,7 @@ enum CLI {
     export ID NEW_DIRECTORY [--format original|json|bib|ris|pdf|reviewPDF|overleaf|bundle]
     Bundles include all inputs by default. Select files with --inputs JSON_ARRAY
     annotate SOURCE_ID --page N --quote TEXT --text IDEA [--goal ID]
+    fix-build PROJECT_ID --base HASH [--review]
     calculate EXPRESSION [--goal ID] | run PROJECT_ID --base HASH [--kernel NAME]
     For Lean new/edit, set --declaration NAME and optionally --target TYPE
     Link a new project to --source ID [--revision HASH] [--block ID | --page N]
@@ -80,7 +81,7 @@ enum CLI {
             defer { withExtendedLifetime(lease) {} }
             _ = try library.reconcile()
             let service = CommandService(library: library, instance: lease.instance)
-            guard ["run", "calculate", "ask", "lean-goals", "backup", "import", "exchange", "merge"].contains(request.command) else {
+            guard ["run", "calculate", "fix-build", "ask", "lean-goals", "backup", "import", "exchange", "merge"].contains(request.command) else {
                 return await service.handle(request)
             }
             let job = CommandJob(service, request)

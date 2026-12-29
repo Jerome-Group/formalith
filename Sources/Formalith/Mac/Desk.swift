@@ -360,7 +360,10 @@ final class Desk: ObservableObject {
             default: break
             }
             let service = CommandService(library: library, instance: writer.instance, owner: "desktop",
-                                         selection: location.screen.record, jobs: jobs.map { $0.id.uuidString })
+                                         selection: location.screen.record, jobs: jobs.map { $0.id.uuidString }, prepare: { [weak self] in
+                guard let self, !self.quitting, self.library === library else { throw CancellationError() }
+                try self.flush()
+            })
             if ["doctor", "observe", "validate", "receipt", "list", "show", "history", "context", "search", "models"].contains(request.command) {
                 return await service.handle(request)
             }

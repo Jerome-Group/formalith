@@ -97,9 +97,10 @@ final class EnginesTests: XCTestCase {
         XCTAssertTrue(result.succeeded, result.run.standardError)
         XCTAssertNotNil(result.latexmkVersion)
         XCTAssertNotNil(result.texEngineVersion)
-        let match = try await engine.texToPDF(build: result, path: "manuscript/notes/chapter.tex", line: 1)
+        let map = try XCTUnwrap(result.navigation)
+        let match = try await engine.texToPDF(build: map, path: "manuscript/notes/chapter.tex", line: 1)
         let page = try XCTUnwrap(match)
-        let source = try await engine.pdfToTeX(build: result, page: page.page, x: page.x, y: page.y)
+        let source = try await engine.pdfToTeX(build: map, page: page.page, x: page.x, y: page.y)
         XCTAssertEqual(source?.path, "manuscript/notes/chapter.tex")
         XCTAssertEqual(source?.line, 1)
     }

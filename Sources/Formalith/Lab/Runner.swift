@@ -50,16 +50,7 @@ struct Runner: Sendable {
         switch project.language {
         case .manuscript:
             let build = try await engines.compileTeX(files: files, root: project.root, limits: .init(timeout: 120))
-            var outputs: [String: Data] = [:]
-            outputs[build.succeeded ? "manuscript.pdf" : "partial.pdf"] = build.pdf
-            outputs["manuscript.synctex.gz"] = build.syncTeX
-            outputs["build.log"] = build.log?.utf8Data
-            let versions = ["latexmk": build.latexmkVersion, "TeX": build.texEngineVersion].compactMapValues { $0 }
-            var result = try output(action: "LaTeX build", source: text, run: build.run, success: build.succeeded,
-                                    diagnostics: build.diagnostics, value: build.succeeded ? "PDF compiled" : "Build failed",
-                                    versions: versions, files: outputs, goals: tasks, title: title, input: input)
-            result.tex = build
-            return result
+            return try texResult(build: build, item: item)
         case .script, .sage:
             let experiment = try Experiment.read(project)
             let language: ScriptLanguage = project.language == .sage ? .sage : .python
@@ -156,7 +147,7 @@ struct Runner: Sendable {
         var versions: [String: String]
     }
 
-    private func output(action: String, source: String, run: ToolRun, success: Bool,
+    func output(action: String, source: String, run: ToolRun, success: Bool,
                         diagnostics: [EngineDiagnostic], value: String, versions: [String: String],
                         files: [String: Data], goals: [UUID], title: String,
                         input: Reference? = nil, incomplete: Bool = false) throws -> RunOutput {
@@ -171,6 +162,8 @@ struct Runner: Sendable {
             if $0.contains("=/") { return String($0.prefix(while: { $0 != "=" })) + "=<scratch>" }
             return $0
         }, exit: String(describing: run.outcome), stdout: run.stdout, stderr: run.stderr, versions: versions)
+        var files = files
+        if !diagnostics.isEmpty { files["diagnostics.json"] = try Codec.encode(diagnostics) }
         let receipt = try library.vault.put(Codec.encode(execution))
         let environment = versions.keys.sorted().compactMap { key in versions[key].map { "\(key) \($0)" } }.joined(separator: "\n")
         let record = try ResultRecord(input: input, source: source, action: action, started: run.startedAt,
