@@ -65,6 +65,8 @@ final class Desk: ObservableObject {
     }
     @Published var excludedContext: Set<UUID> = []
     @Published var readingPages = [UUID: Int]()
+    var readingViewport: ((Reference) -> ReadingViewport?)?
+    var returningViewport: ReadingViewport?
 
     var openMaterial: Reference? {
         guard access == .full, attachment == nil, extraContext.isEmpty, retryOf == nil, let item = selected,
@@ -306,6 +308,8 @@ final class Desk: ObservableObject {
                 excludedContext = []
                 activeBlock = nil
                 readingPages = [:]
+                readingViewport = nil
+                returningViewport = nil
                 unsent = [:]
                 chatPositions = [:]
                 retryOf = nil

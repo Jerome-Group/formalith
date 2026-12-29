@@ -294,6 +294,42 @@ final class WorkspaceAgentTests: XCTestCase {
         XCTAssertEqual(desk.nextContext.selection, note.ref)
     }
 
+    @MainActor func testPracticeLinkReturnsToTheExistingPDFVisit() throws {
+        let section = SourceUnit(title: "Sums", first: 2, last: 2)
+        let source = Source(filename: "notes.pdf", original: try library.vault.put(Data("edition".utf8)),
+                            pages: 3, units: [section])
+        let book = try library.save(Record(title: "Notes", content: .source(source)))
+        let page = book.reference(page: 2, unit: section.id)
+        let exercise = Exercise(prompt: "Find the sum.", source: page)
+        let problem = try library.save(Record(title: "Sum", content: .exercise(exercise)))
+        let desk = Desk()
+        desk.library = library
+        desk.state = try library.read()
+        desk.visit(.item(book.id), anchor: book.reference(page: 1))
+        desk.readingPages[book.id] = 2
+        let point = CGPoint(x: 42, y: 390)
+        desk.readingViewport = { ref in
+            guard ref == page else { return nil }
+            return ReadingViewport(page: 2, point: point, fit: nil, scale: 2.03, paired: true, continuous: false)
+        }
+        desk.visit(.item(problem.id))
+        desk.follow(page)
+        XCTAssertEqual(desk.location.anchor?.page, 2)
+        let returned = try XCTUnwrap(desk.returningViewport)
+        XCTAssertEqual(returned.scale, 2.03)
+        XCTAssertEqual(returned.point, point)
+        XCTAssertTrue(returned.paired)
+        XCTAssertFalse(returned.continuous)
+        XCTAssertEqual(desk.forwardStack.last?.destination.screen, .item(problem.id))
+        desk.forward()
+        XCTAssertEqual(desk.selected?.id, problem.id)
+        let exact = book.reference(page: 2, unit: section.id, quote: "Proof")
+        desk.follow(exact)
+        XCTAssertNil(desk.returningViewport)
+        XCTAssertEqual(desk.location.anchor, exact)
+        XCTAssertEqual(desk.backStack.last?.destination.screen, .item(problem.id))
+    }
+
     @MainActor func testFilingPDFKeepsExactChatEditionAndReaderBackPosition() async throws {
         let left = SourceUnit(title: "2.1 Rings", first: 1, last: 3)
         let right = SourceUnit(title: "2.2 Exercises", first: 3, last: 3)

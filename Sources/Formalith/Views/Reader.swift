@@ -44,7 +44,7 @@ struct ReaderPage: View {
                     if outline { unitList.frame(width: 175); Divider() }
                     ZStack(alignment: .top) {
                         PDFSurface(reader: reader, passageAction: act)
-                            .onChange(of: readingFit, initial: true) { _, mode in reader.choose(mode) }
+                            .onChange(of: readingFit) { _, mode in reader.choose(mode) }
                             .onChange(of: marks, initial: true) { _, values in reader.updateMarks(values) }
                         if reader.document == nil && reader.error == nil { ProgressView().padding() }
                         if let error = reader.error {
@@ -357,7 +357,19 @@ struct ReaderPage: View {
                     .flatMap { $0.record == item.id && $0.page == start ? item.readingLocation(for: $0) : nil }
                 let anchor = desk.location.anchor.flatMap { item.readingLocation(for: $0) } ?? stored
                 desk.readingPages[item.id] = anchor?.page ?? max(1, start)
-                reader.load(data, page: start, anchor: anchor.map(item.readingAnchor))
+                var viewport: ReadingViewport?
+                if desk.location.screen == .item(item.id) {
+                    if desk.location.anchor?.sourceDigest == asset, desk.returningViewport?.page == anchor?.page {
+                        viewport = desk.returningViewport
+                    }
+                    desk.returningViewport = nil
+                    desk.readingViewport = { [weak reader, id = item.id] ref in
+                        guard ref.record == id, ref.sourceDigest == asset, ref.page == reader?.page else { return nil }
+                        return reader?.viewport
+                    }
+                }
+                if viewport == nil { reader.choose(readingFit) }
+                reader.load(data, page: start, anchor: anchor.map(item.readingAnchor), viewport: viewport)
                 reader.updateMarks(marks)
             } else if ["txt","md","tex","csv","org","rst"].contains((source.filename as NSString).pathExtension.lowercased()) {
                 loadedText = String(data: data, encoding: .utf8)
