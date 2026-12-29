@@ -208,6 +208,51 @@ final class WorkspaceAgentTests: XCTestCase {
         XCTAssertFalse(plan.outline(includeReferences: false).contains(first.id.uuidString))
     }
 
+    func testReviewedPlanCanFileTheInitiatingChatOnlyAtItsReviewedRevision() throws {
+        let turnID = UUID()
+        let plan = Record(title: "Panel counts", content: .goal(Goal()))
+        let change = try library.submit(plan, target: nil, explanation: "Make a plan", role: "plan", turn: turnID, review: true)
+        let turn = Turn(id: turnID, mode: .teach, question: "Teach me", answer: "Start here", status: .finished,
+                        changes: [.init(change, reason: "Plan")])
+        let chat = try library.save(Record(title: "Start", content: .conversation(Dialogue(turns: [turn]))))
+        let state = try library.read()
+        XCTAssertNil(state.current[plan.id])
+        XCTAssertTrue(chat.record.goals.isEmpty)
+        XCTAssertEqual(state.startingChat(for: change), chat)
+        var renamed = chat.record
+        renamed.title = "Newer title"
+        let next = try library.save(renamed, base: chat.revision)
+        XCTAssertThrowsError(try library.review(change, accept: true, fileChat: chat.ref))
+        XCTAssertNil(try library.read().current[plan.id])
+        XCTAssertEqual(try library.review(change, accept: true, fileChat: next.ref)?.record, plan)
+        let filed = try library.get(chat.id)
+        XCTAssertEqual(filed.record.goals, [plan.id])
+        XCTAssertEqual(filed.record.title, renamed.title)
+        XCTAssertEqual(filed.record.content, chat.record.content)
+        XCTAssertEqual(filed.parents, [next.revision])
+        XCTAssertEqual(try library.read().records(.conversation, goal: plan.id).map(\.id), [chat.id])
+    }
+
+    func testExplicitListDoesNotCreateAnExtraDraftOrSubject() async throws {
+        var q = Question(chat: UUID(), text: "Create a goal and save one exercise. No other changes.", mode: .example, options: AgentOptions(access: .full))
+        XCTAssertFalse(q.retainDraft)
+        XCTAssertFalse(q.allowsTool("save_note"))
+        XCTAssertTrue(q.allowsTool("organize_study"))
+        XCTAssertTrue(q.allowsTool("save_exercise"))
+        let manifest = try ContextRequest().assemble(in: library, state: library.read())
+        let tools = WorkspaceTools(library: library, task: q.id, context: manifest, mode: q.mode, options: q.options, hooks: AgentHooks(), question: q)
+        let setup = try await call(tools, "organize_study", ["goal": "Flags", "subject": "Algebra", "subfield": "Groups",
+                                                              "steps": "Identify a line", "objective": "Count flags", "why": "Plan"])
+        XCTAssertTrue(setup.success, setup.text)
+        let extra = try await call(tools, "save_note", ["title": "Extra", "text": "Unrequested"])
+        XCTAssertFalse(extra.success)
+        XCTAssertTrue(try library.read().records(.subject).isEmpty)
+        XCTAssertTrue(try library.read().records(.note).isEmpty)
+        q.text = "Save a definition under the subject Algebra. Nothing else."
+        XCTAssertTrue(q.allowsTool("save_note"))
+        XCTAssertFalse(q.retainDraft)
+    }
+
     func testExclusionSurvivesSearchReadAndEditWithWorkspaceAccess() async throws {
         let marker = "FibreCardinality"
         let block = Block(text: marker + " private entry")
