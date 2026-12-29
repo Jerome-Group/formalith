@@ -41,6 +41,25 @@ final class ModelSelectionTests: XCTestCase {
         XCTAssertEqual(selected(reopened), options.main)
     }
 
+    func testWritingChoicesAreSeparateFromTheComposerAndDoNotOverrideAnAPIAccount() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var options = AgentOptions(suggestionsModel: "gpt-6-luna", suggestionEffort: "low")
+        XCTAssertEqual(options.forWriting(defaults).suggestions, ModelPick(model: "gpt-6.2-sol", effort: "low"))
+        defaults.set("custom", forKey: "editor.model")
+        defaults.set("high", forKey: "editor.effort")
+        var editor = options.forWriting(defaults)
+        XCTAssertEqual(editor.suggestions, ModelPick(model: "custom", effort: "high"))
+        XCTAssertEqual(options.suggestions.model, "gpt-6-luna")
+        editor.overrideSuggestions(model: "other", effort: nil)
+        XCTAssertEqual(editor.suggestions, ModelPick(model: "other"))
+        options.route = .openAICompatible(.openAI)
+        options.suggestionsModel = "private"
+        options.suggestionEffort = nil
+        XCTAssertEqual(options.forWriting(defaults).suggestions, ModelPick(model: "private"))
+    }
+
     func testSingleRequestDoesNotInheritAnIncompatibleEffortOrAlterSuggestionModel() {
         var options = AgentOptions(model: "old", effort: "high", suggestionsModel: "drafts", suggestionEffort: "low")
         options.applyModels(workspace: UUID(), chat: UUID(), project: nil, goal: nil, model: "new")
