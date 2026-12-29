@@ -57,6 +57,52 @@ final class UsageTests: XCTestCase {
         }
     }
 
+    func testProjectPriceIncludesItsCreationAndEditorButCountsOnlyOnce() throws {
+        let work = Project(language: .script, root: "test.py", files: ["test.py": .text("print(1)")])
+        let created = Saved(record: Record(title: "Enumeration", content: .project(work)), revision: "a", date: .now, author: "Agent")
+        let row = TokenUsage(model: "gpt-6.2-sol", input: 8991, cached: 6414, writes: 0, output: 572, reasoning: 27)
+        let run = UsageEntry(id: UUID(), purpose: .answer, route: .subscription, samples: [row], status: "finished")
+        let turn = Turn(id: run.id, mode: .example, question: "Count lines", status: .finished, usage: run,
+                        changes: [.init(created, reason: "Project"), .init(created, reason: "Edit")])
+        let chat = Saved(record: Record(title: "Lines", content: .conversation(Dialogue(turns: [turn]))),
+                         revision: "b", date: .now, author: "You")
+        let insertion = UsageEntry(id: UUID(), purpose: .insertion, route: .api, material: created.id,
+                                   samples: [.init(model: "gpt-6-luna", input: 20, output: 2)], status: "finished")
+        var state = LibraryState()
+        state.current = [chat.id: chat, created.id: created]
+        let report = UsageReport(state: state, local: [insertion, run])
+        let project = try XCTUnwrap(report.group(created.id))
+        XCTAssertEqual(project.totals.total, 9585)
+        XCTAssertEqual(report.workspace.total, project.totals.total)
+        XCTAssertEqual(report.group(chat.id)?.totals.total, 9563)
+        XCTAssertEqual(project.totals.suggestions, 1)
+        let value = try XCTUnwrap(turn.recordedUsage.map(UsageTotals.init))
+        XCTAssertEqual(try XCTUnwrap(value.equivalentUSD), 0.0115154, accuracy: 1e-10)
+        XCTAssertTrue(value.priceLabel.contains("0.01152"))
+        XCTAssertTrue(value.tokenLabel.contains("tokens"))
+        XCTAssertTrue(value.splitLabel.contains("in"))
+        XCTAssertTrue(value.splitLabel.contains("out"))
+        XCTAssertFalse(UsageTotals(insertion).priceLabel.contains("$0.00 "))
+        XCTAssertEqual(report.totals(for: project, route: .api).total, 22)
+        XCTAssertEqual(report.totals(for: project, route: .subscription).total, 9563)
+    }
+
+    func testLegacyTotalsAndPartialEstimatesDoNotInventReportedSplits() throws {
+        let old = Turn(mode: .teach, question: "Why?", status: .finished, provider: "Codex · gpt-6.2-sol · low", reportedTokens: 160)
+        let totals = UsageTotals(try XCTUnwrap(old.recordedUsage))
+        XCTAssertTrue(totals.splitLabel.contains("unavailable"))
+        XCTAssertTrue(totals.priceLabel.contains("assumed"))
+        var unknown = old
+        unknown.provider = "API · custom"
+        let missing = UsageTotals(try XCTUnwrap(unknown.recordedUsage))
+        XCTAssertTrue(missing.priceLabel.contains("unavailable"))
+        var mixed = totals
+        mixed.add(try XCTUnwrap(unknown.recordedUsage))
+        XCTAssertTrue(mixed.priceLabel.contains("partial"))
+        let draft = Turn(mode: .discuss, question: "Save for later", status: .finished)
+        XCTAssertNil(draft.recordedUsage)
+    }
+
     func testPartialCounterAndUnsupportedModelRemainVisible() throws {
         let entry = UsageEntry(id: UUID(), purpose: .answer, route: .subscription,
                                samples: [TokenUsage(model: "gpt-6.3-astra", total: 123), TokenUsage(model: "unknown")],
