@@ -41,9 +41,9 @@ private final class ApplicationDelegate: NSObject, NSApplicationDelegate {
             alert.runModal()
             return .terminateCancel
         }
-        if !desk.jobs.isEmpty {
+        if !desk.jobs.isEmpty || ProjectSession.hasWorkers || desk.loading {
             let alert = NSAlert()
-            alert.messageText = "Stop \(desk.jobs.count) running tasks and quit?"
+            alert.messageText = "Stop running work and quit?"
             alert.informativeText = "Formalith will wait for active tools to stop and save their outcomes."
             alert.addButton(withTitle: "Keep Working")
             alert.addButton(withTitle: "Stop and Quit")
@@ -113,6 +113,8 @@ private struct DeskCommands: Commands {
             Button("Settings…") { openWindow(id: "desk"); desk.visit(.settings) }.keyboardShortcut(",")
         }
         CommandGroup(replacing: .saveItem) {
+            Button("Close Window") { desk.attempt { try desk.closeWindow() } }
+                .keyboardShortcut("w")
             Button("Save Now") { desk.attempt { try desk.flush(); desk.tell("Saved") } }
                 .keyboardShortcut("s").disabled(desk.library == nil)
         }

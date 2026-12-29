@@ -37,7 +37,8 @@ enum CLI {
     ask and context: --source ID [--revision HASH] [--unit ID --page N | --file NAME | --block ID]
                      --include ID,ID --exclude ID,ID
     trace CHAT_ID TURN_ID | review PROPOSAL_ID accept|decline --base HASH
-    window fit | window WIDTH HEIGHT | select ID | jobs | cancel JOB_ID | models
+    window show|close|fullscreen|normal|fit | window WIDTH HEIGHT
+    select ID | jobs | cancel JOB_ID | models
 
     Keep the operation ID for retry or receipt lookup. Both run and lean-goals execute the
     selected code on this Mac. Inspect the saved result state and diagnostics.

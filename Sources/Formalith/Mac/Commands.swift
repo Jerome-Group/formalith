@@ -70,6 +70,7 @@ struct Observation: Codable {
     var selection: UUID?
     var layout: WorkspaceLayout?
     var fullScreen: Bool?
+    var windowVisible = false
     var jobs: [String] = []
 }
 
@@ -80,6 +81,7 @@ struct CommandService: Sendable {
     var selection: UUID?
     var layout: WorkspaceLayout?
     var fullScreen: Bool?
+    var windowVisible = false
     var jobs: [String] = []
     var prepare: @MainActor @Sendable () throws -> Void = {}
 
@@ -120,7 +122,7 @@ struct CommandService: Sendable {
             let available = Dictionary(uniqueKeysWithValues: state.waiting.keys.map { ($0.uuidString, state.current[$0]?.revision ?? "unavailable") })
             return try .success(Observation(workspace: library.id, instance: instance, owner: owner, root: library.root.path,
                                            records: state.current.count, pending: state.pending, readableWhilePending: available, conflicts: Array(state.conflicts.keys),
-                                           review: state.reviewSteps.count, tools: Device.installed, selection: selection, layout: layout, fullScreen: fullScreen, jobs: jobs))
+                                           review: state.reviewCount, tools: Device.installed, selection: selection, layout: layout, fullScreen: fullScreen, windowVisible: windowVisible, jobs: jobs))
         case "backup":
             let directory = try args.url(args.argument(1))
             return try .success(library.vault.copy(to: directory, referencedOnly: args.values.contains("--referenced-only")))

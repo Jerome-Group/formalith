@@ -12,6 +12,7 @@ final class Desk: ObservableObject {
     @Published var lastDocument: UUID?
     @Published var viewport = CGSize(width: 1600, height: 970)
     @Published var focusMode = false
+    var reopenWindow: (() -> Void)?
     var inspector: Inspector { get { layout.inspector } set { layout.inspector = newValue } }
     var unsent: [ComposerKey: UnsentMessage] = [:]
     @Published var panel: Panel?
@@ -345,6 +346,10 @@ final class Desk: ObservableObject {
             switch request.command {
             case "window":
                 let width = try args.argument(1)
+                if ["show", "close", "fullscreen", "normal"].contains(width) {
+                    try await changeWindow(width)
+                    return try .success(["visible": windowVisible, "fullScreen": fullScreen])
+                }
                 if width == "fit" { try fitWindow() }
                 else {
                     guard let x = Int(width), let y = Int(try args.argument(2)) else {
@@ -358,8 +363,7 @@ final class Desk: ObservableObject {
                 let id = try args.id(args.argument(1))
                 guard state.current[id] != nil else { throw Problem.message("Unknown record in the active workspace.") }
                 visit(.item(id))
-                NSApp.activate(ignoringOtherApps: true)
-                NSApp.windows.first(where: { $0.canBecomeMain })?.makeKeyAndOrderFront(nil)
+                try await changeWindow("show")
                 return try .success(["selection": id.uuidString])
             case "jobs":
                 return try .success(jobs.map { ["id": $0.id.uuidString, "label": $0.label] })
@@ -371,7 +375,7 @@ final class Desk: ObservableObject {
             default: break
             }
             let service = CommandService(library: library, instance: writer.instance, owner: "desktop",
-                                         selection: location.screen.record, layout: display, fullScreen: fullScreen, jobs: jobs.map { $0.id.uuidString }, prepare: { [weak self] in
+                                         selection: location.screen.record, layout: display, fullScreen: fullScreen, windowVisible: windowVisible, jobs: jobs.map { $0.id.uuidString }, prepare: { [weak self] in
                 guard let self, !self.quitting, self.library === library else { throw CancellationError() }
                 try self.flush()
             })

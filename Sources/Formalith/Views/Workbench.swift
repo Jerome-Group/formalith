@@ -2,6 +2,7 @@ import SwiftUI
 
 struct Workbench: View {
     @EnvironmentObject private var desk: Desk
+    @Environment(\.openWindow) private var openWindow
     @AppStorage("interface.font") private var interfaceSize = TextSize.interface
     @State private var dropTarget = false
 
@@ -30,6 +31,10 @@ struct Workbench: View {
                     if size.width > 0 && size.height > 0 && size != desk.viewport { desk.viewport = size }
                 }
             }
+        }
+        .onAppear {
+            let open = openWindow
+            desk.reopenWindow = { open(id: "desk") }
         }
         .onChange(of: desk.arrangement) { _, _ in desk.saveArrangement() }
         .overlay {

@@ -127,10 +127,46 @@ extension Desk {
             NSApp.windows.first(where: { $0.canBecomeMain && $0.contentView != nil })
     }
 
-    var fullScreen: Bool { mainWindow?.styleMask.contains(.fullScreen) == true }
+    var fullScreen: Bool { windowVisible && mainWindow?.styleMask.contains(.fullScreen) == true }
+
+    var windowVisible: Bool { mainWindow?.isVisible == true && mainWindow?.isMiniaturized == false }
+
+    func closeWindow() throws {
+        guard let window = mainWindow else { return }
+        guard window.attachedSheet == nil else { throw Problem.message("Finish the open dialog before closing this window.") }
+        try flush()
+        saveArrangement()
+        window.performClose(nil)
+    }
+
+    func changeWindow(_ mode: String) async throws {
+        if mode == "close" {
+            if mainWindow?.isVisible == true || mainWindow?.isMiniaturized == true { try closeWindow() }
+        } else {
+            NSApp.activate(ignoringOtherApps: true)
+            if mainWindow?.isMiniaturized == true { mainWindow?.deminiaturize(nil) }
+            if !windowVisible { reopenWindow?() }
+            mainWindow?.makeKeyAndOrderFront(nil)
+        }
+        var toggled = false
+        let deadline = ContinuousClock.now + .seconds(4)
+        while ContinuousClock.now < deadline {
+            if mode == "close" {
+                if mainWindow?.isVisible != true && mainWindow?.isMiniaturized != true { return }
+            } else if windowVisible {
+                if mode == "show" || (mode == "fullscreen") == fullScreen { return }
+                if !toggled {
+                    mainWindow?.toggleFullScreen(nil)
+                    toggled = true
+                }
+            }
+            try await Task.sleep(for: .milliseconds(40))
+        }
+        throw Problem.message("The window did not finish changing. Inspect it with observe.")
+    }
 
     func fitWindow(_ size: CGSize? = nil) throws {
-        guard let window = mainWindow, let screen = window.screen, !fullScreen else {
+        guard let window = mainWindow, windowVisible, let screen = window.screen, !fullScreen else {
             throw Problem.message("Open a workspace window outside full screen first.")
         }
         let available = screen.visibleFrame
