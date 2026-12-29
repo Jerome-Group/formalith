@@ -81,7 +81,8 @@ extension Engines {
         capturedInputs[sourcePath] = Data(source.utf8)
         let project = try Scratch(files: capturedInputs)
         defer { project.remove() }
-        let worker = try Scratch(files: ["driver.py": Data(scriptDriver.utf8)])
+        let driver = plotDriver(scriptDriver, prepareFonts: refersToPlotting(source))
+        let worker = try Scratch(files: ["driver.py": Data(driver.utf8)])
         defer { worker.remove() }
         let artifacts = try Scratch()
         defer { artifacts.remove() }
@@ -135,7 +136,8 @@ extension Engines {
         }
         let project = try Scratch(files: files)
         defer { project.remove() }
-        let worker = try Scratch(files: ["driver.py": Data(notebookDriver.utf8), "input.ipynb": notebook])
+        let driver = plotDriver(notebookDriver, prepareFonts: notebookRefersToPlotting(notebook, kernel: kernel))
+        let worker = try Scratch(files: ["driver.py": Data(driver.utf8), "input.ipynb": notebook])
         defer { worker.remove() }
         let environment = pythonEnvironment
         let python = try environment.executable("python3", configured: configuration.python)
