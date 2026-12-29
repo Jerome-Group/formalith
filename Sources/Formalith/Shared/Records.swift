@@ -1,0 +1,752 @@
+import Foundation
+
+enum Problem: LocalizedError {
+    case message(String)
+    var errorDescription: String? {
+        switch self { case .message(let detail): return detail }
+    }
+}
+
+extension String {
+    var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
+    var nonempty: String? { trimmed.isEmpty ? nil : trimmed }
+    var utf8Data: Data { Data(utf8) }
+    var shortDigest: String { String(prefix(10)) }
+    func clipped(_ count: Int) -> String {
+        let start = prefix(count)
+        return start.endIndex < endIndex ? String(start) + "…" : String(start)
+    }
+}
+
+enum Codec {
+    static func encode<T: Encodable>(_ value: T, pretty: Bool = false) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = pretty ? [.sortedKeys, .prettyPrinted, .withoutEscapingSlashes] : [.sortedKeys, .withoutEscapingSlashes]
+        encoder.dateEncodingStrategy = .iso8601
+        return try encoder.encode(value)
+    }
+
+    static func decode<T: Decodable>(_ type: T.Type, _ data: Data) throws -> T {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode(type, from: data)
+    }
+}
+
+struct Reference: Codable, Hashable, Sendable {
+    var record: UUID
+    var revision: String
+    var block: UUID?
+    var page: Int?
+    var unit: UUID?
+    var file: String?
+    var line: Int?
+    var quote = ""
+    var region: SelectionRegion?
+    var sourceDigest: String?
+    var sourceTitle: String?
+
+    var locator: String {
+        var labels = [file, line.map { "line \($0)" }, page.map { "p. \($0)" }].compactMap { $0 }
+        if let block { labels.append("§ " + block.uuidString.prefix(6)) }
+        return labels.joined(separator: " · ")
+    }
+}
+
+struct SelectionRegion: Codable, Hashable, Sendable {
+    struct Point: Codable, Hashable, Sendable {
+        var x: Double
+        var y: Double
+    }
+    var x: Double
+    var y: Double
+    var width: Double
+    var height: Double
+    var outline: [Point] = []
+    var snapshot: String?
+}
+
+struct Subject: Codable, Hashable, Sendable {
+    var code = ""
+    var parent: UUID?
+    var overview = ""
+}
+
+struct Goal: Codable, Hashable, Sendable {
+    enum Kind: String, CaseIterable, Codable, Sendable {
+        case study = "Study", research = "Research", writing = "Writing", course = "Course"
+    }
+    var kind = Kind.study
+    var parent: UUID?
+    var objective = ""
+    var notation = ""
+    var decisions = ""
+    var questions = ""
+    var progress = ""
+    var programme = ""
+    var year = ""
+    var term = ""
+    var path: [Milestone] = []
+    var primarySource: UUID?
+    var syllabus: Reference?
+    var syllabusUse: String?
+    var study: UUID?
+    var guidance = ""
+
+    var grouping: String { [programme, year, term].compactMap(\.nonempty).joined(separator: " · ") }
+}
+
+struct Milestone: Codable, Identifiable, Hashable, Sendable {
+    enum Stage: String, CaseIterable, Codable, Sendable {
+        case next = "Up next", reading = "In progress", discussed = "Discussed", revisit = "Unclear", done = "Completed"
+    }
+    var id = UUID()
+    var title: String
+    var reason = ""
+    var source: Reference?
+    var companions: [Reference]?
+    var stage = Stage.next
+    var author = "You"
+}
+
+enum CatalogRights: String, Codable, Hashable, Sendable {
+    case unknown, openAccess
+}
+
+struct CatalogEvidence: Codable, Hashable, Sendable {
+    enum Basis: String, Codable, Hashable, Sendable {
+        case observed, inferred, reported
+    }
+
+    var fields: [String]
+    var locator: String
+    var basis: Basis
+    var observedAt = Date()
+}
+
+struct CatalogBibliography: Codable, Hashable, Sendable {
+    var type: String?
+    var container: String?
+    var volume: String?
+    var issue: String?
+    var pages: String?
+    var editor: String?
+    var isbn: String?
+    var issn: String?
+}
+
+struct Source: Codable, Hashable, Sendable {
+    enum Kind: String, CaseIterable, Codable, Sendable {
+        case paper = "Paper", textbook = "Textbook", lecture = "Lecture", syllabus = "Syllabus"
+        case reference = "Reference", notes = "Notes"
+    }
+    enum Origin: String, CaseIterable, Codable, Sendable {
+        case supplied = "Imported", discovered = "Discovered"
+    }
+    var type = Kind.paper
+    var origin = Origin.supplied
+    var filename = ""
+    var original: String?
+    var authors = ""
+    var year = ""
+    var edition = ""
+    var publisher = ""
+    var doi = ""
+    var url = ""
+    var abstract = ""
+    var licence = ""
+    var provenance = ""
+    var confidence = ""
+    var pages = 0
+    var units: [SourceUnit] = []
+    var substitutions: [Substitution] = []
+    var citationKey = ""
+    var ruleVersion = 1
+    var openPDF: String?
+    var rights: CatalogRights?
+    var catalogEvidence: [CatalogEvidence]?
+    var bibliography: CatalogBibliography?
+    var citationAsset: String?
+    var transcriptions: [String: Transcription]?
+    var editionLinks: [EditionLink]?
+
+    struct EditionLink: Codable, Hashable, Sendable, Identifiable {
+        enum Route: Codable, Hashable, Sendable {
+            case automatic(Int), choose, page(Int, String), original(String)
+        }
+        var original: Reference
+        var destination: String
+        var candidates: [Int]
+        var comparison: String
+        var route: Route
+        var id: String { "\(original.sourceDigest ?? "")/\(original.page ?? 0)" }
+        var currentPage: Int? {
+            switch route {
+            case .automatic(let page), .page(let page, _): return page
+            default: return nil
+            }
+        }
+        var matched: Bool { if case .automatic = route { return true }; return false }
+    }
+
+    func link(for ref: Reference) -> EditionLink? {
+        guard ref.sourceDigest != original, ref.page != nil else { return nil }
+        return editionLinks?.first {
+            $0.destination == original && $0.original.record == ref.record &&
+                $0.original.sourceDigest == ref.sourceDigest && $0.original.page == ref.page
+        }
+    }
+
+    struct Transcription: Codable, Hashable, Sendable {
+        var original: String
+        var recognized: String?
+        var text: String
+        var label: String {
+            guard let recognized else { return "Manual transcription" }
+            return recognized == text ? "Vision OCR · check notation" : "Edited OCR"
+        }
+        var passage: String { "[\(label)]\n" + text }
+    }
+
+    func transcription(_ page: Int) -> Transcription? {
+        guard let entry = transcriptions?[String(page)], entry.original == original else { return nil }
+        return entry
+    }
+
+    mutating func transcribe(page: Int, recognized: String?, text: String?) throws {
+        guard isPDF, let original, page > 0, page <= pages else { throw Problem.message("Choose an available PDF page.") }
+        if let text {
+            guard text.nonempty != nil, text.utf8.count <= 262_144 else {
+                throw Problem.message("Enter a nonempty transcription of at most 256 KiB.")
+            }
+            if transcriptions == nil { transcriptions = [:] }
+            transcriptions?[String(page)] = Transcription(original: original, recognized: recognized, text: text)
+        } else {
+            transcriptions?.removeValue(forKey: String(page))
+            if transcriptions?.isEmpty == true { transcriptions = nil }
+        }
+    }
+
+    var isPDF: Bool { filename.lowercased().hasSuffix(".pdf") }
+    var access: String { original == nil ? "Metadata only" : "Local copy" }
+    var citation: String {
+        [authors, year, publisher, edition].compactMap(\.nonempty).joined(separator: " · ")
+    }
+}
+
+struct SourceUnit: Codable, Identifiable, Hashable, Sendable {
+    var id = UUID()
+    var title: String
+    var first: Int
+    var last: Int
+    var label: String { first == last ? "p. \(first)" : "pp. \(first)–\(last)" }
+}
+
+struct Substitution: Codable, Identifiable, Hashable, Sendable {
+    var id = UUID()
+    var original: Reference
+    var alternative: Reference
+    var reason: String
+}
+
+struct Note: Codable, Hashable, Sendable {
+    enum Kind: String, CaseIterable, Codable, Sendable {
+        case study = "Study", concept = "Concept", argument = "Argument", idea = "Idea", journal = "Research log"
+    }
+    var type = Kind.study
+    var originGoal: UUID?
+    var blocks: [Block] = [Block()]
+    var sources: [Reference] = []
+    var draft = false
+    var sessionRecord: Bool?
+}
+
+struct Block: Codable, Identifiable, Hashable, Sendable {
+    enum Role: String, CaseIterable, Codable, Sendable {
+        case paragraph = "Paragraph", heading = "Heading", equation = "Equation", definition = "Definition"
+        case theorem = "Theorem", proof = "Proof", example = "Example", question = "Question"
+        case observation = "Observation", code = "Code"
+    }
+    var id = UUID()
+    var role = Role.paragraph
+    var text = ""
+    var citations: [Reference] = []
+    var premises: [Premise] = []
+    var author = "You"
+
+    var markdown: String {
+        switch role {
+        case .paragraph: return text
+        case .heading: return "## \(text)"
+        case .equation: return "$$\n\(text)\n$$"
+        case .code: return "\u{60}\u{60}\u{60}\n\(text)\n\u{60}\u{60}\u{60}"
+        default: return "**\(role.rawValue).** \(text)"
+        }
+    }
+}
+
+struct Premise: Codable, Identifiable, Hashable, Sendable {
+    var id = UUID()
+    var reference: Reference
+    var reason: String
+    var requirement: String?
+    var basis: Basis?
+    var assessments: [Assessment] = []
+    var accepted: Assessment? { assessments.last { $0.unresolved != true } }
+    var current: Reference { accepted?.reference ?? reference }
+    struct Assessment: Codable, Hashable, Sendable {
+        var date = Date()
+        var reference: Reference
+        var evidence: String
+        var basis: Basis?
+        var unresolved: Bool?
+    }
+    struct Basis: Codable, Hashable, Sendable {
+        var step: String
+        var source: String
+        var assumptions: String
+        var goals: [Reference]
+    }
+}
+
+struct Annotation: Codable, Hashable, Sendable {
+    var passage: Reference
+    var idea = ""
+    var question = ""
+    var answer = ""
+    var conversation: UUID?
+    var turn: UUID?
+    var colour = "Amber"
+    var reply: Reference?
+    var settled: Bool?
+    var displayed: String { answer.nonempty ?? idea.nonempty ?? question }
+}
+
+enum TutorMode: String, Codable, CaseIterable, Sendable {
+    case discuss = "Discuss", teach = "Teach", hint = "Hint", example = "Example"
+    case proof = "Check a step", research = "Investigate", edit = "Edit", formalize = "Formalize"
+}
+
+struct Dialogue: Codable, Hashable, Sendable {
+    var turns: [Turn] = []
+    var mode = TutorMode.discuss
+    var study: UUID?
+    var separateStudy: Bool?
+}
+
+struct Turn: Codable, Identifiable, Hashable, Sendable {
+    enum Status: String, Codable, Sendable { case started, finished, cancelled, failed, stale }
+    var id = UUID()
+    var date = Date()
+    var mode: TutorMode
+    var question: String
+    var answer = ""
+    var passage: Reference?
+    var annotation: Reference?
+    var companions: [Reference]?
+    var status = Status.started
+    var trace = ""
+    var provider = ""
+    var reportedTokens: Int64?
+    var request: String?
+    var context: [Reference] = []
+    var tools: [String] = []
+    var changes: [Change]?
+
+    struct Change: Codable, Hashable, Sendable {
+        var original: Reference?
+        var saved: Reference
+        var title: String
+        var reason: String
+        var kind: Kind
+
+        init(_ item: Saved, from original: Reference? = nil, reason: String) {
+            self.original = item.kind == .proposal ? nil : original
+            saved = item.ref
+            title = item.title
+            kind = item.kind
+            self.reason = reason
+        }
+    }
+}
+
+struct Relation: Codable, Hashable, Sendable {
+    enum Kind: String, Codable, CaseIterable, Sendable {
+        case related = "Related", illustrates = "Illustrates", buildsOn = "Builds on", contrasts = "Contrasts with", cites = "Cites"
+    }
+    var from: Reference
+    var to: Reference
+    var kind = Kind.related
+    var tentative = false
+    var reason: String
+}
+
+struct Exercise: Codable, Hashable, Sendable {
+    var prompt = ""
+    var hints: [String] = []
+    var solution = ""
+    var attempts: [Attempt] = []
+    var source: Reference?
+    var open = true
+    var draft: Draft?
+    var working: Draft {
+        get { draft ?? Draft() }
+        set { draft = newValue }
+    }
+
+    enum Support: String, CaseIterable, Codable, Sendable {
+        case unspecified, independent, guided, solution
+        var label: String {
+            switch self {
+            case .unspecified: "Unspecified"
+            case .independent: "Unaided · self-report"
+            case .guided: "With help"
+            case .solution: "Read a solution"
+            }
+        }
+    }
+
+    struct Draft: Codable, Hashable, Sendable {
+        var work = ""
+        var support = Support.unspecified
+        var hints: [String] = []
+        var openedSolution = false
+        var previous: UUID?
+        var continuedWithHelp: Bool?
+
+        var minimum: Support {
+            if openedSolution { return .solution }
+            if !hints.isEmpty || continuedWithHelp == true { return .guided }
+            return .unspecified
+        }
+
+        var available: [Support] {
+            switch minimum {
+            case .solution: [.solution]
+            case .guided: [.guided, .solution]
+            default: Support.allCases
+            }
+        }
+
+        mutating func showHint(_ text: String) {
+            hints.append(text)
+            if !available.contains(support) { support = minimum }
+        }
+
+        mutating func showSolution() {
+            openedSolution = true
+            support = .solution
+        }
+    }
+
+    struct Attempt: Codable, Identifiable, Hashable, Sendable {
+        var id = UUID()
+        var date = Date()
+        var work: String
+        var feedback = ""
+        var question: String?
+        var source: Reference?
+        var support: Support?
+        var hints: [String]?
+        var previous: UUID?
+
+        var summary: String {
+            let how = (support ?? .unspecified).label
+            return "\(question ?? "")\nAttempt \(id) · \(how)\n\(work)"
+        }
+    }
+
+    @discardableResult
+    mutating func submit(id: UUID = UUID(), date: Date = Date()) throws -> Attempt {
+        let entry = working
+        guard prompt.nonempty != nil, entry.work.nonempty != nil else {
+            throw Problem.message("Supply the question and your argument before saving an attempt.")
+        }
+        guard entry.available.contains(entry.support) else {
+            throw Problem.message("Keep the hints or solution you opened with this attempt.")
+        }
+        let attempt = Attempt(id: id, date: date, work: entry.work, question: prompt, source: source,
+                              support: entry.support, hints: entry.hints, previous: entry.previous)
+        attempts.append(attempt)
+        draft = nil
+        return attempt
+    }
+
+    mutating func resume(_ previous: Attempt) throws {
+        guard working.work.trimmed.isEmpty else { throw Problem.message("Save your current attempt before continuing another.") }
+        var next = working
+        next.work = previous.work
+        next.previous = previous.id
+        for hint in previous.hints ?? [] where !next.hints.contains(hint) { next.showHint(hint) }
+        if previous.support == .solution { next.showSolution() }
+        if previous.support == .guided {
+            next.continuedWithHelp = true
+            if !next.available.contains(next.support) { next.support = next.minimum }
+        }
+        draft = next
+    }
+}
+
+enum FileValue: Codable, Hashable, Sendable {
+    case text(String)
+    case asset(String)
+
+    var text: String? {
+        if case .text(let value) = self { return value }
+        return nil
+    }
+}
+
+struct Project: Codable, Hashable, Sendable {
+    enum Kind: String, CaseIterable, Codable, Sendable {
+        case manuscript = "LaTeX", script = "Python", sage = "SageMath", notebook = "Notebook", lean = "Lean"
+    }
+    var language: Kind
+    var root: String
+    var files: [String: FileValue]
+    var citations: [Citation] = []
+    var basis: Reference?
+    var suppliedRun: [String: String]?
+    var declaration = ""
+    var proofTarget: String?
+    var remarks: [Remark] = []
+    var remote: Baseline?
+
+    struct Baseline: Codable, Hashable, Sendable {
+        var destination: String
+        var branch: String
+        var commit: String
+        var files: [String: String]
+    }
+
+    struct Citation: Codable, Identifiable, Hashable, Sendable {
+        var id = UUID()
+        var source: Reference
+        var key: String
+        var metadata: Reference?
+        var pinned: Bool?
+        var current: Reference { metadata ?? source }
+    }
+
+    struct Remark: Codable, Identifiable, Hashable, Sendable {
+        var id = UUID()
+        var file: String
+        var line: Int
+        var text: String
+        var quote = ""
+        var resolved = false
+    }
+}
+
+struct ResultRecord: Codable, Hashable, Sendable {
+    enum State: String, Codable, Sendable { case completed, failed, cancelled, incomplete }
+    var input: Reference?
+    var source: String
+    var action: String
+    var started = Date()
+    var finished = Date()
+    var state: State
+    var output = ""
+    var diagnostics = ""
+    var environment = ""
+    var files: [String: String] = [:]
+    var execution: String?
+    var comparison: Comparison?
+    var runRequest: String?
+
+    struct Comparison: Codable, Hashable, Sendable {
+        var condition: String
+        var observed: String
+        var matched: Bool
+    }
+}
+
+struct Proposal: Codable, Hashable, Sendable {
+    enum State: String, Codable, Sendable { case waiting, accepted, declined }
+    var target: Reference?
+    var title: String
+    var change: String
+    var explanation: String
+    var state = State.waiting
+    var turn: UUID?
+    var heads: [String] = []
+    var role = "edit"
+    var candidate: String?
+    var attachments: [String]?
+}
+
+enum Content: Codable, Hashable, Sendable {
+    case subject(Subject)
+    case goal(Goal)
+    case source(Source)
+    case note(Note)
+    case annotation(Annotation)
+    case conversation(Dialogue)
+    case relation(Relation)
+    case exercise(Exercise)
+    case project(Project)
+    case result(ResultRecord)
+    case proposal(Proposal)
+}
+
+enum Kind: String, Codable, CaseIterable, Sendable {
+    case subject, goal, source, note, annotation, conversation, relation, exercise
+    case manuscript, python, sage, notebook, lean, result, proposal
+}
+
+struct Record: Codable, Hashable, Identifiable, Sendable {
+    var schema = 1
+    var id = UUID()
+    var title: String
+    var content: Content
+    var goals: [UUID] = []
+    var subjects: [UUID] = []
+    var tags: [String] = []
+    var importance: [String: Int] = [:]
+    var archived = false
+
+    var kind: Kind {
+        switch content {
+        case .subject: return .subject
+        case .goal: return .goal
+        case .source: return .source
+        case .note: return .note
+        case .annotation: return .annotation
+        case .conversation: return .conversation
+        case .relation: return .relation
+        case .exercise: return .exercise
+        case .result: return .result
+        case .proposal: return .proposal
+        case .project(let project):
+            switch project.language {
+            case .manuscript: return .manuscript
+            case .lean: return .lean
+            case .notebook: return .notebook
+            case .script: return .python
+            case .sage: return .sage
+            }
+        }
+    }
+
+    var text: String {
+        switch content {
+        case .subject(let value): return value.overview
+        case .goal(let value): return value.objective
+        case .source(let value): return [value.citation, value.abstract, value.doi].compactMap(\.nonempty).joined(separator: "\n")
+        case .note(let value): return value.blocks.map(\.markdown).joined(separator: "\n\n")
+        case .conversation(let value): return value.turns.flatMap { [$0.question, $0.answer] }.joined(separator: "\n\n")
+        case .annotation(let value): return value.displayed
+        case .relation(let value): return value.reason
+        case .exercise(let value): return value.prompt
+        case .project(let value): return value.files[value.root]?.text ?? ""
+        case .result(let value): return value.output
+        case .proposal(let value): return value.change
+        }
+    }
+
+    func priority(in goalID: UUID?) -> Int {
+        if let goalID, let score = importance[goalID.uuidString] { return score }
+        if case .source(let source) = content, source.origin == .supplied { return 4 }
+        return 3
+    }
+
+    func belongs(to goal: UUID?) -> Bool {
+        guard let goal else { return true }
+        return id == goal || goals.contains(goal)
+    }
+
+    var assets: [String] {
+        var values: [String?] = []
+        switch content {
+        case .goal(let value):
+            values.append(value.syllabus?.region?.snapshot)
+            for step in value.path {
+                values.append(step.source?.region?.snapshot)
+                values += (step.companions ?? []).map { $0.region?.snapshot }
+            }
+        case .source(let value):
+            values += [value.original, value.citationAsset]
+            values += value.substitutions.flatMap { [$0.original.region?.snapshot, $0.alternative.region?.snapshot] }
+        case .relation(let value): values += [value.from.region?.snapshot, value.to.region?.snapshot]
+        case .exercise(let value):
+            values.append(value.source?.region?.snapshot)
+            values.append(contentsOf: value.attempts.compactMap { $0.source?.region?.snapshot })
+        case .annotation(let value): values.append(value.passage.region?.snapshot)
+        case .proposal(let value): values += value.attachments ?? []
+        case .project(let value):
+            values.append(value.basis?.region?.snapshot)
+            if let supplied = value.suppliedRun { values += supplied.values.map(Optional.some) }
+            for case .asset(let digest) in value.files.values { values.append(digest) }
+            if let remote = value.remote { values += remote.files.values.map(Optional.some) }
+        case .conversation(let value):
+            for turn in value.turns {
+                values += [turn.request, turn.passage?.region?.snapshot]
+                values += (turn.companions ?? []).map { $0.region?.snapshot }
+            }
+        case .result(let value): values += value.files.values.map(Optional.some) + [value.execution]
+        case .note(let value):
+            values += (value.sources + value.blocks.flatMap(\.citations)).compactMap { $0.region?.snapshot }
+            for premise in value.blocks.flatMap(\.premises) {
+                values.append(premise.reference.region?.snapshot)
+                values += premise.assessments.map { $0.reference.region?.snapshot }
+            }
+        default: break
+        }
+        return Array(Set(values.compactMap { $0 })).sorted()
+    }
+}
+
+struct Saved: Identifiable, Hashable, Sendable {
+    var record: Record
+    var revision: String
+    var date: Date
+    var author: String
+    var parents: [String] = []
+    var id: UUID { record.id }
+    var ref: Reference { reference() }
+    var title: String { record.title }
+    var kind: Kind { record.kind }
+}
+
+extension Content {
+    var subject: Subject? {
+        get { if case .subject(let value) = self { return value }; return nil }
+        set { if let newValue { self = .subject(newValue) } }
+    }
+    var goal: Goal? {
+        get { if case .goal(let value) = self { return value }; return nil }
+        set { if let newValue { self = .goal(newValue) } }
+    }
+    var source: Source? {
+        get { if case .source(let value) = self { return value }; return nil }
+        set { if let newValue { self = .source(newValue) } }
+    }
+    var note: Note? {
+        get { if case .note(let value) = self { return value }; return nil }
+        set { if let newValue { self = .note(newValue) } }
+    }
+    var annotation: Annotation? {
+        get { if case .annotation(let value) = self { return value }; return nil }
+        set { if let newValue { self = .annotation(newValue) } }
+    }
+    var conversation: Dialogue? {
+        get { if case .conversation(let value) = self { return value }; return nil }
+        set { if let newValue { self = .conversation(newValue) } }
+    }
+    var relation: Relation? {
+        get { if case .relation(let value) = self { return value }; return nil }
+        set { if let newValue { self = .relation(newValue) } }
+    }
+    var exercise: Exercise? {
+        get { if case .exercise(let value) = self { return value }; return nil }
+        set { if let newValue { self = .exercise(newValue) } }
+    }
+    var project: Project? {
+        get { if case .project(let value) = self { return value }; return nil }
+        set { if let newValue { self = .project(newValue) } }
+    }
+    var proposal: Proposal? {
+        get { if case .proposal(let value) = self { return value }; return nil }
+        set { if let newValue { self = .proposal(newValue) } }
+    }
+}

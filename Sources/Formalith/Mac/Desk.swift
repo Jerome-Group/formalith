@@ -1,0 +1,452 @@
+import AppKit
+import Combine
+import SwiftUI
+
+@MainActor
+final class Desk: ObservableObject {
+    static let shared = Desk()
+    @Published var library: Library?
+    @Published var state = LibraryState()
+    @Published var navigation = NavigationSet() {
+        didSet {
+            if let library, navigation != oldValue, let data = try? Codec.encode(navigation) {
+                UserDefaults.standard.set(data, forKey: "navigator.\(library.id)")
+            }
+        }
+    }
+    @Published var location = Location()
+    let focusSource = PassthroughSubject<Reference, Never>()
+    @Published var tabs: [Screen] = []
+    @Published var layout = PaneLayout()
+    @Published var lastDocument: UUID?
+    @Published var viewport = CGSize(width: 1600, height: 970)
+    @Published var focusMode = false
+    var reopenWindow: (() -> Void)?
+    var inspector: Inspector { get { layout.inspector } set { layout.inspector = newValue } }
+    var unsent: [ComposerKey: UnsentMessage] = [:]
+    @Published var panel: Panel?
+    @Published var focusMessage = false
+
+    func focusAgent() {
+        if selected?.kind != .conversation { inspect = true; inspector = .chat }
+        focusMessage = true
+    }
+    @Published var notice: Notice?
+    @Published var activeChat: UUID?
+    @Published var replyingTo: Reference?
+    @Published var readAlong: [Reference] = []
+    @Published var attachment: Reference? {
+        didSet {
+            if oldValue != attachment {
+                if replyingTo != nil { replyingTo = nil }
+                if !readAlong.isEmpty { readAlong = [] }
+            }
+        }
+    }
+    @Published var extraContext: Set<UUID> = [] {
+        didSet { if let ref = replyingTo, !extraContext.contains(ref.record) { replyingTo = nil } }
+    }
+    @Published var excludedContext: Set<UUID> = []
+    var nextContext: ContextRequest {
+        ContextRequest(goal: goal, selection: attachment, chat: activeChat,
+                       additional: extraContext, excluded: excludedContext, companions: readAlong, question: composer.trimmed)
+    }
+    var visibleReadings: [Reference] {
+        let request = nextContext
+        return readAlong.filter { !request.excludes($0.record) }
+    }
+    @Published var composer = ""
+    @Published var mode: TutorMode = .discuss
+    @Published var additions: [Addition] = []
+    var decisions: [UUID: CheckedContinuation<Bool, Never>] = [:]
+    @Published var access: AgentOptions.Access = .scoped
+    @Published var streaming: [UUID: String] = [:]
+    @Published var activity: [UUID: String] = [:]
+    @Published var jobs: [Job] = []
+    @Published var installation: UUID?
+    @Published var installationMessage = ""
+    @Published var saveError: String?
+    @Published var dirty: Set<UUID> = []
+    @Published var status = ""
+    @Published var loading = false
+    @Published var lastSync: Date?
+    @Published var trust: Set<String> = []
+    @Published var activeBlock: UUID?
+    @Published var clip: Reference?
+    @Published var showWelcome = false
+    var quitting = false
+    func stopEditors() {
+        for session in projectSessions.values { session.end() }
+    }
+
+    private var projectSessions: [UUID: ProjectSession] = [:]
+    func endSession(_ screen: Screen) {
+        if let id = screen.record, let session = projectSessions.removeValue(forKey: id) { session.end() }
+    }
+
+    func currentFile(_ id: UUID) -> String? { projectSessions[id]?.path.nonempty }
+
+    func session(_ id: UUID) -> ProjectSession {
+        if let value = projectSessions[id] { return value }
+        if projectSessions.count >= 8, let old = projectSessions.first(where: { $0.value.job == nil && $0.key != id }) {
+            old.value.end()
+            projectSessions.removeValue(forKey: old.key)
+        }
+        let value = ProjectSession()
+        projectSessions[id] = value
+        return value
+    }
+    var writer: Writer?
+    var backStack: [Location] = []
+    var forwardStack: [Location] = []
+    private var timer: Task<Void, Never>?
+    private var autosave: Task<Void, Never>?
+    private var noticeTimer: Task<Void, Never>?
+    private var epoch = 0
+    private var initial = true
+    private let isolated = CommandLine.arguments.contains("--gui")
+    var goal: UUID? { location.goal }
+    var selected: Saved? { location.screen.record.flatMap { state.current[$0] } }
+    var chat: Saved? { activeChat.flatMap { state.current[$0] } }
+    var title: String { library?.root.lastPathComponent ?? "Formalith" }
+
+    func store() throws -> Library {
+        guard let library else { throw Problem.message("Open a workspace first.") }
+        return library
+    }
+
+    func start() {
+        guard initial else { return }
+        initial = false
+        if let index = CommandLine.arguments.firstIndex(of: "--gui") {
+            if CommandLine.arguments.indices.contains(index + 1) { open(URL(fileURLWithPath: CommandLine.arguments[index + 1])) }
+        } else if let recent = Device.option("recentWorkspace") {
+            open(URL(fileURLWithPath: recent))
+        }
+    }
+
+    func choose(create: Bool) {
+        let picker = NSOpenPanel()
+        picker.canChooseDirectories = true
+        picker.canChooseFiles = false
+        picker.canCreateDirectories = create
+        picker.prompt = create ? "Create workspace here" : "Open workspace"
+        picker.message = create
+            ? "Choose an empty folder on this Mac or in Google Drive for desktop. Keep a complete offline copy on each Mac."
+            : "Choose the workspace folder, containing workspace.json."
+        guard picker.runModal() == .OK, let url = picker.url else { return }
+        open(url, create: create)
+    }
+
+    func open(_ url: URL, create: Bool = false) {
+        guard !loading else { return }
+        if library?.root == url.standardizedFileURL.resolvingSymlinksInPath() { showWelcome = false; return }
+        guard jobs.isEmpty else { report(Problem.message("Finish or cancel running work before switching folders.")); return }
+        do { try flush() } catch { report(error); return }
+        loading = true
+        Task { [self] in
+            defer { loading = false }
+            do {
+                let (lib, lease, snapshot) = try await Task.detached(priority: .userInitiated) {
+                    if create {
+                        let keys: [URLResourceKey] = [.isDirectoryKey]
+                        let URLs = try FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: keys)
+                        if !URLs.allSatisfy({ $0.lastPathComponent == ".DS_Store" }) {
+                            throw Problem.message("Create a new empty folder for the workspace. To reopen an existing workspace, use Open.")
+                        }
+                    }
+                    let lib = try Library(url, create: create)
+                    guard let lease = try Writer(library: lib) else {
+                        throw Problem.message("Another instance is writing to this workspace. Switch to its window or retry after the active command ends.")
+                    }
+                    return try (lib, lease, lib.reconcile())
+                }.value
+                try lease.serve { [weak self] request in
+                    guard let self else { return .failure(Problem.message("The workspace has closed.")) }
+                    return await self.receive(request)
+                }
+                try flush()
+                guard jobs.isEmpty else { throw Problem.message("Finish running work before switching folders.") }
+                timer?.cancel()
+                saveArrangement()
+                writer = lease
+                library = lib
+                state = snapshot
+                announceCitations(snapshot, earlier: [])
+                announceEditions(snapshot.records(.source), onOpen: true)
+                epoch += 1
+                location = Location()
+                tabs = []
+                backStack = []
+                forwardStack = []
+                panel = nil
+                composer = ""
+                attachment = nil
+                clip = nil
+                extraContext = []
+                excludedContext = []
+                activeBlock = nil
+                unsent = [:]
+                activeChat = nil
+                mode = .discuss
+                access = .scoped
+                navigation = NavigationSet.load(workspace: lib.id)
+                loadArrangement(nil)
+                trust = []
+                stopEditors()
+                projectSessions.removeAll()
+                showWelcome = false
+                lastSync = Date()
+                saveError = nil
+                if !isolated {
+                    UserDefaults.standard.set(lib.root.path, forKey: "recentWorkspace")
+                    let previous = UserDefaults.standard.stringArray(forKey: "recentFolders") ?? []
+                    UserDefaults.standard.set(Array(([lib.root.path] + previous.filter { $0 != lib.root.path }).prefix(12)), forKey: "recentFolders")
+                    if let key = Device.option("selection.\(lib.id)"), let id = UUID(uuidString: key), snapshot.current[id] != nil {
+                        visit(.item(id))
+                    }
+                }
+                timer = Task { [weak self] in
+                    while !Task.isCancelled {
+                        do { try await Task.sleep(for: .seconds(8)) } catch { return }
+                        await self?.refresh()
+                    }
+                }
+            } catch { report(error, title: "Couldn’t open workspace") }
+        }
+    }
+
+    func remember() {
+        if let library, !isolated {
+            UserDefaults.standard.set(location.screen.record?.uuidString, forKey: "selection.\(library.id)")
+        }
+    }
+
+    func report(_ error: Error, title: String = "Formalith") {
+        guard !(error is CancellationError) else { return }
+        notice = Notice(title: title, message: error.localizedDescription)
+    }
+
+    func tell(_ message: String) {
+        noticeTimer?.cancel()
+        status = message
+        noticeTimer = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(5)) } catch { return }
+            self?.status = ""
+        }
+    }
+
+    func attempt(_ action: () throws -> Void) {
+        do { try action() } catch { report(error) }
+    }
+
+    @discardableResult
+    func perform(_ label: String, record: UUID? = nil, finish: (@MainActor () -> Void)? = nil,
+                 action: @escaping @MainActor (Library) async throws -> Void) -> UUID {
+        let id = UUID()
+        let worker = Task {
+            defer {
+                jobs.removeAll { $0.id == id }
+                finish?()
+            }
+            do {
+                guard !quitting else { throw CancellationError() }
+                try Task.checkCancellation()
+                try flush()
+                let lib = try store()
+                try await action(lib)
+            } catch { report(error, title: label) }
+        }
+        jobs.append(Job(id: id, label: label, record: record, cancel: { worker.cancel() }))
+        return id
+    }
+
+    func refresh(_ explicit: Bool = false) async {
+        guard let library, dirty.isEmpty, !loading else { return }
+        let before = epoch
+        do {
+            let snapshot = try await Task.detached(priority: .utility) { try library.reconcile() }.value
+            guard epoch == before, dirty.isEmpty, self.library === library else { return }
+            let old = state.citationReviews
+            let changedBooks = snapshot.records(.source).filter {
+                $0.record.content.source?.original != state.current[$0.id]?.record.content.source?.original
+            }
+            adopt(snapshot)
+            announceEditions(changedBooks)
+            lastSync = Date()
+            if explicit { tell(snapshot.pending.isEmpty ? "Checked local changes" : "Waiting for \(snapshot.pending.count) files") }
+            announceCitations(snapshot, earlier: old)
+        } catch {
+            if explicit { report(error) }
+            else { status = "Folder unavailable · \(error.localizedDescription)" }
+        }
+    }
+
+    private func announceCitations(_ snapshot: LibraryState, earlier: [CitationChange]) {
+        let policy = UserDefaults.standard.string(forKey: "citation.alerts") ?? "Review only"
+        guard policy != "None" else { return }
+        let added = snapshot.citationReviews.filter { !earlier.contains($0) }
+        if !added.isEmpty {
+            tell("Check \(added.count) changed citation\(added.count == 1 ? "" : "s") in Review")
+        } else if policy == "Every change", !snapshot.refreshedKeys.isEmpty {
+            tell("Updated bibliography · " + snapshot.refreshedKeys.joined(separator: ", ").clipped(120))
+        }
+    }
+
+    func announceEditions(_ books: [Saved], onOpen: Bool = false) {
+        let policy = UserDefaults.standard.string(forKey: "citation.alerts") ?? "Review only"
+        guard policy != "None" else { return }
+        let links = books.flatMap { $0.record.content.source?.editionLinks ?? [] }
+        let unresolved = links.filter { $0.route == .choose }.count
+        let matched = links.filter(\.matched).count
+        var alerts = [String]()
+        if !onOpen && policy == "Every change" && matched > 0 { alerts.append("Matched pages · \(matched)") }
+        if unresolved > 0 { alerts.append("Compare editions in Review · \(unresolved)") }
+        if !alerts.isEmpty { tell(alerts.joined(separator: "    ")) }
+    }
+
+    func adopt(_ snapshot: LibraryState) {
+        epoch += 1
+        var snapshot = snapshot
+        for id in dirty { snapshot.current[id] = state.current[id] }
+        if snapshot.current != state.current || snapshot.admitted != state.admitted || snapshot.conflicts != state.conflicts || snapshot.pending != state.pending ||
+            snapshot.citationReviews != state.citationReviews { state = snapshot }
+    }
+
+    func accept(_ item: Saved) {
+        epoch += 1
+        state.admitted[item.id, default: []].insert(item.revision)
+        if !dirty.contains(item.id) { state.current[item.id] = item }
+    }
+
+    @discardableResult
+    func add(_ record: Record, author: String = "You", navigate: Bool = true) throws -> Saved {
+        let item = try store().save(record, author: author)
+        accept(item)
+        if navigate { panel = nil; visit(.item(item.id)) }
+        return item
+    }
+
+    func mutate(_ id: UUID, _ body: (inout Record) -> Void) {
+        guard var item = state.current[id] else { return }
+        let before = item.record
+        body(&item.record)
+        guard item.record != before else { return }
+        state.current[id] = item
+        epoch += 1
+        dirty.insert(id)
+        autosave?.cancel()
+        autosave = Task { [weak self] in
+            do {
+                try await Task.sleep(for: .milliseconds(680))
+                try self?.flush()
+            } catch is CancellationError {} catch { self?.saveError = error.localizedDescription }
+        }
+    }
+
+    func flush(assisted: UUID? = nil, by author: String = "You") throws {
+        guard !dirty.isEmpty else { return }
+        let lib = try store()
+        for id in Array(dirty) {
+            guard let current = state.current[id] else { throw Problem.message("Unsaved record unavailable.") }
+            do {
+                let value = try lib.save(current.record, base: current.revision, author: id == assisted ? author : "You")
+                dirty.remove(id)
+                accept(value)
+            } catch {
+                saveError = error.localizedDescription
+                throw error
+            }
+        }
+        saveError = nil
+    }
+
+    func recover(_ id: UUID, copy: Bool) {
+        attempt {
+            guard dirty.contains(id), let item = state.current[id] else { return }
+            let lib = try store()
+            var recovered: Saved?
+            if copy {
+                var record = item.record
+                record.id = UUID()
+                record.title = "Recovered · " + (item.title.nonempty ?? item.kind.label)
+                recovered = try lib.save(record, author: "Recovered draft")
+            }
+            let snapshot = try lib.reconcile()
+            dirty.remove(id)
+            adopt(snapshot)
+            if dirty.isEmpty { saveError = nil }
+            if let recovered { visit(.item(recovered.id)) }
+        }
+    }
+
+    func binding<T>(_ item: Saved, _ key: WritableKeyPath<Record, T>) -> Binding<T> {
+        Binding(get: { (self.state.current[item.id]?.record ?? item.record)[keyPath: key] },
+                set: { newValue in self.mutate(item.id) { $0[keyPath: key] = newValue } })
+    }
+
+    func fields<T>(_ item: Saved, _ key: WritableKeyPath<Content, T?>, _ fallback: T) -> Binding<T> {
+        Binding(get: { self.state.current[item.id]?.record.content[keyPath: key] ?? fallback },
+                set: { value in self.mutate(item.id) { $0.content[keyPath: key] = value } })
+    }
+
+    func receive(_ request: Invocation) async -> Reply {
+        do {
+            let library = try store()
+            guard !quitting else { throw Problem.message("Formalith is closing this workspace.") }
+            guard request.workspace == library.id, request.root == library.root.path, let writer else {
+                throw Problem.message("The active workspace changed.")
+            }
+            let args = CommandArguments(values: request.arguments, cwd: request.cwd)
+            switch request.command {
+            case "window":
+                let width = try args.argument(1)
+                if ["show", "close", "fullscreen", "normal"].contains(width) {
+                    try await changeWindow(width)
+                    return try .success(["visible": windowVisible, "fullScreen": fullScreen])
+                }
+                if width == "fit" { try fitWindow() }
+                else {
+                    guard let x = Int(width), let y = Int(try args.argument(2)) else {
+                        throw Problem.message("Use window fit or window WIDTH HEIGHT in points.")
+                    }
+                    try fitWindow(CGSize(width: x, height: y))
+                }
+                await Task.yield()
+                return try .success(display)
+            case "views":
+                return try .success(navigationCommand(args))
+            case "select":
+                let ref = try select(args)
+                try await changeWindow("show")
+                return try .success(["selection": ref.record.uuidString, "anchor": ref.locator])
+            case "jobs":
+                return try .success(jobs.map { ["id": $0.id.uuidString, "label": $0.label] })
+            case "cancel":
+                let id = try args.id(args.argument(1))
+                guard let job = jobs.first(where: { $0.id == id }) else { throw Problem.message("No such active job.") }
+                job.cancel()
+                return try .success(["cancelling": id.uuidString])
+            default: break
+            }
+            let service = CommandService(library: library, instance: writer.instance, owner: "desktop",
+                                         selection: location.screen.record, layout: display, fullScreen: fullScreen, windowVisible: windowVisible, jobs: jobs.map { $0.id.uuidString }, prepare: { [weak self] in
+                guard let self, !self.quitting, self.library === library else { throw CancellationError() }
+                try self.flush()
+            })
+            if ["doctor", "observe", "validate", "receipt", "list", "show", "versions", "diff", "history", "context", "models"].contains(request.command) {
+                return await service.handle(request)
+            }
+            if request.command != "search" { try flush() }
+            guard !jobs.contains(where: { $0.id == request.operation }) else { throw Problem.message("This operation is already running.") }
+            let worker = Task { await service.handle(request) }
+            jobs.append(Job(id: request.operation, label: "CLI · " + request.command, record: nil, cancel: { worker.cancel() }))
+            defer { jobs.removeAll { $0.id == request.operation } }
+            let result = await worker.value
+            if request.command == "search" { return result }
+            do { try flush() } catch { saveError = error.localizedDescription }
+            await refresh()
+            return result
+        } catch { return .failure(error, operation: request.operation) }
+    }
+}

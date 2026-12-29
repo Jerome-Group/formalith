@@ -1,0 +1,223 @@
+import OSLog
+import SwiftUI
+import WebKit
+
+struct MathPart: Encodable, Equatable {
+    var text: String
+    var role = Block.Role.paragraph.rawValue
+    var label: String?
+    var id: String?
+
+    init(_ text: String, role: Block.Role = .paragraph, label: String? = nil, id: UUID? = nil) {
+        self.text = text
+        self.role = role.rawValue
+        self.label = label
+        self.id = id?.uuidString
+    }
+
+    init(_ block: Block) {
+        let unlabelled: [Block.Role] = [.paragraph, .heading, .equation, .code]
+        self.init(block.text, role: block.role, label: unlabelled.contains(block.role) ? nil : block.role.rawValue, id: block.id)
+    }
+}
+
+struct MathSelection: Equatable {
+    let block: UUID
+    let quote: String
+}
+
+struct MathText: View {
+    let parts: [MathPart]
+    var anchor: UUID?
+    var select: ((MathSelection?) -> Void)?
+    @State private var height: CGFloat = 26
+    @State private var failed = false
+    @ScaledMetric(relativeTo: .body) private var size = 18.0
+
+    init(_ text: String) { self.parts = [MathPart(text)] }
+    init(parts: [MathPart], anchor: UUID? = nil, select: ((MathSelection?) -> Void)? = nil) {
+        self.parts = parts
+        self.anchor = anchor
+        self.select = select
+    }
+
+    var body: some View {
+        if !failed, Bundle.main.url(forResource: "reader", withExtension: "html", subdirectory: "Math") != nil {
+            MathWeb(parts: parts, size: size, anchor: anchor, select: select, height: $height, failed: $failed)
+                .frame(maxWidth: .infinity)
+                .frame(height: max(height, 20))
+        } else {
+            Text(parts.map(\.text).joined(separator: "\n\n")).textSelection(.enabled)
+        }
+    }
+}
+
+private struct MathWeb: UIViewRepresentable {
+    var parts: [MathPart]
+    let size: Double
+    let anchor: UUID?
+    let select: ((MathSelection?) -> Void)?
+    @Binding var height: CGFloat
+    @Binding var failed: Bool
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let coordinator = context.coordinator
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        configuration.userContentController.add(coordinator, name: "size")
+        if select != nil { configuration.userContentController.add(coordinator, name: "passage") }
+        let web = WKWebView(frame: .zero, configuration: configuration)
+        web.navigationDelegate = coordinator
+        web.backgroundColor = .clear
+        web.scrollView.backgroundColor = .clear
+        web.isOpaque = false
+        web.scrollView.isScrollEnabled = false
+        if let url = Bundle.main.url(forResource: "reader", withExtension: "html", subdirectory: "Math") {
+            web.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+        }
+        return web
+    }
+
+    func updateUIView(_ web: WKWebView, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.height = $height
+        coordinator.failed = $failed
+        coordinator.select = select
+        if coordinator.parts != parts || coordinator.size != size || coordinator.anchor != anchor {
+            coordinator.parts = parts
+            coordinator.size = size
+            coordinator.anchor = anchor
+            coordinator.render(web)
+        }
+    }
+
+    #if DEBUG
+    @MainActor
+    static func verifyOfflineMath() async throws -> String {
+        let coordinator = Coordinator()
+        coordinator.parts = [
+            MathPart(#"Use $G_x$ to label the **stabilizer**."#),
+            MathPart(#"\frac{|G|}{|G_x|}"#, role: .equation),
+            MathPart("<script>window.unexpected = true</script>")
+        ]
+        let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 200))
+        web.navigationDelegate = coordinator
+        guard let url = Bundle.main.url(forResource: "reader", withExtension: "html", subdirectory: "Math") else {
+            throw Problem.message("Offline renderer is missing.")
+        }
+        web.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+        let javascript = """
+        return new Promise((resolve, reject) => {
+            const start = performance.now();
+            const check = () => {
+                if (typeof formalithRender === 'function' && document.querySelector('.katex .mfrac')) {
+                    document.fonts.ready.then(() => resolve({
+                        formulas: document.querySelectorAll('.katex').length,
+                        bold: document.querySelector('strong')?.textContent,
+                        safe: window.unexpected === undefined,
+                        font: [...document.fonts].some(font => font.status === 'loaded')
+                    }), reject);
+                } else if (performance.now() - start < 5000) {
+                    setTimeout(check, 50);
+                } else {
+                    reject(new Error('Math renderer produced no fraction.'));
+                }
+            };
+            check();
+        })
+        """
+        for _ in 0..<60 {
+            if coordinator.ready { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        guard coordinator.ready else { throw Problem.message("Local math HTML did not load.") }
+        let result = try await web.callAsyncJavaScript(javascript, contentWorld: .page)
+        guard let values = result as? [String: Any], values["formulas"] as? Int == 2,
+              values["bold"] as? String == "stabilizer", values["safe"] as? Bool == true,
+              values["font"] as? Bool == true else {
+            throw Problem.message("Local math HTML did not render safe Markdown and bundled KaTeX fonts: \(String(describing: result)).")
+        }
+        return "KaTeX fraction, inline math and bundled fonts"
+    }
+    #endif
+
+    static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
+        uiView.configuration.userContentController.removeScriptMessageHandler(forName: "size")
+        uiView.configuration.userContentController.removeScriptMessageHandler(forName: "passage")
+    }
+
+    final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
+        var height: Binding<CGFloat>?
+        var failed: Binding<Bool>?
+        var select: ((MathSelection?) -> Void)?
+        var parts: [MathPart] = []
+        var size: Double = 18
+        var anchor: UUID?
+        var ready = false
+        private let logger = Logger(subsystem: "org.formalith.Mobile", category: "Math")
+
+        func render(_ web: WKWebView) {
+            guard ready, let data = try? JSONEncoder().encode(parts),
+                  let source = String(data: data, encoding: .utf8) else { return }
+            web.callAsyncJavaScript("""
+            formalithRender(JSON.parse(parts), size, anchor);
+            return Math.ceil(document.getElementById('document').getBoundingClientRect().height);
+            """, arguments: [
+                "parts": source, "size": size, "anchor": anchor.map { $0.uuidString as Any } ?? NSNull()
+            ], in: nil, in: .page) { [weak self] result in
+                switch result {
+                case .success(let value):
+                    if let measured = value as? NSNumber { self?.measure(measured) }
+                case .failure(let error):
+                    self?.logger.error("Offline renderer failed: \(error.localizedDescription, privacy: .public)")
+                    self?.failed?.wrappedValue = true
+                }
+            }
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            ready = true
+            render(webView)
+        }
+
+        func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            let url = navigationAction.request.url
+            let reader = Bundle.main.url(forResource: "reader", withExtension: "html", subdirectory: "Math")
+            if navigationAction.navigationType == .linkActivated, let url, ["https", "http"].contains(url.scheme ?? "") {
+                UIApplication.shared.open(url)
+                decisionHandler(.cancel)
+                return
+            }
+            decisionHandler(url?.standardizedFileURL.path == reader?.standardizedFileURL.path ? .allow : .cancel)
+        }
+
+        func userContentController(_ userContentController: WKUserContentController,
+                                   didReceive message: WKScriptMessage) {
+            if message.name == "passage", let body = message.body as? [String: String] {
+                let selected: MathSelection? = if let raw = body["block"], let block = UUID(uuidString: raw),
+                                                   let quote = body["quote"]?.nonempty { MathSelection(block: block, quote: quote) }
+                                               else { nil }
+                Task { @MainActor [weak self] in self?.select?(selected) }
+                return
+            }
+            guard let value = message.body as? NSNumber else { return }
+            Task { @MainActor [weak self] in self?.measure(value) }
+        }
+
+        private func measure(_ value: NSNumber) {
+            guard value.doubleValue.isFinite, value.doubleValue >= 0 else { return }
+            let measured = CGFloat(truncating: value)
+            if height?.wrappedValue != measured { height?.wrappedValue = measured }
+        }
+    }
+}
+
+#if DEBUG
+extension MathText {
+    @MainActor
+    static func verifyOfflineMath() async throws -> String { try await MathWeb.verifyOfflineMath() }
+}
+#endif

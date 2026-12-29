@@ -1,0 +1,427 @@
+import PDFKit
+import SwiftUI
+import Vision
+
+enum ReaderTool: String, CaseIterable {
+    case text = "Text", box = "Rectangle", lasso = "Freehand"
+    var symbol: String {
+        switch self {
+        case .text: return "text.cursor"
+        case .box: return "rectangle.dashed"
+        case .lasso: return "lasso"
+        }
+    }
+}
+
+enum ReadingFit: String, CaseIterable {
+    case automatic = "Automatic", page = "Fit page", width = "Fit width", pair = "Two pages"
+
+    func layout(in pane: CGSize, paper: CGSize, neighbor: CGSize?) -> (paired: Bool, scale: CGFloat) {
+        let doubleWidth = paper.width + (neighbor?.width ?? 0)
+        let canPair = neighbor != nil && paper.height > paper.width && (neighbor?.height ?? 0) > (neighbor?.width ?? 0)
+        let paired = (self == .pair && neighbor != nil)
+            || (self == .automatic && canPair && pane.width >= 32 + max(1350, 1.12 * doubleWidth) && pane.height >= 830)
+        let width = paired ? (pane.width - 32) / doubleWidth : (pane.width - 22) / paper.width
+        let height = (pane.height - 20) / max(paper.height, paired ? (neighbor?.height ?? 0) : 0)
+        let limit: CGFloat = switch self {
+        case .automatic: max(1.22, height)
+        case .width: width
+        case .page, .pair: height
+        }
+        return (paired, min(6, max(0.12, min(width, limit))))
+    }
+}
+
+struct PageSelection: Equatable {
+    var page: Int
+    var region: SelectionRegion?
+    var quote: String
+    var image: Data?
+}
+
+enum PageOCR {
+    static func recognize(_ data: Data) throws -> String {
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.usesLanguageCorrection = false
+        try VNImageRequestHandler(data: data).perform([request])
+        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+    }
+}
+
+@MainActor
+final class ReaderController: NSObject, ObservableObject, @preconcurrency PDFViewDelegate {
+    @Published var document: PDFDocument?
+    @Published var page = 1
+    @Published var selection: PageSelection?
+    @Published private(set) var focusedPassage: Reference?
+    @Published var tool = ReaderTool.text
+    @Published var error: String?
+    @Published var searchStatus = ""
+    @Published var zoom = 100
+    @Published var continuous = true {
+        didSet { if oldValue != continuous { layoutReady(force: true) } }
+    }
+    @Published private(set) var fit: ReadingFit? = .automatic
+    weak var view: CapturePDF?
+    var onDoubleClick: ((Int, Double, Double) -> Void)?
+    var onPoint: ((Int, CGPoint) -> Void)?
+    private var pending: Reference?
+    private var marks: [(PDFPage, PDFAnnotation)] = []
+    private var focus: (PDFPage, PDFAnnotation)?
+    private var found: PDFSelection?
+    private var lastQuery = ""
+    private var jump: Int?
+    private var fittedSize = CGSize.zero
+    private var arranging = false
+    private var manualScale: CGFloat?
+
+    func load(_ data: Data, page number: Int = 1, anchor: Reference? = nil) {
+        guard let pdf = PDFDocument(data: data), !pdf.isLocked, pdf.pageCount > 0 else {
+            error = "This PDF is locked or can’t be opened. Attach an unlocked copy to continue."
+            return
+        }
+        found = nil
+        focus = nil
+        focusedPassage = nil
+        marks = []
+        selection = nil
+        error = nil
+        jump = min(max(1, number), pdf.pageCount)
+        pending = anchor
+        document = pdf
+    }
+
+    func connect(_ pdf: CapturePDF) {
+        guard view !== pdf else { return }
+        if let view { disconnect(view) }
+        if document != nil && jump == nil { jump = page }
+        fittedSize = .zero
+        view = pdf
+        pdf.reader = self
+        pdf.delegate = self
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(pageChanged), name: .PDFViewPageChanged, object: pdf)
+        center.addObserver(self, selector: #selector(zoomChanged), name: .PDFViewScaleChanged, object: pdf)
+        center.addObserver(self, selector: #selector(selectionChanged), name: .PDFViewSelectionChanged, object: pdf)
+    }
+
+    func layoutReady(force: Bool = false) {
+        guard !arranging, let view, view.window != nil, let document, view.document === document else { return }
+        let pane = view.bounds.size
+        guard pane.width > 40, pane.height > 40,
+              force || jump != nil || fittedSize != pane else { return }
+        let number = min(max(1, jump ?? page), document.pageCount)
+        func size(_ index: Int) -> CGSize? {
+            guard let pdf = document.page(at: index) else { return nil }
+            let box = pdf.bounds(for: .cropBox).applying(pdf.readingTransform)
+            return box.width > 0 && box.height > 0 ? box.size : nil
+        }
+        guard let paper = size(number - 1) else { return }
+        let other = number.isMultiple(of: 2) || number == document.pageCount ? number - 2 : number
+        let neighbor = document.pageCount > 1 ? size(other) : nil
+        let layout = (fit ?? .automatic).layout(in: pane, paper: paper, neighbor: neighbor)
+        let paired = manualScale == nil ? layout.paired : view.displayMode == .twoUp || view.displayMode == .twoUpContinuous
+        let mode: PDFDisplayMode = paired ? (continuous ? .twoUpContinuous : .twoUp)
+            : (continuous ? .singlePageContinuous : .singlePage)
+        let reveal = jump != nil || mode != view.displayMode
+        arranging = true
+        defer { arranging = false }
+        jump = nil
+        fittedSize = pane
+        view.autoScales = false
+        if view.displayMode != mode { view.displayMode = mode }
+        let scale = manualScale ?? layout.scale
+        if abs(view.scaleFactor - scale) > 0.0001 { view.scaleFactor = scale }
+        if reveal { go(number) }
+        if let pending { show(pending); self.pending = nil }
+    }
+
+    func disconnect(_ pdf: CapturePDF) {
+        NotificationCenter.default.removeObserver(self, name: nil, object: pdf)
+        if pdf === view { view = nil }
+    }
+
+    func pdfViewWillClick(onLink sender: PDFView, with url: URL) {
+        if ["https", "http"].contains(url.scheme?.lowercased() ?? ""), url.host != nil { NSWorkspace.shared.open(url) }
+    }
+
+    @objc private func pageChanged() {
+        guard jump == nil, !arranging, let view, let document = view.document, let current = view.currentPage else { return }
+        let number = document.index(for: current) + 1
+        if view.displayMode == .twoUp || view.displayMode == .twoUpContinuous {
+            if page > 0, page <= document.pageCount, (number - 1) / 2 == (page - 1) / 2, let selected = document.page(at: page - 1),
+               view.visiblePages.contains(selected) { return }
+        }
+        if number > 0 && number <= document.pageCount && page != number { page = number }
+    }
+
+    @objc private func selectionChanged() {
+        guard tool == .text, let selected = view?.currentSelection, let doc = view?.document,
+              let first = selected.pages.first, let value = selected.quote(on: first) else {
+            if tool == .text { selection = nil }
+            return
+        }
+        clearHighlight()
+        let number = doc.index(for: first) + 1
+        page = number
+        selection = PageSelection(page: number, region: .capture(page: first, crop: selected.bounds(for: first)), quote: value)
+    }
+
+    @objc private func zoomChanged() {
+        guard let value = view?.scaleFactor, value.isFinite, value >= 0, value < 500 else { return }
+        let percent = Int((100 * value).rounded())
+        if zoom != percent { zoom = percent }
+    }
+
+    func capture(_ points: [CGPoint], in pdf: PDFPage) {
+        guard let doc = view?.document, points.count >= 2 else { return }
+        clearHighlight()
+        let path = CGMutablePath()
+        path.addLines(between: points)
+        guard let area = SelectionRegion.capture(page: pdf, crop: path.boundingBoxOfPath, outline: tool == .lasso ? points : []) else { return }
+        let number = doc.index(for: pdf) + 1
+        do {
+            let bytes = try area.png(from: pdf)
+            let text = area.outline.isEmpty ? pdf.selection(for: area.rect(in: pdf))?.string?.trimmed ?? "" : ""
+            let pick = PageSelection(page: number, region: area, quote: text, image: bytes)
+            page = number
+            selection = pick
+            highlight(area, on: pdf)
+            if text.isEmpty {
+                Task {
+                    guard let read = try? await Task.detached(priority: .userInitiated, operation: { try PageOCR.recognize(bytes) }).value,
+                          selection == pick, !read.isEmpty else { return }
+                    selection?.quote = "[OCR] " + read
+                }
+            }
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func go(_ number: Int) {
+        guard let view, let doc = view.document else { jump = number; return }
+        let clamped = min(max(1, number), doc.pageCount)
+        guard let target = doc.page(at: clamped - 1) else { return }
+        view.go(to: PDFDestination(page: target, at: target.pageRect(fromTopLeft: .zero).origin))
+        page = clamped
+    }
+
+    func choose(_ mode: ReadingFit) {
+        manualScale = nil
+        fit = mode
+        layoutReady(force: true)
+    }
+
+    func changeZoom(increase: Bool) {
+        guard let view else { return }
+        if increase { view.zoomIn(nil) } else { view.zoomOut(nil) }
+        keepZoom()
+    }
+
+    func keepZoom() {
+        manualScale = view?.scaleFactor
+        fit = nil
+    }
+
+    func find(_ query: String, backwards: Bool = false) {
+        guard let query = query.nonempty, let doc = document, let view else { return }
+        if query != lastQuery { found = nil; lastQuery = query }
+        let options: NSString.CompareOptions = backwards ? [.caseInsensitive, .backwards] : .caseInsensitive
+        let next = doc.findString(query, fromSelection: found, withOptions: options)
+        found = next ?? doc.findString(query, fromSelection: nil, withOptions: options)
+        searchStatus = found == nil ? "No match" : (next == nil ? "Wrapped" : "")
+        if let found { view.setCurrentSelection(found, animate: false); view.go(to: found) }
+    }
+
+    func show(_ ref: Reference) {
+        guard let number = ref.page else { return }
+        guard let view, view.document === document, let doc = document,
+              number > 0, number <= doc.pageCount, let pdf = doc.page(at: number - 1) else {
+            pending = ref
+            return
+        }
+        clearHighlight()
+        selection = nil
+        view.clearSelection()
+        go(number)
+        if let region = ref.region {
+            focusedPassage = ref
+            highlight(region, on: pdf)
+        }
+        else if let quote = ref.quote.nonempty, let text = pdf.string {
+            let range = (text as NSString).range(of: quote, options: .caseInsensitive)
+            if range.location != NSNotFound, let match = pdf.selection(for: range) {
+                view.setCurrentSelection(match, animate: false)
+                view.go(to: match)
+            }
+        }
+    }
+
+    func point(_ page: Int, x: Double, y: Double) {
+        guard page > 0, let doc = document, page <= doc.pageCount, let pdf = doc.page(at: page - 1), let view else { return }
+        self.page = page
+        let box = pdf.bounds(for: .cropBox)
+        let rect = CGRect(x: box.minX + x - 4, y: box.maxY - y - 3, width: 65, height: 14)
+        view.go(to: rect, on: pdf)
+        if let area = SelectionRegion.capture(page: pdf, crop: rect) { highlight(area, on: pdf) }
+    }
+
+    func updateMarks(_ refs: [Reference]) {
+        guard let document else { return }
+        for (page, annotation) in marks { page.removeAnnotation(annotation) }
+        marks = []
+        for ref in refs {
+            guard let number = ref.page, number > 0, number <= document.pageCount,
+                  let page = document.page(at: number - 1), let region = ref.region else { continue }
+            let annotation = makeAnnotation(region, on: page, color: .systemOrange)
+            page.addAnnotation(annotation)
+            marks.append((page, annotation))
+        }
+    }
+
+    private func makeAnnotation(_ region: SelectionRegion, on page: PDFPage, color: NSColor) -> PDFAnnotation {
+        let rect = region.rect(in: page)
+        let mark = PDFAnnotation(bounds: rect, forType: .square, withProperties: nil)
+        mark.color = color.withAlphaComponent(0.74)
+        mark.interiorColor = color.withAlphaComponent(0.12)
+        mark.shouldPrint = false
+        return mark
+    }
+
+    func clearHighlight() {
+        if let (page, annotation) = focus {
+            page.removeAnnotation(annotation)
+            focus = nil
+        }
+        if focusedPassage != nil { focusedPassage = nil }
+    }
+
+    private func highlight(_ region: SelectionRegion, on page: PDFPage) {
+        if let previous = focus { previous.0.removeAnnotation(previous.1) }
+        let annotation = makeAnnotation(region, on: page, color: .systemTeal)
+        page.addAnnotation(annotation)
+        focus = (page, annotation)
+        view?.go(to: annotation.bounds.insetBy(dx: -10, dy: -20), on: page)
+    }
+}
+
+final class CapturePDF: PDFView {
+    weak var reader: ReaderController?
+    private var points: [CGPoint] = []
+    private var startPage: PDFPage?
+    private let stroke = CAShapeLayer()
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard window != nil else { reader?.disconnect(self); return }
+        reader?.connect(self)
+        DispatchQueue.main.async { [weak self] in self?.reader?.layoutReady() }
+    }
+
+    override func layout() {
+        super.layout()
+        if bounds.width > 10 { DispatchQueue.main.async { [weak self] in self?.reader?.layoutReady() } }
+    }
+
+    override func magnify(with event: NSEvent) {
+        super.magnify(with: event)
+        reader?.keepZoom()
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        if let reader, reader.tool != .text, bounds.contains(convert(point, from: superview)) { return self }
+        return super.hitTest(point)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        guard let reader, let page = page(for: point, nearest: false), let document else { super.mouseDown(with: event); return }
+        if reader.tool == .text {
+            let number = document.index(for: page) + 1
+            reader.page = number
+            let location = convert(point, to: page)
+            if event.clickCount == 2 && reader.onDoubleClick != nil {
+                let box = page.bounds(for: .cropBox)
+                reader.onDoubleClick?(number, location.x - box.minX, box.maxY - location.y)
+                return
+            }
+            reader.onPoint?(number, location)
+            super.mouseDown(with: event)
+            return
+        }
+        startPage = page
+        points = [point]
+        stroke.strokeColor = NSColor.systemTeal.cgColor
+        stroke.fillColor = NSColor.systemTeal.withAlphaComponent(0.13).cgColor
+        stroke.lineWidth = 1.5
+        stroke.lineDashPattern = [4, 2]
+        stroke.frame = bounds
+        layer?.addSublayer(stroke)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard startPage != nil, let first = points.first else { super.mouseDragged(with: event); return }
+        let next = convert(event.locationInWindow, from: nil)
+        if reader?.tool == .lasso {
+            if points.count < 4000 { points.append(next) }
+            let path = CGMutablePath()
+            path.addLines(between: points)
+            stroke.path = path
+        } else {
+            points = [first, next]
+            stroke.path = CGPath(rect: CGRect(x: first.x, y: first.y, width: next.x - first.x, height: next.y - first.y).standardized, transform: nil)
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard let startPage else { super.mouseUp(with: event); return }
+        stroke.removeFromSuperlayer()
+        stroke.path = nil
+        reader?.capture(points.map { convert($0, to: startPage) }, in: startPage)
+        points.removeAll()
+        self.startPage = nil
+    }
+}
+
+struct PDFSurface: NSViewRepresentable {
+    @ObservedObject var reader: ReaderController
+
+    func makeNSView(context: Context) -> CapturePDF {
+        let view = CapturePDF()
+        view.wantsLayer = true
+        view.displayBox = .cropBox
+        view.displayDirection = .vertical
+        view.displayMode = .singlePageContinuous
+        view.backgroundColor = .windowBackgroundColor
+        view.minScaleFactor = 0.12
+        view.maxScaleFactor = 8
+        view.displaysAsBook = false
+        view.reader = reader
+        return view
+    }
+
+    func updateNSView(_ view: CapturePDF, context: Context) {
+        if view.document !== reader.document {
+            view.document = reader.document
+            DispatchQueue.main.async { reader.layoutReady() }
+        }
+    }
+
+    static func dismantleNSView(_ view: CapturePDF, coordinator: Void) { view.reader?.disconnect(view) }
+}
+
+struct ReadOnlyPDF: View {
+    var library: Library
+    var digest: String
+    var page = 1
+    var anchor: Reference?
+    @StateObject private var reader = ReaderController()
+    var body: some View {
+        PDFSurface(reader: reader).task(id: digest) {
+            do {
+                let data = try await Task.detached { try library.vault.data(digest) }.value
+                reader.load(data, page: page, anchor: anchor)
+            } catch { reader.error = error.localizedDescription }
+        }.overlay { if let error = reader.error { Text(error).tableSurface() } }
+    }
+}

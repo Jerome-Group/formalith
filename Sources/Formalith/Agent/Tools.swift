@@ -1,0 +1,269 @@
+import Foundation
+import Providers
+
+actor WorkspaceTools {
+    let library: Library
+    let task: UUID
+    let context: ContextManifest
+    let mode: TutorMode
+    let options: AgentOptions
+    let hooks: AgentHooks
+    private var access: Set<TaskGrant> = []
+    private var observed: [UUID: String]
+    var createdProjects = Set<UUID>()
+    private var calls = Set<String>()
+    private var approvedDiscoveries: [UUID: Record] = [:]
+    private var acquisitions = 0
+    private var live = true
+    private(set) var changes: [UUID: String] = [:]
+    private(set) var actions: [String] = []
+    private(set) var receipts: [Turn.Change] = []
+    private(set) var observations: [UUID: String] = [:]
+
+    init(library: Library, task: UUID, context: ContextManifest, mode: TutorMode, options: AgentOptions, hooks: AgentHooks) {
+        self.library = library
+        self.task = task
+        self.context = context
+        self.mode = mode
+        self.options = options
+        self.hooks = hooks
+        observed = context.revisions
+    }
+
+    static let tools: [ProviderTool] = {
+        func tool(_ name: String, _ description: String, _ fields: [String: String], optional: [String] = []) -> ProviderTool {
+            let properties = fields.mapValues { ProviderJSON.object(["type": .string("string"), "description": .string($0)]) }
+            return ProviderTool(name: name, description: description, inputSchema: .object([
+                "type": .string("object"), "properties": .object(properties), "additionalProperties": .bool(false),
+                "required": .array(fields.keys.sorted().filter { !optional.contains($0) }.map(ProviderJSON.string))
+            ]))
+        }
+        let id = "Exact workspace record UUID"
+        let why = "Briefly explain why the user request needs this action"
+        return [
+            tool("read_passage", "Read one saved page, project file or note block. Supply a page for PDFs.",
+                 ["record": id, "page": "1-based page number", "file": "relative filename", "block": "block UUID", "revision": "Exact selected revision when consulting a historical reading", "why": why],
+                 optional: ["page", "file", "block", "revision"]),
+            tool("search_workspace", "Find cited passages in authorized records by words or an exact symbol.",
+                 ["query": "Phrase", "literal": "yes for exact mathematical notation"], optional: ["literal"]),
+            tool("calculate", "Evaluate a single mathematical expression with the local symbolic calculator. No scripts.",
+                 ["expression": "A symbolic expression, e.g. factor(x**4-1)"]),
+            tool("edit_text", "Replace one complete note section or project file after reading it. Keep unrelated text intact.",
+                 ["record": id, "revision": "Exact revision hash that was read", "text": "Full replacement",
+                  "file": "relative filename", "block": "block UUID", "why": why], optional: ["file", "block"]),
+            tool("save_note", "Retain a concise, useful session draft with the selected source. Avoid duplicating the conversation.",
+                 ["title": "Descriptive title", "text": "Self-contained explanation in Markdown and LaTeX", "why": why,
+                  "kind": Note.Kind.allCases.map(\.rawValue).joined(separator: ", "),
+                  "role": Block.Role.allCases.map(\.rawValue).joined(separator: ", ")], optional: ["kind", "role"]),
+            tool("link_records", "Save a tentative, explained conceptual relationship. Similarity alone cannot establish dependence.",
+                 ["from": id, "to": id, "why": "Precise explanation of the relationship and its limits"]),
+            tool("next_reading", "Suggest an editable next step for the current work goal tied to an exact source page.",
+                 ["record": id, "page": "1-based page number", "title": "Specific next step", "why": why]),
+            tool("revise_reading", "Update or move one unfinished reading to reflect a gap or change of direction. Preserve its sources. Never assert mastery.",
+                 ["step": "Step UUID", "revision": "Current goal revision", "stage": "Up next, In progress, Discussed or Unclear",
+                  "title": "Revised title", "before": "Another step UUID to move this one before", "why": why], optional: ["stage", "title", "before"]),
+            tool("find_literature", "Look up public Crossref or arXiv metadata. Send only bibliographic terms. Returns up to five references.",
+                 ["query": "Public search terms", "catalog": "arxiv or crossref"]),
+            tool("keep_source", "Save one result from find_literature in this goal. Metadata only by default. Request a PDF for reading when available and relevant. Open access does not establish a reuse licence.",
+                 ["record": "Exact discovery UUID", "pdf": "yes to request an advertised open-access PDF, up to two per turn", "why": why], optional: ["pdf"]),
+            tool("create_project", "Create a new editable project from the selected question. Supply complete entry file contents. For Lean include a named declaration and its closed target type.",
+                 ["language": "Lean, Python, SageMath, Notebook or LaTeX", "title": "Specific project title", "text": "Entry file, raw JSON for Notebook", "declaration": "Lean name", "target": "Exact Lean type", "why": why], optional: ["declaration", "target"]),
+            tool("add_file", "Add a new text file without replacing any existing path.",
+                 ["record": id, "revision": "Current revision", "file": "New relative path", "text": "Full contents", "why": why]),
+            tool("cite_source", "Add this exact edition to a LaTeX bibliography. Returns the key for a subsequent source edit.",
+                 ["record": id, "revision": "Current manuscript revision", "source": "Source UUID", "why": why]),
+            tool("lean_goals", "Inspect Lean goals at a one-based line and column in a saved project. Requires execution approval.",
+                 ["record": id, "revision": "Current revision", "file": "Relative Lean file", "line": "Line", "column": "Column", "why": why], optional: ["file"]),
+            tool("run_project", "Execute a saved LaTeX build, Lean proof, Python, Sage or Jupyter project. Host code needs explicit execution approval.",
+                 ["record": id, "revision": "Exact revision hash to run", "why": why])
+        ]
+    }()
+
+    func finish() { live = false; access.removeAll() }
+
+    func check() throws {
+        try Task.checkCancellation()
+        guard live else { throw CancellationError() }
+    }
+
+    func handle(_ call: ProviderToolCall) async throws -> ProviderToolResult {
+        try check()
+        guard call.requestID == task, calls.count < 24, calls.insert(call.id).inserted else {
+            return ProviderToolResult(text: "This tool request is duplicated, expired, or beyond the 24 actions allowed per turn.", success: false)
+        }
+        let label = call.name.replacingOccurrences(of: "_", with: " ").capitalized
+        await hooks.progress(label)
+        do {
+            let response = try await execute(call.name, call.arguments)
+            try check()
+            actions.append("\(label) · \(response.clipped(160))")
+            return ProviderToolResult(text: response.clipped(20_000))
+        } catch is CancellationError { throw CancellationError() }
+        catch {
+            let failure = error.localizedDescription
+            actions.append("\(label) · \(failure)")
+            return ProviderToolResult(text: failure, success: false)
+        }
+    }
+
+    func require(_ operation: String, item: Saved, path: String = "", reason: String,
+                         covered: Bool, code: String? = nil) async throws {
+        try check()
+        let grant = TaskGrant(operation: operation, record: item.id, revision: item.revision, path: path)
+        if access.contains(grant) || (code == nil && (covered || options.access == .full)) { return }
+        let addition = Addition(task: task, grant: grant, title: item.title, reason: reason, code: code)
+        let allowed = await hooks.approve(addition)
+        try check()
+        try await hooks.prepare()
+        try check()
+        guard try library.get(item.id).revision == grant.revision else {
+            throw Problem.message("The target changed while this permission was pending. Read the latest revision first.")
+        }
+        actions.append("\(allowed ? "Allowed" : "Skipped") · \(operation) \(item.id) · \(path) @ \(item.revision)")
+        guard allowed else { throw Problem.message("Skipped \(operation) on \(item.title). Continue with the original work.") }
+        access.insert(grant)
+    }
+
+    func read(_ id: UUID, reason: String) async throws -> Saved {
+        let item = try library.get(id)
+        guard !item.record.archived else { throw Problem.message("This record is archived.") }
+        try await require("Read", item: item, reason: reason, covered: observed[id] == item.revision)
+        observations[id] = observed[id] ?? item.revision
+        observed[id] = item.revision
+        return item
+    }
+
+    private func execute(_ tool: String, _ arguments: ProviderJSON) async throws -> String {
+        let value = arguments.requiredValue
+        func id(_ name: String = "record") throws -> UUID { try arguments.recordID(name) }
+        let reason = arguments["why"].string?.nonempty ?? "Requested for this turn."
+        let goals = context.goal.map { [$0] } ?? []
+        try await hooks.prepare()
+        try check()
+        switch tool {
+        case "read_passage":
+            if context.selectedReply == true, let selected = context.selection, try id() == selected.record {
+                guard (arguments["revision"].string ?? selected.revision) == selected.revision,
+                      arguments["block"].string == nil || (try? id("block")) == selected.block else {
+                    throw Problem.message("Only one reply from that conversation was attached.")
+                }
+                return selected.quote
+            }
+            let item = try await passage(arguments, reason: reason)
+            let content: String
+            switch item.record.content {
+            case .source(let source) where source.original != nil:
+                let page = Int(arguments["page"].string ?? "1") ?? 0
+                content = try library.text(from: source, page: page)
+            case .project(let project):
+                let path = arguments["file"].string ?? project.root
+                guard let text = project.files[path]?.text else { throw Problem.message("Select a text file.") }
+                content = "\(path)\n" + text
+            case .note(let note):
+                content = note.blocks.filter { arguments["block"].string == nil || arguments["block"].string?.uppercased() == $0.id.uuidString }
+                    .map { "\($0.id) · \($0.role.rawValue)\n\($0.text)" }.joined(separator: "\n\n")
+            case .goal(let goal): content = goal.summaryWithPath
+            default: content = item.record.text
+            }
+            let targetInfo = item.record.content.project?.proofTarget.map { "\nPreserve the target: " + $0 } ?? ""
+            return "\(item.title) · \(item.id) @ \(item.revision)\(targetInfo)\n" + content
+        case "search_workspace":
+            let entries = try library.read().active.filter { options.access == .full || observed[$0.id] == $0.revision }
+            let results = try PassageSearch.run(value("query"), library: library, entries: entries, literal: arguments["literal"].string == "yes")
+            let rows = results.passages.prefix(10).map { "\($0.title) · \($0.reference.record) @ \($0.reference.revision) \($0.reference.locator)\n\($0.text)" }
+            return (rows + results.unavailable.map { "Unavailable: " + $0 }).joined(separator: "\n\n")
+        case "edit_text":
+            let item = try await read(id(), reason: reason)
+            guard try value("revision") == item.revision, item.kind == .note || item.record.content.project != nil else {
+                throw Problem.message("Read the current editable note section or project file before replacing it.")
+            }
+            let file = arguments["file"].string ?? item.record.content.project?.root
+            let block = try arguments["block"].string == nil ? nil : id("block")
+            let selected = context.selection
+            let same = selected?.record == item.id && selected?.revision == item.revision
+                && (file == nil || selected?.file == file || (selected?.file == nil && file == item.record.content.project?.root))
+                && (block == nil || selected?.block == block)
+            let authorized = ([.edit, .formalize].contains(mode) && same) || createdProjects.contains(item.id)
+            try await require("Edit", item: item, path: file ?? block?.uuidString ?? "", reason: reason, covered: authorized)
+            var edited = item.record
+            try edited.edit(text: value("text"), file: file, block: block, author: "Agent")
+            return try await submit(edited, target: item.reference(block: block, file: file), reason: reason, role: "edit")
+        case "save_note": return try await makeNote(arguments, reason: reason)
+        case "revise_reading": return try await reviseReading(arguments)
+        case "link_records":
+            let first = try await read(id("from"), reason: reason)
+            let last = try await read(id("to"), reason: reason)
+            let relation = Relation(from: first.ref, to: last.ref, tentative: true, reason: reason)
+            let record = Record(title: "\(first.title) ↔ \(last.title)", content: .relation(relation), goals: goals)
+            return try await submit(record, reason: reason, role: "link")
+        case "next_reading":
+            guard let goal = context.goal else { throw Problem.message("Choose a work goal first.") }
+            let book = try await read(id(), reason: reason)
+            let item = try await read(goal, reason: reason)
+            guard var plan = item.record.content.goal, let source = book.record.content.source,
+                  let page = Int(try value("page")), page > 0, page <= source.pages else { throw Problem.message("Choose an available page.") }
+            let unit = source.units.first { $0.first <= page && $0.last >= page }
+            plan.path.append(Milestone(title: try value("title"), reason: reason, source: book.reference(page: page, unit: unit?.id), author: "Agent"))
+            var record = item.record
+            record.content = .goal(plan)
+            return try await submit(record, target: item.ref, reason: reason, role: "reading")
+        case "find_literature":
+            let records = try await Catalog.discover(value("query"), via: arguments["catalog"].string == "arxiv" ? .arxiv : .crossref, limit: 5)
+            for record in records { approvedDiscoveries[record.id] = record }
+            return records.map { record in
+                let source = record.content.source
+                let access = source?.rights == .openAccess && source?.openPDF != nil ? " · PDF available" : ""
+                return "\(record.title) · \(record.id)\(access)\n\(source?.url ?? "")\n\(record.text.clipped(850))"
+            }.joined(separator: "\n\n")
+        case "keep_source":
+            guard var record = try approvedDiscoveries[id()] else { throw Problem.message("Use a result from this turn’s literature search.") }
+            record.goals = goals
+            if arguments["pdf"].string == "yes" {
+                guard acquisitions < 2 else { throw Problem.message("This turn has already requested two PDF downloads.") }
+                acquisitions += 1
+                record = try await Catalog.downloadPDF(for: record, into: library.vault)
+            }
+            let response = try await submit(record, reason: reason, role: "literature")
+            approvedDiscoveries[record.id] = nil
+            guard let source = record.content.source, source.original != nil else { return response }
+            return "\(response) · \(source.pages) PDF pages · Licence: \(source.licence.nonempty ?? "unknown")"
+        case "calculate":
+            let output = try await Runner(library).calculate(value("expression"), goal: context.goal)
+            return try await result(output)
+        case "create_project", "add_file", "cite_source", "lean_goals", "run_project":
+            return try await projectTask(tool, input: arguments, reason: reason)
+        default: throw Problem.message("Unknown workspace operation.")
+        }
+    }
+
+    func result(_ output: RunOutput) async throws -> String {
+        try check()
+        let saved = try library.save(output.record, author: "Agent tool")
+        receipts.append(.init(saved, reason: output.result.action))
+        await hooks.changed(saved)
+        let result = output.result
+        return "\(result.action) · \(result.state.rawValue) · \(saved.id)\n\(result.output)\n\(result.diagnostics)"
+    }
+
+    func publish(_ record: Record, target: Reference? = nil, reason: String, role: String) async throws -> Saved {
+        try await hooks.prepare()
+        try check()
+        let settings = hooks.settings()
+        let needsReview = settings.reviewChanges || options.reviewChanges ||
+            (role == "draft" && (settings.reviewDrafts || options.reviewDrafts))
+        let saved = try library.submit(record, target: target, explanation: reason, role: role, turn: task, review: needsReview)
+        receipts.append(.init(saved, from: target, reason: reason))
+        changes[saved.id] = saved.revision
+        observed[saved.id] = saved.revision
+        await hooks.changed(saved)
+        return saved
+    }
+
+    private func submit(_ record: Record, target: Reference? = nil, reason: String, role: String) async throws -> String {
+        try await describe(publish(record, target: target, reason: reason, role: role))
+    }
+
+    func describe(_ item: Saved) -> String {
+        "\(item.kind == .proposal ? "Awaiting review" : "Saved") · \(item.title) · \(item.id) @ \(item.revision)"
+    }
+}

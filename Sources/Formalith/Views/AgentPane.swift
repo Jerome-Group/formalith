@@ -1,0 +1,501 @@
+import SwiftUI
+import Providers
+
+struct AgentPane: View {
+    @EnvironmentObject var desk: Desk
+    var expanded = false
+    @AppStorage("agent.font") private var chatSize = TextSize.conversation
+    @State private var annotate = true
+    @State private var preload = 12
+    @State private var follow = true
+    @FocusState private var typing: Bool
+    private var turns: [Turn] { desk.chat?.record.content.conversation?.turns ?? [] }
+    private var running: Bool { desk.activeChat.flatMap { desk.activity[$0] } != nil }
+    private var stream: String { desk.activeChat.flatMap { desk.streaming[$0] } ?? "" }
+    private var activity: String { desk.activeChat.flatMap { desk.activity[$0] } ?? "" }
+    private var original: Bool { desk.replyingTo != nil || desk.attachment.flatMap { desk.state.current[$0.record] }?.kind == .source }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 5) {
+                Menu {
+                    Button("New chat") { desk.newChat(expanded: expanded) }
+                    Divider()
+                    ForEach(desk.state.records(.conversation, goal: desk.goal)) { chat in
+                        Button(chat.title) { desk.chooseChat(chat, expanded: expanded) }
+                    }
+                } label: {
+                    Label(desk.chat?.title ?? "New chat", systemImage: "bubble.left").lineLimit(1)
+                }.menuStyle(.borderlessButton)
+                Spacer()
+                studyMenu
+                if !expanded, let id = desk.activeChat { Glyph("Expand chat", "arrow.up.left.and.arrow.down.right") { desk.visit(.item(id)) } }
+                Glyph("New chat", "square.and.pencil") { desk.newChat(expanded: expanded) }
+            }.padding(.horizontal, 13).padding(.vertical, 7)
+            Divider()
+            messages
+            if !desk.extraContext.isEmpty || desk.attachment != nil {
+                ViewThatFits(in: .vertical) {
+                    attached.fixedSize(horizontal: false, vertical: true)
+                    ScrollView { attached }
+                }.frame(maxHeight: min(235, desk.viewport.height * 0.25))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            composer
+        }.background(expanded ? Color.parchment : Color(nsColor: .textBackgroundColor).opacity(0.65))
+            .onChange(of: desk.focusMessage, initial: true) { _, wantsFocus in
+                if wantsFocus {
+                    desk.focusMessage = false
+                    DispatchQueue.main.async { typing = true }
+                }
+            }
+            .onChange(of: desk.attachment) { _, updated in
+                if updated != nil { typing = true; annotate = true }
+            }
+    }
+
+    private var studyMenu: some View {
+        let chat = desk.chat?.record.content.conversation
+        let record = desk.state.studyRecord(goal: desk.goal, chat: chat)
+        return Menu {
+            if let record {
+                Button("Open “\(record.title)”") { desk.visit(.item(record.id)) }
+                Divider()
+            }
+            Button("Collect chats, annotations and runs…") { desk.panel = .gather(desk.activeChat) }
+            Section("Save guided sessions to") {
+                Button("Goal default") { desk.chooseStudy(nil) }
+                Button("A separate record for this chat") { desk.chooseStudy(nil, separate: true) }
+                ForEach(desk.state.studyRecords(in: desk.goal)) { entry in
+                    Button { desk.chooseStudy(entry.id) } label: {
+                        if entry.id == record?.id { Label(entry.title, systemImage: "checkmark") }
+                        else { Text(entry.title) }
+                    }
+                }
+            }.disabled(running)
+        } label: {
+            Image(systemName: "note.text")
+        }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .help("Study record · " + (record?.title ?? (chat?.separateStudy == true ? "Separate draft" : "Goal default")))
+    }
+
+    private var messages: some View {
+        ScrollViewReader { reader in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 19) {
+                    if turns.isEmpty && !running {
+                        introduction
+                    }
+                    if turns.count > preload {
+                        Button("Load earlier messages") { preload += 14 }.buttonStyle(.link)
+                    }
+                    ForEach(turns.suffix(preload)) { turn in
+                        TurnView(turn: turn, current: turn.id == turns.last?.id && running,
+                                 delta: turn.id == turns.last?.id ? stream : "", activity: activity)
+                            .id(turn.id)
+                    }
+                    if running && turns.last?.status != .started {
+                        HStack { ProgressView().controlSize(.small); Text(activity).foregroundStyle(.secondary) }
+                    }
+                    Color.clear.frame(height: 1).id("tail")
+                }.padding(15).frame(maxWidth: 830, alignment: .leading).frame(maxWidth: .infinity)
+            }
+            .onChange(of: desk.activeChat, initial: true) { _, _ in
+                preload = 12
+                follow = true
+                if desk.location.anchor?.block == nil { DispatchQueue.main.async { reader.scrollTo("tail", anchor: .bottom) } }
+            }
+            .onChange(of: desk.location.anchor, initial: true) { _, anchor in
+                guard let anchor, anchor.record == desk.activeChat, let turn = anchor.block else { return }
+                if let offset = turns.firstIndex(where: { $0.id == turn }) { preload = max(preload, turns.count - offset) }
+                follow = false
+                DispatchQueue.main.async { reader.scrollTo(turn, anchor: .top) }
+            }
+            .onChange(of: turns.last?.id) { _, _ in if follow { reader.scrollTo("tail", anchor: .bottom) } }
+            .onChange(of: stream.count) { _, _ in if follow { reader.scrollTo("tail", anchor: .bottom) } }
+            .overlay(alignment: .bottomTrailing) {
+                if !turns.isEmpty {
+                    Glyph(follow ? "Pause auto-scroll" : "Jump to latest", follow ? "pause.circle" : "arrow.down.circle") {
+                        follow.toggle()
+                        if follow { reader.scrollTo("tail", anchor: .bottom) }
+                    }.background(.thinMaterial, in: Circle()).padding(7)
+                }
+            }
+        }
+    }
+
+    private var introduction: some View {
+        VStack(alignment: .leading, spacing: 13) {
+            Brand(size: 33).padding(.top, 25)
+            Text("Work through it").serif(22)
+            Text(desk.goal == nil ? "Select a passage, or attach a note or project to give the agent context." :
+                    "This chat starts with the current goal, notation, decisions and open questions. A new message starts a new task.")
+                .foregroundStyle(.secondary).lineSpacing(3)
+            if let goal = desk.goal { Button(desk.state.name(goal)) { desk.visit(.item(goal)) }.buttonStyle(.link).lineLimit(2) }
+            Divider()
+            ForEach([TutorMode.teach, .example, .proof], id: \.self) { preset in
+                let label = preset == .teach ? "Explain the point of this step" : preset == .example ? "Show me with numbers" : "Check the missing assumption"
+                Button {
+                    desk.mode = preset
+                    desk.composer = label + ". "
+                    if desk.attachment == nil, let item = desk.selected, item.kind != .conversation { desk.attachment = item.ref }
+                    typing = true
+                } label: {
+                    Label(label, systemImage: "arrow.up.left").font(.callout).multilineTextAlignment(.leading)
+                }.buttonStyle(.plain).foregroundStyle(Color.jade)
+            }
+        }.padding(5)
+    }
+
+    private var attached: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if let ref = desk.attachment {
+                HStack {
+                    ReferenceButton(ref: ref)
+                    Spacer()
+                    Glyph("Detach", "xmark") { desk.attachment = nil }
+                }
+                if desk.state.current[ref.record]?.kind == .conversation {
+                    Label("One earlier exchange · new task", systemImage: "arrow.triangle.branch").font(.caption)
+                }
+                if ref.region?.snapshot != nil { Label("Selected image included", systemImage: "photo").font(.caption) }
+                if !ref.quote.isEmpty { Text(ref.quote).lineLimit(3).font(.caption).foregroundStyle(.secondary) }
+                if original { Toggle(desk.replyingTo == nil ? "Keep the answer on this passage" : "Update this annotation with the reply", isOn: $annotate).font(.caption) }
+            }
+            ForEach(desk.visibleReadings, id: \.self) { link in
+                HStack {
+                    Image(systemName: "book.closed")
+                    ReferenceButton(ref: link)
+                    Spacer()
+                    Glyph("Detach companion", "xmark") { desk.readAlong.removeAll { $0 == link } }
+                }
+            }
+            ForEach(desk.extraContext.sorted(by: { $0.uuidString < $1.uuidString }), id: \.self) { id in
+                HStack {
+                    Text(desk.state.name(id)).font(.caption).lineLimit(1)
+                    Spacer()
+                    Glyph("Detach", "xmark") { desk.extraContext.remove(id) }
+                }
+            }
+        }.padding(.horizontal, 12).padding(.vertical, 7).frame(maxWidth: .infinity, alignment: .leading).background(Color.chalk)
+    }
+
+    private var composer: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            TextField("Ask about the mathematics…", text: $desk.composer, axis: .vertical)
+                .lineLimit(3...12).focused($typing).textFieldStyle(.plain).font(.system(size: chatSize))
+                .accessibilityLabel("Message").padding(.horizontal, 4)
+            HStack(spacing: 5) {
+                Menu {
+                    ForEach(TutorMode.allCases, id: \.self) { mode in
+                        Button(mode.rawValue) { desk.mode = mode }
+                    }
+                } label: {
+                    Text(desk.mode.rawValue).font(.system(size: 12, weight: .medium))
+                }.fixedSize().menuStyle(.borderlessButton).help(desk.mode.instructions)
+                Glyph("Context and attachments", "paperclip", active: desk.attachment != nil) { desk.panel = .context }
+                if let selected = desk.selected, selected.kind != .conversation, desk.attachment == nil {
+                    Glyph("Attach this document", "doc.badge.plus") { desk.attachment = selected.ref }
+                }
+                Spacer(minLength: 1)
+                if running {
+                    Glyph("Stop", "stop.circle.fill") { desk.jobs.first(where: { $0.record == desk.activeChat })?.cancel() }
+                } else {
+                    Button { desk.send(annotate: original && annotate); follow = true } label: {
+                        Image(systemName: "arrow.up.circle.fill").font(.system(size: 23)).foregroundStyle(Color.jade)
+                    }.buttonStyle(.plain).keyboardShortcut(.return, modifiers: .command).disabled(desk.composer.trimmed.isEmpty)
+                        .accessibilityLabel("Send message").help("Send · ⌘Return")
+                }
+            }
+            Divider()
+            HStack {
+                Menu {
+                    Picker("Permission for next task", selection: $desk.access) {
+                        ForEach(AgentOptions.Access.allCases, id: \.self) { Text($0.rawValue) }
+                    }
+                } label: {
+                    Label(desk.access.rawValue, systemImage: desk.access == .full ? "lock.open" : "lock")
+                        .foregroundStyle(desk.access == .full ? Color.rust : Color.secondary)
+                }.fixedSize().menuStyle(.borderlessButton)
+                Spacer()
+                Button(AgentOptions.load().route == .codexChatGPT ? "Codex" : "API · paid") { desk.visit(.settings) }.buttonStyle(.link)
+                Button("Context") { desk.panel = .context }.buttonStyle(.link)
+            }.font(.caption)
+            if desk.access == .full {
+                Text("Next turn can read and edit the whole workspace. Code execution still asks. Review settings stay on.")
+                    .font(.caption).foregroundStyle(Color.rust)
+            }
+        }.tableSurface(11).padding(9)
+    }
+}
+
+private struct TurnView: View {
+    @AppStorage("agent.font") private var chatSize = TextSize.conversation
+    @EnvironmentObject var desk: Desk
+    let turn: Turn
+    let current: Bool
+    let delta: String
+    let activity: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Spacer(minLength: 10)
+                VStack(alignment: .leading, spacing: 6) {
+                    if let passage = turn.passage { ReferenceButton(ref: passage) }
+                    ForEach(turn.companions ?? [], id: \.self) { link in ReferenceButton(ref: link) }
+                    Text(verbatim: turn.question).font(.system(size: chatSize)).textSelection(.enabled).lineSpacing(3)
+                }.padding(.horizontal, 12).padding(.vertical, 9).background(Color.chalk, in: RoundedRectangle(cornerRadius: 10))
+            }
+            HStack(spacing: 6) {
+                Brand(size: 17)
+                Text(turn.mode.rawValue).fontWeight(.medium)
+                if current { ProgressView().controlSize(.mini) }
+                Text(current ? activity : turn.provider).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Spacer()
+            }
+            if current {
+                if !delta.isEmpty { MathPaper(delta, size: chatSize) }
+            } else {
+                if !turn.answer.isEmpty { MathPaper(turn.answer, size: chatSize) }
+                if turn.status != .finished {
+                    Text(detail).font(.callout).foregroundStyle(Color.rust).textSelection(.enabled)
+                }
+                if let changes = turn.changes {
+                    ForEach(changes, id: \.saved) { change in
+                        Button { openChange(change) } label: {
+                            let edited = change.original != nil
+                            let prefix = change.kind == .proposal ? "Review" : edited ? "Changes" : "Saved"
+                            Label(prefix + " · " + change.title, systemImage: edited ? "arrow.left.arrow.right" : "arrow.up.right.square")
+                                .lineLimit(2).multilineTextAlignment(.leading)
+                        }.buttonStyle(.link).help(change.reason)
+                    }
+                }
+                if !turn.tools.isEmpty {
+                    DisclosureGroup("\(turn.tools.count) tool events") {
+                        Text(verbatim: turn.tools.joined(separator: "\n\n")).font(.caption).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                    }.font(.caption).foregroundStyle(.secondary)
+                }
+                HStack(spacing: 1) {
+                    Glyph("Copy Markdown", "doc.on.doc") { copyString(turn.answer) }
+                    Glyph("Inspect request", "list.bullet.rectangle") { desk.inspectTrace(turn) }
+                    Glyph("Keep in a new note", "note.text.badge.plus") { saveNote() }.disabled(turn.answer.isEmpty)
+                    if turn.status == .finished || turn.status == .stale, !turn.answer.isEmpty {
+                        Glyph("Discuss this answer in a new chat", "arrow.triangle.branch") { desk.continueDiscussion(turn) }
+                    }
+                    Glyph("Prepare retry with current context", "arrow.clockwise") {
+                        desk.composer = turn.question
+                        desk.mode = turn.mode
+                        desk.attachment = nil
+                        if let ref = turn.passage {
+                            if let latest = desk.state.retryReference(ref) {
+                                desk.attachment = latest
+                                desk.readAlong = (turn.companions ?? []).compactMap(desk.state.retryReference)
+                                if let id = turn.annotation?.record, let note = desk.state.current[id],
+                                   note.record.content.annotation?.passage == latest, !note.record.archived {
+                                    desk.extraContext.insert(id)
+                                    desk.replyingTo = note.ref
+                                }
+                                if latest.revision != ref.revision || desk.readAlong != (turn.companions ?? []) {
+                                    desk.tell("Readings changed. Check the current attachments before sending.")
+                                }
+                            } else {
+                                desk.tell("The passage is no longer available in this version. Reselect it before sending.")
+                            }
+                        }
+                    }
+                    Spacer()
+                    if let tokens = turn.reportedTokens {
+                        Text("\(tokens.formatted()) tokens").font(.caption2).foregroundStyle(.secondary)
+                            .help("Token total reported for this Codex thread. Billing and plan usage may differ.")
+                    }
+                    Text(turn.date, style: .time).font(.caption2).foregroundStyle(.tertiary)
+                }
+            }
+        }
+    }
+
+    private var detail: String {
+        switch turn.status {
+        case .cancelled: return "Stopped by request."
+        case .started: return "Interrupted before completion. Prepare a new request to continue."
+        case .stale: return "Context changed during this answer. Review the original request before relying on it."
+        case .failed: return turn.trace
+        case .finished: return ""
+        }
+    }
+
+    private func openChange(_ change: Turn.Change) {
+        desk.attempt {
+            try desk.flush()
+            if let ref = change.original {
+                let store = try desk.store()
+                desk.panel = try .change(store.dereference(ref), store.dereference(change.saved), ref)
+            } else if change.kind == .proposal, desk.state.current[change.saved.record] != nil {
+                desk.visit(.item(change.saved.record))
+            } else { desk.follow(change.saved) }
+        }
+    }
+
+    private func saveNote() {
+        desk.attempt {
+            var refs = [turn.passage].compactMap { $0 }
+            if let chat = desk.chat { refs.append(chat.reference(block: turn.id, quote: turn.question)) }
+            let note = Note(originGoal: desk.goal, blocks: [Block(text: turn.answer, citations: refs, author: "Agent")], draft: true)
+            try desk.add(Record(title: turn.question.clipped(90), content: .note(note), goals: desk.goal.map { [$0] } ?? []))
+        }
+    }
+}
+
+
+struct ContextPanel: View {
+    @EnvironmentObject var desk: Desk
+    @State private var query = ""
+    @State private var inspecting = false
+    @State private var preview: ContextManifest?
+    @State private var failure: String?
+    @State private var automatic = Set<UUID>()
+    private var request: ContextRequest { desk.nextContext }
+    private struct PreviewKey: Equatable {
+        var request: ContextRequest
+        var heads: [UUID: String]
+        var waiting: [UUID: [String]]
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            SheetTop("Context for the next message")
+            HStack {
+                Badge(desk.state.name(desk.goal))
+                if let preview {
+                    let pages = preview.passages?.count ?? 0
+                    let count = preview.excerpts.count
+                    Text("\(count) \(count == 1 ? "record" : "records") · \(pages) \(pages == 1 ? "passage" : "passages") · \(preview.omitted) beyond limit").font(.caption)
+                } else if failure == nil { ProgressView().controlSize(.small) }
+                Spacer()
+                Toggle("Preview text", isOn: $inspecting)
+            }
+            if let failure { Text(failure).foregroundStyle(Color.rust) }
+            if let preview {
+                let missing = (preview.citations ?? []).filter { $0.status == "Unavailable" }
+                if !missing.isEmpty {
+                    Label("\(missing.count) unavailable citations. Their passages are omitted.", systemImage: "icloud.slash")
+                        .font(.callout).foregroundStyle(Color.rust)
+                }
+                if let digest = preview.textDigest {
+                    Button("Copy context digest · " + digest.shortDigest) { copyString(digest) }
+                        .buttonStyle(.link).font(.caption.monospaced())
+                }
+            }
+            if inspecting {
+                ScrollView {
+                    Text(verbatim: preview?.text ?? "").font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }.frame(height: 375).tableSurface()
+            } else {
+                records
+            }
+            if let ref = desk.attachment {
+                HStack {
+                    Text(desk.state.caption(ref)).font(.callout).lineLimit(2)
+                    if ref.region?.snapshot != nil { Badge("Image", .lake) }
+                    Spacer()
+                    Button("Detach") { desk.attachment = nil }
+                }
+            }
+            Text("Your message, recent chat and these excerpts go to the selected provider. Uncheck a record to omit it from this request. This keeps previous discussion and quotations in other records intact. Inspect the sent request on the reply.")
+                .font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Button("Reset context") { automatic = []; desk.extraContext = []; desk.excludedContext = []; desk.attachment = nil }
+                Spacer()
+                Button("Done") { desk.panel = nil }.keyboardShortcut(.defaultAction)
+            }
+        }.sheetSurface(660)
+            .task(id: PreviewKey(request: request, heads: desk.state.current.mapValues(\.revision), waiting: desk.state.waiting)) {
+                guard let library = desk.library else { return }
+                failure = nil
+                preview = nil
+                do {
+                    let manifest = try await request.preview(in: library, state: desk.state)
+                    try Task.checkCancellation()
+                    preview = manifest
+                } catch is CancellationError {} catch {
+                    if !Task.isCancelled { preview = nil; failure = error.localizedDescription }
+                }
+            }
+    }
+
+    private var records: some View {
+        let companions = Dictionary(grouping: preview?.companions ?? [], by: \.record)
+        let reasons = Dictionary(uniqueKeysWithValues: (preview?.excerpts ?? []).map {
+            ($0.id, ($0.reasons ?? []).joined(separator: " · "))
+        })
+        var included = preview?.revisions ?? [:]
+        for passage in preview?.passages ?? [] where included[passage.id] == nil {
+            included[passage.id] = passage.reference.revision
+        }
+        return VStack(alignment: .leading) {
+            TextField("Filter and attach records", text: $query).field()
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 7) {
+                    ForEach(desk.state.active.filter { item in
+                        item.kind != .proposal && item.kind != .conversation &&
+                        (query.isEmpty || item.title.localizedCaseInsensitiveContains(query))
+                    }) { item in
+                        HStack {
+                            Toggle(item.title, isOn: Binding(get: { included[item.id] != nil }, set: { on in
+                                if on {
+                                    desk.excludedContext.remove(item.id)
+                                    if automatic.remove(item.id) == nil && !desk.readAlong.contains(where: { $0.record == item.id }) {
+                                        desk.extraContext.insert(item.id)
+                                    }
+                                } else {
+                                    if desk.extraContext.remove(item.id) == nil { automatic.insert(item.id) }
+                                    desk.excludedContext.insert(item.id)
+                                }
+                            })).lineLimit(1).disabled(desk.attachment?.record == item.id || preview == nil)
+                            Spacer()
+                            if let revision = included[item.id] {
+                                if let readings = companions[item.id] {
+                                    Badge("Companion")
+                                    Text(readings.map { $0.revision.shortDigest }.joined(separator: ", "))
+                                        .font(.caption.monospaced()).foregroundStyle(.secondary)
+                                } else {
+                                    Badge(desk.extraContext.contains(item.id) ? "Attached" : "In context")
+                                        .help(reasons[item.id] ?? "Included passage")
+                                    Text(revision.shortDigest).font(.caption.monospaced()).foregroundStyle(.secondary)
+                                }
+                            } else if request.excludes(item.id) { Badge("Excluded", .rust) }
+                            else if desk.extraContext.contains(item.id) { Badge("Beyond limit", .rust) }
+                            Button("Focus") { desk.attachment = item.ref }.buttonStyle(.link)
+                        }
+                    }
+                }
+            }.frame(height: 290)
+        }
+    }
+}
+
+struct PermissionCard: View {
+    @EnvironmentObject var desk: Desk
+    let request: Addition
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(request.code == nil ? "Expand this task?" : "Run code on this Mac?").serif(21)
+            Text(request.grant.operation + " · " + request.title).fontWeight(.semibold)
+            Text([request.grant.path.nonempty, request.grant.revision.shortDigest].compactMap { $0 }.joined(separator: " · ")).font(.caption.monospaced())
+            Text(request.reason).lineLimit(6).textSelection(.enabled)
+            if let code = request.code {
+                Text("The project can access files and the network with your account permissions. Only run code and dependencies you trust.")
+                    .foregroundStyle(Color.rust)
+                ScrollView { Text(verbatim: code).font(.system(size: 11, design: .monospaced)).textSelection(.enabled) }
+                    .frame(height: 180).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            HStack {
+                Button("Skip") { desk.decide(request, allow: false) }.keyboardShortcut(.cancelAction)
+                Spacer()
+                Button("Allow for this task") { desk.decide(request, allow: true) }.buttonStyle(.borderedProminent)
+            }
+        }.frame(width: 435)
+    }
+}

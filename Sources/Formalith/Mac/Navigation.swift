@@ -1,0 +1,243 @@
+import SwiftUI
+
+enum CollectionView: String, CaseIterable, Hashable {
+    case library = "Library", notes = "Notes", questions = "Questions", writing = "Manuscripts"
+    case lab = "Lab", conversations = "Conversations", runs = "Results", archive = "Archive"
+
+    var symbol: String {
+        switch self {
+        case .library: return "books.vertical"
+        case .notes: return "note.text"
+        case .questions: return "questionmark.bubble"
+        case .writing: return "doc.richtext"
+        case .lab: return "function"
+        case .conversations: return "bubble.left.and.bubble.right"
+        case .runs: return "checklist"
+        case .archive: return "archivebox"
+        }
+    }
+
+    var add: [Kind] {
+        switch self {
+        case .library: return [.source]
+        case .notes: return [.note]
+        case .questions: return [.exercise]
+        case .writing: return [.manuscript]
+        case .lab: return [.lean, .notebook, .python, .sage]
+        case .conversations: return [.conversation]
+        case .runs, .archive: return []
+        }
+    }
+
+    func accepts(_ record: Record) -> Bool {
+        if self == .archive { return record.archived }
+        if record.archived { return false }
+        if self == .runs { return record.kind == .result }
+        if self == .notes && record.kind == .annotation { return true }
+        return add.contains(record.kind)
+    }
+}
+
+extension Kind {
+    var label: String {
+        switch self {
+        case .lean: return "Lean proof"
+        case .goal: return "Work goal"
+        case .manuscript: return "LaTeX manuscript"
+        case .sage: return "SageMath"
+        case .exercise: return "Exercise"
+        case .relation: return "Link"
+        case .conversation: return "Chat"
+        case .result: return "Result"
+        default: return rawValue.capitalized
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .goal: return "scope"
+        case .subject: return "square.grid.2x2"
+        case .annotation: return "highlighter"
+        case .conversation: return "bubble.left"
+        case .exercise: return "questionmark.diamond"
+        case .note: return "note.text"
+        case .relation: return "point.3.connected.trianglepath.dotted"
+        case .source: return "book"
+        case .manuscript: return "doc.richtext"
+        case .lean: return "checkmark.seal"
+        case .python: return "chevron.left.forwardslash.chevron.right"
+        case .sage: return "function"
+        case .notebook: return "book.closed"
+        case .result: return "terminal"
+        case .proposal: return "doc.badge.clock"
+        }
+    }
+
+    static let creatable: [Kind] = [.goal, .subject, .source, .note, .conversation, .exercise, .manuscript, .lean, .notebook, .python, .sage]
+}
+
+enum Screen: Hashable {
+    case home, item(UUID), map(UUID?), collection(CollectionView), inbox, discover, calculator, settings
+
+    var record: UUID? {
+        if case .item(let id) = self { return id }
+        return nil
+    }
+
+    func title(_ state: LibraryState) -> String {
+        switch self {
+        case .home: return "Workspace"
+        case .item(let id): return state.current[id]?.title ?? "Unavailable"
+        case .map: return "Attention map"
+        case .collection(let type): return type.rawValue
+        case .inbox: return "Review"
+        case .discover: return "Find literature"
+        case .calculator: return "Calculator"
+        case .settings: return "Settings"
+        }
+    }
+
+    func symbol(_ state: LibraryState) -> String {
+        switch self {
+        case .home: return "house"
+        case .item(let id): return state.current[id]?.kind.symbol ?? "questionmark"
+        case .map: return "point.3.connected.trianglepath.dotted"
+        case .collection(let type): return type.symbol
+        case .inbox: return "tray.full"
+        case .discover: return "globe"
+        case .calculator: return "plus.forwardslash.minus"
+        case .settings: return "gearshape"
+        }
+    }
+}
+
+enum Inspector: String, CaseIterable, Codable {
+    case chat = "Agent", marks = "Notes", details = "Details", history = "History"
+}
+
+enum Panel: Identifiable {
+    case switcher(SwitcherScope)
+    case edition(Saved, Source.EditionLink)
+    case exchange(Saved?), request(Turn, AgentTrace)
+    case readingPath(Saved), readingHistory(Reference), gather(UUID?), navigator, search, create(Kind), annotation(Reference), connect(Reference), inspect(String, String)
+    case change(Saved, Saved, Reference)
+    case previous(Saved, Reference), context, jobs, merge(UUID), premises(UUID, UUID), export(Saved), importFiles([URL])
+    var id: String {
+        if case .edition(let item, let link) = self { return "edition/" + item.revision + link.id }
+        if case .request(let turn, _) = self { return "request/" + turn.id.uuidString }
+        return String(describing: self).clipped(64)
+    }
+}
+
+struct Location: Hashable {
+    var screen: Screen = .home
+    var goal: UUID?
+    var anchor: Reference?
+}
+
+struct Job: Identifiable {
+    let id: UUID
+    let label: String
+    let started = Date()
+    let record: UUID?
+    let cancel: () -> Void
+}
+
+struct Notice: Identifiable {
+    let id = UUID()
+    var title: String
+    var message: String
+}
+
+extension LibraryState {
+    var proposals: [Saved] { records(.proposal).filter { if case .proposal(let p) = $0.record.content { return p.state == .waiting }; return false } }
+    var reviewCount: Int { reviewSteps.count + proposals.count + conflicts.count + pending.count + citationReviews.count + pageReviews.count }
+    func name(_ id: UUID?) -> String { id.flatMap { current[$0]?.title } ?? "All work" }
+    func caption(_ ref: Reference) -> String {
+        let name = ref.sourceTitle ?? current[ref.record]?.title ?? "Unavailable"
+        return [name, ref.locator.nonempty, ref.revision == current[ref.record]?.revision ? nil : ref.revision.shortDigest]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+extension Desk {
+    func visit(_ screen: Screen, goal explicit: UUID? = nil, anchor: Reference? = nil) {
+        var next = Location(screen: screen, goal: explicit ?? goal, anchor: anchor)
+        if let id = screen.record, let item = state.current[id] {
+            if item.kind == .goal { next.goal = id }
+            else if item.kind == .subject { next.goal = nil }
+            else if explicit == nil && (!item.record.belongs(to: next.goal) || next.goal == nil) { next.goal = item.record.goals.first }
+        }
+        if screen == .home { next.goal = nil }
+        if location != next {
+            backStack.append(location)
+            if backStack.count > 160 { backStack.removeFirst() }
+            forwardStack.removeAll()
+        }
+        navigate(next)
+    }
+
+    func back() {
+        guard let target = backStack.popLast() else { return }
+        forwardStack.append(location)
+        navigate(target)
+    }
+
+    func forward() {
+        guard let target = forwardStack.popLast() else { return }
+        backStack.append(location)
+        navigate(target)
+    }
+
+    func close(_ screen: Screen) {
+        endSession(screen)
+        if screen.record == layout.pinned { layout.pinned = nil }
+        if lastDocument == screen.record { lastDocument = nil }
+        tabs.removeAll { $0 == screen }
+        if screen == location.screen { visit(tabs.last ?? .home) }
+    }
+
+    private func navigate(_ next: Location) {
+        if next.goal != goal {
+            saveArrangement()
+            loadArrangement(next.goal)
+        }
+        location = next
+        if let id = next.screen.record, let item = state.current[id] {
+            if item.kind == .conversation {
+                switchChat(id, in: next.goal)
+                inspector = .chat
+            }
+            if item.canPin { lastDocument = id }
+        }
+        if case .item = next.screen, !tabs.contains(next.screen) { tabs.append(next.screen) }
+        if tabs.count > 16, let first = tabs.firstIndex(where: { $0.record != layout.pinned && $0 != next.screen }) {
+            endSession(tabs.remove(at: first))
+        }
+        remember()
+    }
+
+    func follow(_ ref: Reference, in goal: UUID? = nil) {
+        if state.current[ref.record]?.revision == ref.revision {
+            panel = nil
+            if ref.page != nil, sideDocument?.id == ref.record || location.screen.record == ref.record,
+               state.current[ref.record]?.record.content.source?.isPDF == true {
+                focusSource.send(ref)
+            } else {
+                visit(.item(ref.record), goal: goal, anchor: ref)
+            }
+        } else {
+            attempt {
+                let old = try store().dereference(ref)
+                panel = .previous(old, ref)
+            }
+        }
+    }
+
+    func defaultChat(_ goal: UUID?) -> Saved? {
+        state.records(.conversation).first { item in
+            if let goal { return item.record.goals.contains(goal) }
+            return item.record.goals.isEmpty
+        }
+    }
+}

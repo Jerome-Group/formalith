@@ -1,0 +1,155 @@
+import Foundation
+import Providers
+import XCTest
+@testable import Formalith
+
+final class GuidanceTests: XCTestCase {
+    func testInsertionExcerptsRespectTheSelectedSectionAndUnicodeBoundaries() throws {
+        let left = String(repeating: "𝕊ℚ", count: 820)
+        let right = String(repeating: "∑", count: 555)
+        let selected = Block(text: left + right)
+        let record = Record(title: "Operators", content: .note(Note(blocks: [Block(text: "Other"), selected])))
+        let saved = Saved(record: record, revision: "base", date: Date(), author: "You")
+        func request(_ offset: Int) throws -> InsertionRequest {
+            try InsertionRequest(item: saved, file: nil, block: selected.id, offset: offset)
+        }
+        let result = try request(left.utf16.count)
+        XCTAssertTrue(left.hasSuffix(result.before))
+        XCTAssertTrue(right.hasPrefix(result.after))
+        XCTAssertLessThanOrEqual(result.before.utf8.count + result.after.utf8.count, 5750)
+        XCTAssertEqual(result.target.block, selected.id)
+        XCTAssertThrowsError(try request(1))
+        XCTAssertThrowsError(try request(.max))
+    }
+
+    func testExerciseCarriesWorkAndKeepsUnopenedMaterialOutOfContext() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let library = try Library(dir, create: true)
+        var question = Exercise(prompt: "Find the missing hypothesis", hints: ["Conjugate", "Try inverses"], solution: "Hidden answer")
+        question.working.work = "The element commutes."
+        question.working.support = .independent
+        question.working.showHint("Conjugate")
+        XCTAssertFalse(question.working.available.contains(.independent))
+        let draft = try library.save(Record(title: "What fails?", content: .exercise(question)))
+        question = try XCTUnwrap(Library(dir, create: false).get(draft.id).record.content.exercise)
+        let first = try question.submit()
+        XCTAssertEqual(first.support, .guided)
+        try question.resume(first)
+        XCTAssertEqual(question.working.work, first.work)
+        question.working.showSolution()
+        question.working.work = "Later answer"
+        XCTAssertEqual(try question.submit().support, .solution)
+        var record = draft.record
+        record.content = .exercise(question)
+        let saved = try library.save(record, base: draft.revision)
+        let request = ContextRequest(selection: saved.reference(block: first.id))
+        let context = try request.assemble(in: library, state: library.read())
+        XCTAssertTrue(context.text.contains(first.work))
+        for hidden in ["Later answer", "Hidden answer", "Try inverses"] {
+            XCTAssertFalse(context.text.contains(hidden))
+        }
+        XCTAssertThrowsError(try ContextRequest(selection: draft.reference(block: first.id))
+            .assemble(in: library, state: library.read()))
+    }
+
+    func testReadingUsesSelectedEditionAndPassageSpecificCorrection() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let lib = try Library(dir, create: true)
+        let unit = SourceUnit(title: "Symmetries", first: 1, last: 1)
+        var book = Source(filename: "chapter.txt", original: try lib.vault.put(Data("First printing".utf8)), pages: 1, units: [unit])
+        let first = try lib.save(Record(title: "Groups", content: .source(book)))
+        let other = Source(filename: "lemma.txt", original: try lib.vault.put(Data("Assume normality".utf8)), pages: 1)
+        let lemma = try lib.save(Record(title: "Amendment", content: .source(other)))
+        book.substitutions = [.init(original: first.reference(page: 1, quote: "the disputed line"),
+                                    alternative: lemma.reference(page: 1), reason: "Missing hypothesis")]
+        var change = first.record
+        change.content = .source(book)
+        let corrected = try lib.save(change, base: first.revision)
+        func context(_ passage: Reference, excluding: Set<UUID> = []) throws -> ContextManifest {
+            try ContextRequest(selection: passage, excluded: excluding).assemble(in: lib, state: lib.read())
+        }
+        let reading = try context(first.reference(unit: unit.id))
+        XCTAssertTrue(reading.text.contains("First printing"))
+        XCTAssertTrue(reading.text.contains("Assume normality"))
+        XCTAssertEqual(reading.revisions[first.id], first.revision)
+        XCTAssertEqual(reading.headsAtLaunch?[first.id], corrected.revision)
+        XCTAssertFalse(try context(first.reference(page: 1, quote: "another statement")).text.contains("Assume normality"))
+        XCTAssertFalse(try context(first.reference(page: 1), excluding: [lemma.id]).text.contains("Assume normality"))
+        book.original = try lib.vault.put(Data("Second printing".utf8))
+        change.content = .source(book)
+        let next = try lib.save(change, base: corrected.revision)
+        XCTAssertFalse(try context(first.reference(page: 1)).text.contains("Second printing"))
+        XCTAssertFalse(try context(next.reference(page: 1)).text.contains("Assume normality"))
+    }
+
+    func testReadingGapCannotBecomeACompletionOrWidenTheSelection() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let lib = try Library(dir, create: true)
+        let unit = SourceUnit(title: "Definitions", first: 1, last: 1)
+        let book = Source(filename: "lecture.txt", original: try lib.vault.put(Data("Cosets".utf8)), pages: 2, units: [unit])
+        let companion = try lib.save(Record(title: "Lecture", content: .source(book)))
+        let link = companion.reference(page: 1, unit: unit.id)
+        let outside = companion.reference(page: 2, unit: unit.id)
+        let step = Milestone(title: "Return to cosets", source: link, stage: .revisit)
+        let goal = try lib.save(Record(title: "Algebra", content: .goal(Goal(path: [step]))))
+        let state = try lib.read()
+        XCTAssertThrowsError(try ContextRequest(selection: outside).assemble(in: lib, state: state))
+        let context = try ContextRequest(goal: goal.id, companions: [link]).assemble(in: lib, state: state)
+        XCTAssertNil(context.revisions[companion.id])
+        let tools = WorkspaceTools(library: lib, task: UUID(), context: context, mode: .teach, options: AgentOptions(), hooks: AgentHooks())
+        let input: ProviderJSON = .object(["record": .string(companion.id.uuidString), "page": .string("2")])
+        do {
+            _ = try await tools.passage(input, reason: "Read further")
+            XCTFail("Only the attached page is available.")
+        } catch { XCTAssertTrue(error.localizedDescription.contains("Skipped")) }
+        do {
+            _ = try await tools.reviseReading(.object(["step": .string(step.id.uuidString), "revision": .string(goal.revision),
+                                                      "stage": .string("Completed"), "why": .string("We discussed it.")]))
+            XCTFail("The learner decides when a reading is complete.")
+        } catch { XCTAssertTrue(error.localizedDescription.contains("reader")) }
+        XCTAssertEqual(try lib.get(goal.id).revision, goal.revision)
+    }
+
+    func testTwoChatsOneRecordAndIndependentReReading() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let lib = try Library(dir, create: true)
+        let goal = try lib.save(Record(title: "Linear maps", content: .goal(Goal(notation: "basis B", questions: "What is the kernel?"))))
+        let session = Session(library: lib, hooks: AgentHooks(settings: { AgentOptions() }))
+        func teach(_ question: String, separate: Bool = false) async throws -> UUID {
+            let turn = Turn(mode: .teach, question: question, answer: "The kernel consists of vectors sent to zero.", status: .finished)
+            let chat = try lib.save(Record(title: question, content: .conversation(Dialogue(turns: [turn], separateStudy: separate)), goals: [goal.id]))
+            let saved = try await session.retain(turn, chat: chat, settings: AgentOptions(), previous: lib.read(),
+                                                 context: ContextRequest(goal: goal.id, chat: chat.id))
+            let linked = try XCTUnwrap(saved.record.content.conversation?.turns.last?.changes?.last)
+            let version = try lib.dereference(linked.saved)
+            if let before = linked.original {
+                let old = try lib.dereference(before)
+                XCTAssertEqual(version.parents, [old.revision])
+                let delta = try RevisionDiff(old, version)
+                XCTAssertGreaterThan(delta.added, 0)
+                XCTAssertTrue(delta.lines.contains { $0.before == nil && $0.text.contains(question) })
+                XCTAssertFalse(delta.lines.contains { $0.after == nil })
+            }
+            return try XCTUnwrap(saved.record.content.conversation?.study)
+        }
+        let first = try await teach("Define the kernel")
+        let second = try await teach("Use a two by two matrix")
+        let third = try await teach("A new approach", separate: true)
+        XCTAssertEqual(first, second)
+        XCTAssertNotEqual(first, third)
+        let reopened = try Library(dir)
+        let state = try reopened.read()
+        let sections = try XCTUnwrap(state.current[first]?.record.content.note?.blocks)
+        XCTAssertEqual(sections.count, 4)
+        XCTAssertEqual(Set(sections.flatMap(\.citations).map(\.record)).count, 2)
+        let manifest = try ContextRequest(goal: goal.id, excluded: [third]).assemble(in: reopened, state: state)
+        XCTAssertTrue(manifest.text.contains("basis B"))
+        XCTAssertTrue(manifest.text.contains("Use a two by two matrix"))
+        XCTAssertFalse(manifest.text.contains("A new approach"))
+        XCTAssertEqual(manifest.revisions.count, 2)
+    }
+}

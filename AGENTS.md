@@ -100,4 +100,19 @@ product work starts in this checkout and uses its own tools and guidance.
 ## Repository-specific instructions
 
 <!-- repository-specific:start -->
+Use the owner-selected lightweight profile in [Journeys](Verification/Journeys.md)
+and the [verify skill](.agents/skills/verify/SKILL.md). Build with `bin/build`.
+Prioritize the mathematics workflow over exhaustive verification. Model the
+shared save boundary with [guarded-save](.agents/skills/guarded-save/SKILL.md).
+Use an isolated workspace for app, CLI, agent and synchronization checks.
+
+Keep workspace records and the software checkout separate. Never publish a
+reader’s material, conversation traces, account details or local copies.
+Preserve exact references, author and revision history across devices. A
+suggestion, an accepted edit, a computation, a checked Lean statement and
+a learner’s independent work have different meanings.
+
+Review Mac changes in full screen at 1728 × 1117 and 2560 × 1440 points.
+Exercise both narrow and wide panes. Keep shared record changes readable
+on iPhone and iPad.
 <!-- repository-specific:end -->

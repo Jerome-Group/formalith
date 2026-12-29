@@ -1,0 +1,9 @@
+{
+  "name": "formalith-renderer",
+  "private": true,
+  "description": "Offline equation typesetting for the native editor",
+  "dependencies": {
+    "katex": "^0.16.22",
+    "markdown-it": "^14.1.0"
+  }
+}

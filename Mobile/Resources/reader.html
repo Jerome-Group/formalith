@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Mathematical text</title>
+<link rel="stylesheet" href="katex.min.css">
+<script src="markdown-it.min.js"></script>
+<script src="katex.min.js"></script>
+<script src="reader.js" defer></script>
+<style>
+:root { color-scheme: light dark; }
+html, body { margin: 0; padding: 0; background: transparent; }
+body { color: #142d35; font-family: Georgia, serif; font-size: var(--reading-size, 18px); line-height: 1.62; }
+main { display: flow-root; overflow-wrap: anywhere; }
+main > :first-child { margin-top: 0; }
+main > :last-child { margin-bottom: 0; }
+h1,h2,h3,h4 { line-height: 1.25; }
+h1 { font-size: 1.5em; } h2 { font-size: 1.25em; }
+p, ul, ol, blockquote, pre { margin: .65em 0; }
+a { color: #09676a; }
+blockquote { margin-inline: 0; padding-inline-start: .8em; border-inline-start: 2px solid #3e888b; }
+code { font-family: ui-monospace, monospace; font-size: .83em; }
+pre { padding: .7em; border-radius: .4em; background: #edeae0; white-space: pre-wrap; }
+.entry { scroll-margin-top: 12px; margin: 0 0 1.15em; }
+.entry:last-child { margin-bottom: 0; }
+.entry:target { border-inline-start: 3px solid #3e888b; padding-inline-start: .7em; }
+.entry-label { display: block; margin-bottom: .25em; font: 600 .66em system-ui; letter-spacing: .02em; }
+.katex-display { overflow-x: auto; overflow-y: hidden; padding: .2em 0; margin: .45em 0; }
+@media (prefers-color-scheme: dark) {
+  body { color: #e9f0ef; }
+  a { color: #90d4cf; }
+  pre { background: #22363b; }
+}
+</style>
+</head>
+<body><main id="document"></main></body>
+</html>

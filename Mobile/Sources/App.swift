@@ -1,0 +1,324 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+enum Shelf: String, CaseIterable, Identifiable {
+    case overview = "Overview", library = "Library", goals = "Goals", notes = "Notes"
+    case projects = "Projects", conversations = "Conversations", results = "Results", workspace = "Workspace"
+
+    var id: Self { self }
+    var icon: String {
+        switch self {
+        case .overview: "square.grid.2x2"
+        case .library: "books.vertical"
+        case .goals: "scope"
+        case .notes: "note.text"
+        case .projects: "folder"
+        case .conversations: "bubble.left.and.bubble.right"
+        case .results: "chart.xyaxis.line"
+        case .workspace: "externaldrive"
+        }
+    }
+
+    var kinds: [Kind] {
+        switch self {
+        case .overview, .workspace: []
+        case .library: [.source, .subject]
+        case .goals: [.goal]
+        case .notes: [.note, .annotation, .exercise, .relation]
+        case .projects: [.manuscript, .lean, .python, .sage, .notebook]
+        case .conversations: [.conversation]
+        case .results: [.result, .proposal]
+        }
+    }
+
+    var empty: String {
+        switch self {
+        case .library: "Import a paper from Files to read and annotate offline."
+        case .goals: "Give your reading or research an objective and a next step."
+        case .notes: "Write a mathematical note or annotate a passage from a PDF."
+        case .projects: "Open a workspace copy with projects, or create a new project."
+        case .conversations: "Saved conversations from your desktop will appear here after a merge."
+        case .results: "Saved builds, experiments and proof checks appear here after a merge."
+        default: ""
+        }
+    }
+
+    var create: [Kind] {
+        switch self {
+        case .library: [.subject]
+        case .goals: [.goal]
+        case .notes: [.note, .exercise]
+        case .projects: [.manuscript, .python, .sage, .notebook, .lean]
+        case .conversations: [.conversation]
+        default: []
+        }
+    }
+}
+
+enum Theme {
+    static let paper = adaptive(0xF7F5EF, 0x121F25)
+    static let card = adaptive(0xFEFDF9, 0x1A2D34)
+    static let ink = adaptive(0x152F38, 0xE9EEEA)
+    static let secondary = adaptive(0x4E6261, 0xAFBFBC)
+    static let border = adaptive(0xDADCD2, 0x324950)
+    static let accent = adaptive(0x17666A, 0x94D0CA)
+    static let mist = adaptive(0xE3EFEB, 0x253E43)
+    static let navy = Color(red: 0.06, green: 0.20, blue: 0.25)
+    static let cream = Color(red: 0.98, green: 0.96, blue: 0.90)
+    static let seafoam = Color(red: 0.67, green: 0.84, blue: 0.80)
+
+    static func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {
+        Color(uiColor: UIColor { style in
+            let value = style.userInterfaceStyle == .dark ? dark : light
+            return UIColor(red: Double((value >> 16) & 255) / 255, green: Double((value >> 8) & 255) / 255,
+                           blue: Double(value & 255) / 255, alpha: 1)
+        })
+    }
+}
+
+struct Page<Content: View>: View {
+    var maxWidth: CGFloat = 940
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 26) { content }
+                .frame(maxWidth: maxWidth, alignment: .leading)
+                .padding(.horizontal, 22)
+                .padding(.vertical, 24)
+                .frame(maxWidth: .infinity)
+        }
+        .background(Theme.paper.ignoresSafeArea())
+        .foregroundStyle(Theme.ink)
+    }
+}
+
+struct Panel<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 13) { content }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(17)
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: 15))
+            .overlay { RoundedRectangle(cornerRadius: 15).strokeBorder(Theme.border, lineWidth: 1).allowsHitTesting(false) }
+    }
+}
+
+struct SectionTitle: View {
+    let title: String
+
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        Text(title).font(.title2.weight(.semibold)).fontDesign(.serif)
+            .foregroundStyle(Theme.ink).accessibilityAddTraits(.isHeader)
+    }
+}
+
+struct Subtitle: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View { Text(text).font(.subheadline).foregroundStyle(Theme.secondary) }
+}
+
+struct Glyph: View {
+    let name: String
+
+    var body: some View {
+        Image(systemName: name)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Theme.accent)
+            .frame(width: 37, height: 37)
+            .background(Theme.mist, in: RoundedRectangle(cornerRadius: 9))
+            .accessibilityHidden(true)
+    }
+}
+
+enum Destination: Hashable {
+    case record(UUID, Reference? = nil)
+    case snapshot(Saved, Reference? = nil)
+    case shelf(Shelf)
+}
+
+struct RecordDraft: Identifiable {
+    let id = UUID()
+    var record: Record
+    var base: String?
+    var heads: [String]?
+}
+
+@main
+struct FormalithMobileApp: App {
+    @State private var workspace = MobileWorkspace()
+
+    var body: some Scene {
+        WindowGroup {
+            Workbench()
+                .environment(workspace)
+                .tint(Theme.accent)
+                .task { await workspace.start() }
+        }
+    }
+}
+
+struct Workbench: View {
+    @Environment(MobileWorkspace.self) private var workspace
+    @Environment(\.scenePhase) private var phase
+    @State private var shelf: Shelf? = .overview
+    @State private var column: NavigationSplitViewColumn = .detail
+    @State private var path: [Destination] = []
+    @State private var draft: RecordDraft?
+    @State private var createWorkspace = false
+    @State private var name = ""
+    @State private var picking = false
+    @State private var transferAction = Transfer.open
+
+    var body: some View {
+        @Bindable var workspace = workspace
+        NavigationSplitView(preferredCompactColumn: $column) {
+            List(selection: $shelf) {
+                Section {
+                    ForEach(Shelf.allCases.filter { $0 != .workspace }) { shelf in
+                        Label(shelf.rawValue, systemImage: shelf.icon).tag(shelf)
+                    }
+                } header: {
+                    Text(workspace.folder?.name ?? "Formalith").font(.headline)
+                        .textCase(nil).foregroundStyle(Theme.ink)
+                }
+                Section {
+                    Label(Shelf.workspace.rawValue, systemImage: Shelf.workspace.icon).tag(Shelf.workspace)
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Theme.paper)
+            .navigationTitle("Formalith")
+            .navigationSplitViewColumnWidth(min: 210, ideal: 240, max: 280)
+        } detail: {
+            NavigationStack(path: $path) {
+                Group {
+                    if workspace.folder == nil {
+                        Welcome(newWorkspace: { createWorkspace = true })
+                    } else {
+                        ShelfPage(shelf: shelf ?? .overview, create: beginRecord, newWorkspace: { createWorkspace = true })
+                    }
+                }
+                .navigationDestination(for: Destination.self) { destination in
+                    switch destination {
+                    case .record(let id, let reference):
+                        RecordRoute(id: id, reference: reference, edit: { draft = $0 })
+                    case .snapshot(let saved, let reference):
+                        EntryDetail(saved: saved, anchor: reference, isHistory: true, edit: { _ in })
+                    case .shelf(let shelf):
+                        ShelfPage(shelf: shelf, create: beginRecord, newWorkspace: { createWorkspace = true })
+                    }
+                }
+            }
+        }
+        .onChange(of: shelf) { _, _ in path.removeAll() }
+        .onChange(of: workspace.folder?.id) { _, _ in
+            shelf = .overview
+            column = .detail
+            path.removeAll()
+        }
+        .onChange(of: phase) { _, value in
+            if value == .active, workspace.folder != nil, !workspace.busy {
+                Task { _ = await workspace.run { try await workspace.disk.refresh() } }
+            }
+        }
+        .onChange(of: workspace.transfer) { _, action in
+            guard let action else { return }
+            transferAction = action
+            workspace.transfer = nil
+            picking = true
+        }
+        .fileImporter(isPresented: $picking, allowedContentTypes: transferAction.isSource ? [.pdf] : [.folder]) { response in
+            switch response {
+            case .success(let url): workspace.perform(transferAction, url: url)
+            case .failure(let error): workspace.alert = error.localizedDescription
+            }
+        }
+        .sheet(item: $draft) { EditRecord(draft: $0).environment(workspace) }
+        .alert("New workspace", isPresented: $createWorkspace) {
+            TextField("Workspace name", text: $name)
+            Button("Create") {
+                let chosen = name.nonempty ?? "Research"
+                name = ""
+                Task { _ = await workspace.run { try await workspace.disk.create(chosen) } }
+            }
+            Button("Cancel", role: .cancel) { name = "" }
+        } message: {
+            Text("The workspace is saved on this device and can be copied through Files.")
+        }
+        .alert("Formalith", isPresented: Binding(get: { workspace.alert != nil }, set: { if !$0 { workspace.alert = nil } })) {
+            Button("OK") { workspace.alert = nil }
+        } message: {
+            Text(workspace.alert ?? "")
+        }
+        .overlay(alignment: .bottom) {
+            if workspace.busy || workspace.notice != nil {
+                HStack(spacing: 10) {
+                    if workspace.busy { ProgressView().tint(Theme.accent) }
+                    else { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accent) }
+                    Text(workspace.busy ? "Updating workspace…" : workspace.notice ?? "")
+                        .font(.subheadline.weight(.medium))
+                }
+                .padding(.horizontal, 18).padding(.vertical, 12)
+                .background(.regularMaterial, in: Capsule())
+                .padding()
+                .allowsHitTesting(false)
+                .task(id: workspace.notice) {
+                    guard let notice = workspace.notice else { return }
+                    try? await Task.sleep(for: .seconds(3))
+                    if !Task.isCancelled, workspace.notice == notice { workspace.notice = nil }
+                }
+            }
+        }
+    }
+
+    private func beginRecord(_ kind: Kind, goal: UUID? = nil) {
+        do {
+            let record = try Record.make(kind: kind, title: "", goal: goal)
+            draft = RecordDraft(record: record)
+        } catch {
+            workspace.alert = error.localizedDescription
+        }
+    }
+}
+
+struct Welcome: View {
+    @Environment(MobileWorkspace.self) private var workspace
+    let newWorkspace: () -> Void
+
+    var body: some View {
+        Page(maxWidth: 680) {
+            HStack(spacing: 12) {
+                Text("∫").font(.system(.title, design: .serif)).foregroundStyle(Theme.cream)
+                    .frame(width: 44, height: 44).background(Theme.navy, in: RoundedRectangle(cornerRadius: 12))
+                    .accessibilityHidden(true)
+                Text("Formalith").font(.title2.weight(.semibold)).fontDesign(.serif)
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Your mathematics workspace")
+                    .font(.system(.largeTitle, design: .serif, weight: .regular))
+                    .accessibilityAddTraits(.isHeader)
+                Subtitle("Read papers, collect ideas, and take your work with you.")
+            }
+            Panel {
+                Button(action: newWorkspace) { Label("Create a workspace", systemImage: "plus") }
+                    .buttonStyle(.borderedProminent)
+                Button { workspace.transfer = .open } label: { Label("Open a workspace copy", systemImage: "folder") }
+                    .buttonStyle(.bordered)
+            }
+            Button {
+                Task { _ = await workspace.run { try await workspace.disk.makeDemo() } }
+            } label: {
+                Label("Explore the sample workspace", systemImage: "book")
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Theme.accent)
+        }
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}

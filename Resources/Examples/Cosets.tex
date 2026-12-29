@@ -1,0 +1,83 @@
+\pdfinfoomitdate=1
+\pdftrailerid{}
+\pdfsuppressptexinfo=15
+\documentclass[11pt]{article}
+\usepackage[letterpaper,margin=1.05in]{geometry}
+\usepackage{amsmath,amssymb,xcolor}
+\definecolor{pine}{RGB}{20,94,79}
+\definecolor{charcoal}{RGB}{34,46,43}
+\definecolor{paper}{RGB}{252,251,247}
+\pagecolor{paper}
+\color{charcoal}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.7em}
+\setlength{\fboxsep}{12pt}
+\renewcommand{\baselinestretch}{1.16}
+\newcommand{\eyebrow}[1]{{\color{pine}\sffamily\small FORMALITH \hfill #1\par\hrule}}
+\newcommand{\topic}[1]{\vspace{12pt}{\LARGE\bfseries #1\par}\vspace{4pt}}
+\newcommand{\labelled}[1]{{\color{pine}\sffamily\bfseries #1}\enspace}
+\begin{document}
+\eyebrow{ALGEBRA \quad / \quad 01}
+\topic{Which representative did we pick?}
+A coset is a set, yet the proposed rule for multiplying cosets uses one
+element from each set. If we change our choices, we must get the same set back.
+
+\labelled{Definition 1.} Let $H$ be a subgroup of a group $G$. The left coset of $H$
+through $a$ is $aH=\{ah:h\in H\}$. Its representatives are exactly the elements
+of $aH$. Consequently
+\[
+        a'H=aH\quad\Longleftrightarrow\quad a'=ah
+        \text{ for some }h\in H.
+\]
+
+\labelled{Test case.} Take $G=(\mathbb Z,+)$ and $H=3\mathbb Z$. We may
+write the same coset as $1+H$ or $4+H$. Adding $2+H$ gives either $3+H$ or
+$6+H$, which are equal. The shift by $3$ stays inside $H$.
+
+\labelled{The question.} Try the same idea in a group whose multiplication
+need not commute. Our candidate is
+\[
+        (aH)\cdot(bH)=(ab)H.
+\]
+Replacing $a,b$ by $ah,bk$, for $h,k\in H$, yields $(ahbk)H$.
+The factor $k$ disappears into $H$ immediately. To deal with $h$, insert
+$bb^{-1}$ just before it.
+\[
+       ahbk=ab\,\underbrace{(b^{-1}hb)}_{\text{where does this lie?}}\,k .
+\]
+
+\labelled{Pause.} State the condition on $H$ that makes the underbraced
+element a member of $H$ for every $b\in G$.
+\vfill
+{\small\sffamily\color{pine} NEXT \quad The criterion and a counterexample}
+\newpage
+\eyebrow{ALGEBRA \quad / \quad 02}
+\topic{Normality is exactly what we need}
+\labelled{Definition 2.} We write $H\trianglelefteq G$ when
+$b^{-1}Hb=H$ for all $b\in G$. Such a subgroup is called normal in $G$.
+
+\labelled{Theorem 3.} The rule $(aH)\cdot(bH)=(ab)H$ defines a well-defined
+multiplication on the set of left cosets if and only if $H$ is normal in $G$.
+
+\emph{Proof.} If $H$ is normal then $b^{-1}hb\in H$, so
+\[
+        (ahbk)H=ab(b^{-1}hb)kH=(ab)H .
+\]
+Conversely, suppose that the product is well-defined. Since $hH=H$ for $h\in H$,
+multiplying both sides on the right by $bH$ gives $hbH=bH$. Hence
+$b^{-1}hb\in H$. We have proved $b^{-1}Hb\subseteq H$ for every $b$.
+Apply this inclusion with $b^{-1}$ in place of $b$ and conjugate to obtain the
+reverse inclusion. \hfill$\square$
+
+\labelled{Example 4.} In $S_3$ take $H=\{e,(12)\}$ and $b=(23)$.
+Then $b^{-1}(12)b=(13)\notin H$. Using $e$ or $(12)$ to represent $H$ produces
+different answers when we multiply by $bH$.
+
+\labelled{A proof to audit.} Suppose $G=\langle r,s,t\rangle$,
+$K=\langle r,s\rangle$, $H=\langle r\rangle$ and $srs^{-1}=r^{-1}$.
+We know that $r$ and $s$ normalize $H$. Which of the sets $K/H$ and $G/H$
+has a multiplication justified by this evidence? Name the missing check.
+
+\vfill
+{\small\sffamily\color{pine} FORMALITH \quad / \quad WORKED READING}
+\end{document}

@@ -2,3 +2,14 @@
 .env
 .env.*
 !.env.example
+.build/
+.swiftpm/
+DerivedData/
+xcuserdata/
+*.xcodeproj/
+!Mobile/Formalith.xcodeproj/
+Mobile/Formalith.xcodeproj/project.xcworkspace/
+node_modules/
+Search/target/
+dist/
+.audit/

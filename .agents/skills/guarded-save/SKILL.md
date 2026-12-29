@@ -1,0 +1,29 @@
+---
+name: guarded-save
+description: Check stale edits, concurrent save or merge decisions, and retry receipts after changes to Vault or its writers.
+---
+
+Keep a late edit visible. One operation may publish at most once. Use a private checkout for deliberate changes.
+
+## Run
+
+Point TLA2TOOLS at the release 1.7.4 tla2tools.jar. Use Java 21 and the Swift toolchain from the README. Run `bin/check-save`. Then exercise the installed writer using [verify](../verify/SKILL.md). Inspect the original error and trace on failure. The two controls must fail their named rules. A missing tool, unrelated error, or skipped test fails the run.
+
+## Correspondence
+
+[GuardedSave.tla](../../../Verification/GuardedSave.tla) bounds one record, one prepared operation, one independent arrival, one refresh and one retry. The arrival can occur before capture, before publication or after it. Cancellation stops a prepared request before publication.
+
+| Action | Implementation and observation |
+| --- | --- |
+| Prepare, Stale, Refresh | [Commands](../../../Sources/Formalith/Mac/Commands.swift) supplies the base. [Vault.write](../../../Sources/Vault/Vault.swift) compares every parent with the scanned heads. The caller rereads after rejection. |
+| OtherCopy | A complete peer revision becomes visible to [the graph](../../../Sources/Vault/RevisionGraph.swift) through folder sync or Vault.mergeAvailable. Check pending files separately. The writer sees either side of the arrival. |
+| Save | Vault.write holds the file lock across identity, receipt, heads, assets and publication. A peer arriving during publication can leave two heads. |
+| Retry, DifferentPayload | The graph looks up the operation before the base check. A mismatch in record, parents, author, assets or bytes fails. |
+
+The model counts publications. Runtime checks also compare returned revisions and exercise the real lock. The model omits crash consistency, transport ordering inside a file copy, additional replicas, payload merging, asset validation and cancellation races once publication begins.
+
+## Maintenance
+
+Last correspondence review at 64fc8c09a234175116331addd61bb96e63b9241c. TLC 2.19 reached 19 distinct states. SkipBase violates NoLostWork after another copy arrives. RepeatWrite violates SingleReceipt on retry. In an isolated checkout, removing the parent check let 12 simultaneous saves succeed instead of one. Rejecting a matching receipt failed testIdempotentReplayUsesOriginalReceiptBeforeCheckingBase. Restoring both checks passed all 14 Vault tests.
+
+After changes, compare the critical section, publication boundary and retry order with the model. Minimize a failing trace in the actual CLI or [VaultTests](../../../Tests/VaultTests/VaultTests.swift) before deciding whether to change the model. Advance the reviewed commit only after the comparison and both positive and negative runs.

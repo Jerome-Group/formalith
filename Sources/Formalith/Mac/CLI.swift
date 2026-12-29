@@ -1,0 +1,128 @@
+import AppKit
+import Foundation
+
+enum CLI {
+    static let usage = """
+    Formalith  ·  A mathematical workspace
+
+    Open the app with Formalith --gui [folder]. For structured commands:
+      formalith --workspace <folder> [--operation <UUID>] [--instance <UUID>] <command>
+
+    init | doctor | observe | validate | refresh | merge <other-copy>
+    storage | clear-cache | backup NEW_DIRECTORY [--referenced-only] [--active-only] [--goal ID]
+    Private copies keep complete linked histories and can include other goals. Merge restores omitted work.
+    list [--kind KIND] [--goal ID] | show ID [--revision HASH] | history ID
+    new goal|subject|note|conversation|exercise|manuscript|python|sage|notebook|lean TITLE [--goal ID] [--text TEXT]
+    new note TITLE [--template reading|concept|lemma|paper|counterexample|experiment|journal | --outline NOTE --revision HASH]
+    path GOAL --base HASH --readings JSON_ARRAY [--together] [--reason TEXT]
+    Each reading has record and revision. Supply optional unit and page.
+    readings SOURCE [--page N | --unit ID]
+    collect (TITLE | --append NOTE --base HASH) --items ID[@HASH],ID[@HASH] [--goal ID] [--review]
+    edit ID --base HASH (--text TEXT | --from PATH) [--file NAME | --block ID]
+    bind NOTE --base HASH --block ID --source ID --revision HASH [--section ID | --page N] --reason TEXT [--requirement TEXT]
+    reviews [--goal ID] | assess NOTE --base HASH --block ID --use PREMISE_ID --check TOKEN --evidence TEXT [--gap]
+    diff ID --from HASH [--to HASH] [--file NAME | --structured]
+    versions ID | resolve ID --heads HASH,HASH (--text TEXT | --from JSON)
+    replace ID --base HASH --from JSON | restore ID --base HASH --revision HASH
+    receipt OPERATION_ID | context GOAL_ID [--question TEXT] | search QUERY [--literal] [--goal ID]
+    import FILE [--goal ID] [--root FILE] [--type TYPE] | discover QUERY [--arxiv]
+    discover QUERY [--arxiv] --keep DOI_OR_URL [--goal ID] [--pdf]
+    material SOURCE --base HASH (--attach FILE | --doi | --pdf)
+    editions SOURCE | edition SOURCE --base HASH --link ID (--page N | --keep-original) --reason TEXT
+    cite MANUSCRIPT --base HASH --source ID --revision HASH [--file NAME --offset UTF16]
+    working list PROJECT | working create PROJECT --base HASH
+    working compare|apply PROJECT --base HASH --copy ID
+      To apply, include --snapshot HASH from compare and optional --choices '{"main.tex":"incoming","notes.md":"local"}'
+    exchange import TITLE --project OVERLEAF_ID [--root NAME] [--goal ID]
+    exchange compare|pull|push ID --base HASH --project OVERLEAF_ID
+      Use --repository FOLDER instead for local Git. Pull and push need --commit HASH
+      from compare. Push also requires --files JSON_ARRAY_OF_REVIEWED_PATHS.
+    export ID NEW_DIRECTORY [--format original|json|bib|ris|pdf|reviewPDF|overleaf|bundle]
+    Bundles include all inputs by default. Select files with --inputs JSON_ARRAY
+    suggest ID --base HASH --offset UTF16 [--file NAME | --block ID] [--model NAME] [--effort LEVEL]
+    transcribe SOURCE_ID --base HASH --page N [--through LAST | --text TEXT | --remove]
+    annotate SOURCE_ID --page N [--quote TEXT] [--rect X,Y,WIDTH,HEIGHT] --text IDEA [--goal ID]
+    margins [--source ID] [--query TEXT] [--filter active|questions|ideas|answered|repeated|earlier|settled|all]
+    settle ANNOTATION --base HASH [--reopen]
+    restore-original SOURCE_ID FILE --revision HASH --sha256 DIGEST
+    develop CALCULATION_ID --base HASH --type python|notebook
+    fix-build PROJECT_ID --base HASH [--review]
+    calculate EXPRESSION [--goal ID] | run PROJECT_ID --base HASH [--kernel NAME]
+    For Lean new/edit, set --declaration NAME and optionally --target TYPE
+    attempt EXERCISE_ID --base HASH [--text WORK] [--support independent|guided|solution|unspecified]
+    Link a new note, project or exercise to --source ID [--revision HASH] [--block ID | --page N]
+    On PDFs, --rect X,Y,WIDTH,HEIGHT uses points from the top left. --quote TEXT checks an exact passage.
+    lean-goals ID --base HASH --line N --column N [--file NAME] | ask CHAT_ID QUESTION [--source ID --page N]
+    ask options: --mode MODE [--annotate | --reply-to ANNOTATION --base HASH] --review --full --goal ID
+    ask and context: --step ID or --source ID [--revision HASH] [--unit ID --page N | --file NAME | --block ID]
+                     --include ID,ID --exclude ID,ID
+    For one exchange in a fresh chat use --source CHAT_ID --block TURN_ID [--revision HASH]
+    trace CHAT_ID TURN_ID | review PROPOSAL_ID accept|decline --base HASH
+    window show|close|fullscreen|normal|fit | window WIDTH HEIGHT
+    select ID [--block ID | --file NAME --line N | --page N | --unit ID] [--bookmark]
+    views [VIEW_ID] | jobs | cancel JOB_ID | models
+
+    Keep the operation ID for retry or receipt lookup. Both run and lean-goals execute the
+    selected code on this Mac. Inspect the saved result state and diagnostics.
+    """
+
+    static func dispatch(_ commandLine: [String]) async -> Reply {
+        guard !commandLine.contains("--help"), commandLine.first != "help" else {
+            return Reply(code: 0, data: usage.utf8Data)
+        }
+        var arguments = commandLine
+        var operation = UUID()
+        do {
+            func extract(_ name: String) throws -> String? {
+                guard let index = arguments.firstIndex(of: name) else { return nil }
+                guard arguments.indices.contains(index + 1) else { throw Problem.message("Missing \(name) value.") }
+                let value = arguments[index + 1]
+                arguments.removeSubrange(index...index + 1)
+                return value
+            }
+            guard let location = try extract("--workspace"), !location.isEmpty, !arguments.isEmpty else {
+                throw Problem.message("Specify --workspace and a command. See formalith help.")
+            }
+            func uuid(_ name: String) throws -> UUID? {
+                guard let string = try extract(name) else { return nil }
+                guard let uuid = UUID(uuidString: string) else { throw Problem.message("Expected a UUID for \(name).") }
+                return uuid
+            }
+            operation = try uuid("--operation") ?? operation
+            let expected = try uuid("--instance")
+            let url = URL(fileURLWithPath: (location as NSString).expandingTildeInPath, isDirectory: true)
+            let library = try Library(url, create: arguments.first == "init" && expected == nil)
+            let request = Invocation(library: library, operation: operation, arguments: arguments, instance: expected)
+            if expected != nil { return try Writer.forward(request, to: library) }
+            if ["observe", "doctor", "jobs", "cancel", "select", "views", "window", "search"].contains(request.command) {
+                if let reply = try? Writer.forward(request, to: library) { return reply }
+                if ["jobs", "cancel", "select", "views", "window"].contains(request.command) {
+                    throw Problem.message("No active writer for this workspace. Open the app or start a job.")
+                }
+                return await CommandService(library: library, instance: UUID(), owner: "reader").handle(request)
+            }
+            let reads = ["show", "versions", "diff", "list", "context", "reviews", "margins", "readings", "editions", "validate", "storage", "receipt", "history", "discover", "models", "trace"]
+            if reads.contains(request.command) && !(request.command == "discover" && arguments.contains("--keep")) {
+                return await CommandService(library: library, instance: UUID(), owner: "reader").handle(request)
+            }
+            guard let lease = try Writer(library: library) else { return try Writer.forward(request, to: library) }
+            defer { withExtendedLifetime(lease) {} }
+            _ = try library.reconcile()
+            let service = CommandService(library: library, instance: lease.instance)
+            guard ["run", "calculate", "fix-build", "ask", "lean-goals", "backup", "import", "suggest", "transcribe", "exchange", "working", "discover", "material", "merge"].contains(request.command) else {
+                return await service.handle(request)
+            }
+            let job = CommandJob(service, request)
+            try lease.serve { await job.control($0) }
+            let interrupts = [SIGINT, SIGTERM, SIGHUP].map { code in
+                signal(code, SIG_IGN)
+                let source = DispatchSource.makeSignalSource(signal: code, queue: .global())
+                source.setEventHandler { Task { await job.stop() } }
+                source.resume()
+                return source
+            }
+            defer { interrupts.forEach { $0.cancel() } }
+            return await job.run()
+        } catch { return Reply.failure(error, operation: operation) }
+    }
+}

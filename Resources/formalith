@@ -1,0 +1,5 @@
+#!/bin/bash
+set -euo pipefail
+launcher="$(/usr/bin/readlink -f "$0")"
+contents="$(cd "$(dirname "$launcher")/.." && pwd -P)"
+exec "$contents/MacOS/Formalith" "$@"

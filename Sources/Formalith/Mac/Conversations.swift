@@ -1,0 +1,166 @@
+import Foundation
+import SwiftUI
+
+extension Desk {
+    func newChat(expanded: Bool = false) {
+        attempt {
+            try flush()
+            let record = try Record.make(kind: .conversation, title: "New chat", goal: goal)
+            let item = try add(record, navigate: false)
+            chooseChat(item, expanded: expanded || selected?.kind == .conversation)
+        }
+    }
+
+    func continueDiscussion(_ turn: Turn) {
+        attempt {
+            try flush()
+            guard let chat, chat.record.content.conversation?.turns.contains(turn) == true else {
+                throw Problem.message("Reopen the reply before starting another discussion.")
+            }
+            let record = try Record.make(kind: .conversation, title: "New chat", goal: goal)
+            let created = try add(record, navigate: false)
+            chooseChat(created, expanded: selected?.kind == .conversation)
+            askAbout(chat.reference(block: turn.id), mode: .discuss)
+        }
+    }
+
+    func chooseChat(_ item: Saved, expanded: Bool) {
+        switchChat(item.id, in: goal)
+        inspect = true
+        inspector = .chat
+        if expanded { visit(.item(item.id)) }
+        focusAgent()
+    }
+
+    func chooseStudy(_ note: UUID?, separate: Bool = false) {
+        if chat == nil { newChat() }
+        guard let chat, activity[chat.id] == nil else { return }
+        mutate(chat.id) { record in
+            guard case .conversation(var value) = record.content else { return }
+            value.study = note
+            value.separateStudy = separate ? true : nil
+            record.content = .conversation(value)
+        }
+    }
+
+    func send(annotate: Bool, override: String? = nil) {
+        guard let text = (override ?? composer).nonempty else { return }
+        attempt {
+            try flush()
+            if chat == nil || chat?.record.belongs(to: goal) != true {
+                let new = try Record.make(kind: .conversation, title: "New chat", goal: goal)
+                activeChat = try add(new, navigate: false).id
+            }
+            guard let chat, activity[chat.id] == nil else { throw Problem.message("Wait for this response, or start a separate conversation.") }
+            var options = AgentOptions.load()
+            options.access = access
+            let question = Question(chat: chat.id, goal: goal, text: text, mode: mode, selection: attachment,
+                                    additional: extraContext, excluded: excludedContext, annotate: annotate,
+                                    replyingTo: annotate ? replyingTo : nil,
+                                    companions: visibleReadings, options: options)
+            let id = chat.id
+            composer = ""
+            extraContext = []
+            excludedContext = []
+            attachment = nil
+            access = .scoped
+            activity[id] = "Preparing context…"
+            streaming[id] = ""
+            let stream = StreamBuffer()
+            let hooks = AgentHooks(progress: { message in
+                await MainActor.run { self.activity[id] = message }
+            }, delta: { text in
+                if let visible = await stream.append(text) {
+                    await MainActor.run { self.streaming[id] = visible }
+                }
+            }, approve: { addition in
+                await self.approve(addition)
+            }, prepare: {
+                try await MainActor.run { try self.flush() }
+            }, changed: { item in
+                await MainActor.run { self.accept(item) }
+            })
+            perform("Agent · " + text.clipped(48), record: id, finish: { [self] in
+                streaming[id] = nil
+                activity[id] = nil
+                for request in additions where request.task == question.id { decide(request, allow: false) }
+            }) { [self] library in
+                let answer = try await Session(library: library, hooks: hooks).ask(question)
+                if answer.conversation.id != id { tell("Response saved in \(answer.conversation.title)") }
+                if answer.turn.status == .failed { tell("Agent stopped · \(answer.turn.trace)") }
+                if answer.turn.status == .stale { tell("Context changed during this response") }
+            }
+        }
+    }
+
+    func approve(_ addition: Addition) async -> Bool {
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                guard !Task.isCancelled else { continuation.resume(returning: false); return }
+                additions.append(addition)
+                decisions[addition.id] = continuation
+            }
+        } onCancel: {
+            Task { @MainActor in self.decide(addition, allow: false) }
+        }
+    }
+
+    func decide(_ addition: Addition, allow: Bool) {
+        additions.removeAll { $0.id == addition.id }
+        decisions.removeValue(forKey: addition.id)?.resume(returning: allow)
+    }
+
+    func inspectTrace(_ turn: Turn) {
+        attempt {
+            guard let digest = turn.request else { throw Problem.message("No transport receipt is available for this turn.") }
+            let data = try store().vault.data(digest)
+            let trace = try Codec.decode(AgentTrace.self, data)
+            guard trace.turn == turn.id else { throw Problem.message("The request belongs to a different turn.") }
+            panel = .request(turn, trace)
+        }
+    }
+}
+
+private actor StreamBuffer {
+    private var received = ""
+    private var last = Date.distantPast
+    func append(_ chunk: String) -> String? {
+        received += chunk
+        let now = Date()
+        guard now.timeIntervalSince(last) >= 0.09 else { return nil }
+        last = now
+        return received
+    }
+}
+
+extension LibraryState {
+    func retryReference(_ ref: Reference) -> Reference? {
+        guard let latest = current[ref.record], !latest.record.archived,
+              conflicts[ref.record] == nil, waiting[ref.record] == nil else { return nil }
+        if ref.revision == latest.revision { return ref }
+        if let block = ref.block {
+            if let section = latest.record.content.note?.blocks.first(where: { $0.id == block }) {
+                return latest.reference(block: block, quote: section.text)
+            }
+            if latest.record.content.conversation?.turns.contains(where: { $0.id == block }) == true {
+                return latest.reference(block: block)
+            }
+            if let attempt = latest.record.content.exercise?.attempts.first(where: { $0.id == block }) {
+                return latest.reference(block: block, quote: attempt.summary)
+            }
+            return nil
+        }
+        if let source = latest.record.content.source, let digest = ref.sourceDigest, source.original == digest {
+            let unit = source.units.contains { $0.id == ref.unit } ? ref.unit : nil
+            let quote = ref.region == nil && ref.page != nil ? "" : ref.quote
+            return latest.reference(page: ref.page, unit: unit, quote: quote, region: ref.region)
+        }
+        if ref.page != nil || ref.region != nil { return nil }
+        if let file = ref.file {
+            guard let text = latest.record.content.project?.files[file]?.text, let quote = ref.quote.nonempty,
+                  text.components(separatedBy: quote).count == 2 else { return nil }
+            return latest.reference(file: file, quote: quote)
+        }
+        return ref.quote.isEmpty ? latest.ref : nil
+    }
+}

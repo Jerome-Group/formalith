@@ -1,0 +1,22 @@
+#!/bin/bash
+set -euo pipefail
+
+modules="${FORMALITH_NODE_MODULES:-$SRCROOT/../node_modules}"
+katex="$modules/katex/dist"
+markdown="$modules/markdown-it/dist"
+target="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Math"
+
+if [[ ! -f "$katex/katex.min.js" || ! -f "$markdown/markdown-it.min.js" ]]; then
+    echo "error: Offline renderer missing. Run npm ci at the repository root." >&2
+    exit 1
+fi
+
+mkdir -p "$target/fonts"
+cp "$SRCROOT/Resources/reader.html" "$SRCROOT/Resources/reader.js" "$target/"
+cp "$katex/katex.min.js" "$katex/katex.min.css" "$target/"
+for font in "$katex"/fonts/*.woff2; do
+    cp "$font" "$target/fonts/"
+done
+cp "$markdown/markdown-it.min.js" "$target/"
+cp "$modules/katex/LICENSE" "$target/KaTeX-LICENSE"
+cp "$modules/markdown-it/LICENSE" "$target/markdown-it-LICENSE"
