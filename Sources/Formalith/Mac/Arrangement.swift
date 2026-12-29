@@ -1,0 +1,115 @@
+import SwiftUI
+
+struct PaneLayout: Codable, Equatable {
+    enum Axis: String, CaseIterable, Codable { case automatic = "Automatic", columns = "Side by side", rows = "Stacked" }
+    var pinned: UUID?
+    var axis = Axis.automatic
+    var leading = true
+    var fraction = 0.43
+    var sidebar = true
+    var inspect = true
+    var inspector = Inspector.chat
+}
+
+struct Arrangement: Codable, Equatable {
+    var layout = PaneLayout()
+    var tabs: [UUID] = []
+    var last: UUID?
+    var chat: UUID?
+}
+
+struct ComposerKey: Hashable {
+    var goal: UUID?
+    var chat: UUID?
+}
+
+struct UnsentMessage {
+    var text: String
+    var mode: TutorMode
+    var attachment: Reference?
+    var additional: Set<UUID>
+}
+
+extension Saved {
+    var canPin: Bool {
+        !record.archived && [.note, .source, .manuscript, .annotation, .exercise, .result, .lean, .python, .sage, .notebook].contains(kind)
+    }
+}
+
+extension Desk {
+    var sideDocument: Saved? {
+        guard let id = layout.pinned, id != location.screen.record,
+              let saved = state.current[id], saved.canPin, selected != nil else { return nil }
+        return saved
+    }
+
+    func viewKey(_ key: String, goalID: UUID?) -> String {
+        "layout.\(library?.id.uuidString ?? "-").\(goalID?.uuidString ?? "all").\(key)"
+    }
+
+    var arrangement: Arrangement {
+        Arrangement(layout: layout, tabs: tabs.compactMap(\.record), last: lastDocument, chat: activeChat)
+    }
+
+    func saveArrangement() {
+        guard library != nil, let data = try? Codec.encode(arrangement) else { return }
+        UserDefaults.standard.set(data, forKey: viewKey("panes", goalID: goal))
+    }
+
+    func loadArrangement(_ id: UUID?) {
+        let saved = UserDefaults.standard.data(forKey: viewKey("panes", goalID: id))
+            .flatMap { try? Codec.decode(Arrangement.self, $0) } ?? Arrangement()
+        layout = saved.layout
+        if let pin = layout.pinned, state.current[pin]?.canPin != true { layout.pinned = nil }
+        var seen: Set<UUID> = []
+        tabs = saved.tabs.compactMap { key in
+            guard seen.insert(key).inserted, let record = state.current[key], !record.record.archived else { return nil }
+            return Screen.item(key)
+        }
+        lastDocument = saved.last.flatMap { state.current[$0]?.canPin == true ? $0 : nil }
+        let chat = saved.chat.flatMap { state.current[$0] }
+        let suitable = chat?.kind == .conversation && chat?.record.archived == false &&
+            (id.map { chat?.record.goals.contains($0) == true } ?? (chat?.record.goals.isEmpty == true))
+        switchChat(suitable ? chat?.id : defaultChat(id)?.id, in: id)
+    }
+
+    func switchChat(_ id: UUID?, in nextGoal: UUID?) {
+        guard activeChat != id || goal != nextGoal else { return }
+        let key = ComposerKey(goal: goal, chat: activeChat)
+        if !composer.isEmpty || attachment != nil || !extraContext.isEmpty {
+            unsent[key] = UnsentMessage(text: composer, mode: mode, attachment: attachment, additional: extraContext)
+        } else {
+            unsent[key] = nil
+        }
+        let draft = unsent.removeValue(forKey: ComposerKey(goal: nextGoal, chat: id))
+        activeChat = id
+        access = .scoped
+        mode = draft?.mode ?? chat?.record.content.conversation?.mode ?? .discuss
+        composer = draft?.text ?? ""
+        attachment = draft?.attachment
+        extraContext = draft?.additional ?? []
+    }
+
+    func pin(_ id: UUID) {
+        guard state.current[id]?.canPin == true else { return }
+        layout.pinned = id
+        if !tabs.contains(.item(id)) { tabs.append(.item(id)) }
+        if selected?.id == id {
+            if let other = tabs.reversed().first(where: { $0 != .item(id) }) {
+                visit(other, goal: goal)
+            } else if let goal {
+                visit(.item(goal))
+            } else {
+                tell("Choose another document to read them together.")
+            }
+        }
+    }
+
+    func swapPanes() {
+        guard let companion = sideDocument, let front = selected else { return }
+        layout.pinned = front.canPin ? front.id : nil
+        layout.leading.toggle()
+        layout.fraction = 1 - layout.fraction
+        visit(.item(companion.id), goal: goal)
+    }
+}

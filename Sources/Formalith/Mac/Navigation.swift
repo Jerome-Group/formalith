@@ -111,7 +111,7 @@ enum Screen: Hashable {
     }
 }
 
-enum Inspector: String, CaseIterable {
+enum Inspector: String, CaseIterable, Codable {
     case chat = "Agent", marks = "Notes", details = "Details", history = "History"
 }
 
@@ -158,8 +158,7 @@ extension Desk {
         if let id = screen.record, let item = state.current[id] {
             if item.kind == .goal { next.goal = id }
             else if item.kind == .subject { next.goal = nil }
-            else if !item.record.belongs(to: next.goal) || next.goal == nil { next.goal = item.record.goals.first }
-            if item.kind == .conversation { activeChat = id; inspector = .chat }
+            else if explicit == nil && (!item.record.belongs(to: next.goal) || next.goal == nil) { next.goal = item.record.goals.first }
         }
         if screen == .home { next.goal = nil }
         if location != next {
@@ -184,20 +183,29 @@ extension Desk {
 
     func close(_ screen: Screen) {
         endSession(screen)
+        if screen.record == layout.pinned { layout.pinned = nil }
+        if lastDocument == screen.record { lastDocument = nil }
         tabs.removeAll { $0 == screen }
         if screen == location.screen { visit(tabs.last ?? .home) }
     }
 
     private func navigate(_ next: Location) {
         if next.goal != goal {
-            if let id = next.screen.record, state.current[id]?.kind == .conversation { activeChat = id }
-            else { activeChat = defaultChat(next.goal)?.id }
-            extraContext = []
+            saveArrangement()
+            loadArrangement(next.goal)
         }
         location = next
-        attachment = next.anchor
+        if let id = next.screen.record, let item = state.current[id] {
+            if item.kind == .conversation {
+                switchChat(id, in: next.goal)
+                inspector = .chat
+            }
+            if item.canPin { lastDocument = id }
+        }
         if case .item = next.screen, !tabs.contains(next.screen) { tabs.append(next.screen) }
-        if tabs.count > 16 { endSession(tabs.removeFirst()) }
+        if tabs.count > 16, let first = tabs.firstIndex(where: { $0.record != layout.pinned && $0 != next.screen }) {
+            endSession(tabs.remove(at: first))
+        }
         remember()
     }
 

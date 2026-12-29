@@ -9,6 +9,7 @@ struct NotePage: View {
     @State private var showEvidence = true
     @StateObject private var cursor = EditorCursor()
     @AppStorage("note.font") var size = 17.0
+    private var focusKey: String { desk.viewKey("section." + item.id.uuidString, goalID: desk.goal) }
     private var block: Block? { note.blocks.first(where: { $0.id == active }) ?? note.blocks.first }
     private var reviews: [ReviewStep] { desk.state.reviewSteps.filter { $0.note == item.id } }
 
@@ -54,11 +55,16 @@ struct NotePage: View {
             }
         }
         .onAppear {
-            active = desk.location.anchor?.block ?? note.blocks.first?.id
+            let saved = UserDefaults.standard.string(forKey: focusKey).flatMap(UUID.init(uuidString:))
+            let target = desk.location.anchor.flatMap { $0.record == item.id ? $0.block : nil } ?? saved
+            active = note.blocks.first { $0.id == target }?.id ?? note.blocks.first?.id
             editing = note.blocks.first?.text.isEmpty == true
         }
         .onChange(of: desk.location.anchor) { _, ref in if ref?.record == item.id { active = ref?.block } }
-        .onChange(of: active) { _, value in desk.activeBlock = value }
+        .onChange(of: active) { _, value in
+            if desk.selected?.id == item.id { desk.activeBlock = value }
+            UserDefaults.standard.set(value?.uuidString, forKey: focusKey)
+        }
     }
 
     private var toolbar: some View {

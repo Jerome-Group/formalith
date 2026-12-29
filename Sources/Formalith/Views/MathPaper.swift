@@ -54,9 +54,11 @@ private struct PaperFrame: NSViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
+    @MainActor private static let storage = WKWebsiteDataStore.nonPersistent()
+
     func makeNSView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
-        config.websiteDataStore = .nonPersistent()
+        config.websiteDataStore = Self.storage
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         config.userContentController.add(context.coordinator, name: "paper")
         let view = WKWebView(frame: .zero, configuration: config)
@@ -123,6 +125,16 @@ private struct PaperFrame: NSViewRepresentable {
                     let height = min(CGFloat(value.doubleValue), 500_000)
                     if frame.height != height { frame.height = height }
                 }
+            case "reveal":
+                if let box = body["value"] as? [String: Double], let y = box["y"], let height = box["height"],
+                   y.isFinite, height.isFinite, let web = message.webView {
+                    DispatchQueue.main.async { [weak web] in
+                        guard let web else { return }
+                        _ = web.scrollToVisible(NSRect(x: 0, y: max(0, y - 15), width: 1, height: min(120, height + 30)))
+                    }
+                }
+            case "formula":
+                if let expression = body["value"] as? String { copyString(expression) }
             case "link":
                 if let link = body["value"] as? String, let url = URL(string: link),
                    ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil { NSWorkspace.shared.open(url) }

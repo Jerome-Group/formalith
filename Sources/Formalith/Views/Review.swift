@@ -79,10 +79,10 @@ struct ReviewExplanation: View {
             Label("Needs review", systemImage: "exclamationmark.triangle").fontWeight(.semibold).foregroundStyle(Color.rust)
             Text(step.reason).fixedSize(horizontal: false, vertical: true)
             ReferenceButton(ref: step.premise.current)
-            if !step.premise.current.quote.isEmpty { Text(step.premise.current.quote).textSelection(.enabled).foregroundStyle(.secondary) }
+            if !step.premise.current.quote.isEmpty { MathPaper(step.premise.current.quote) }
             if let fresh = step.changed {
                 Text("Current premise").subhead()
-                Text(fresh.quote).textSelection(.enabled)
+                MathPaper(fresh.quote)
                 ReferenceButton(ref: fresh)
                 LabeledText("What now justifies this step?", $evidence, "State the checked assumption or explain your repair", lines: 2)
                 HStack {

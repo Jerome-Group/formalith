@@ -15,7 +15,7 @@ struct Workbench: View {
                     if desk.sidebar { Navigator().frame(minWidth: 178, idealWidth: 216, maxWidth: 360) }
                     VStack(spacing: 0) {
                         if !desk.tabs.isEmpty { DocumentTabs(); Divider() }
-                        Destination().id(desk.location.screen).frame(maxWidth: .infinity, maxHeight: .infinity)
+                        ReadingPanes { Destination().id(desk.location.screen) }
                     }.frame(minWidth: 455, idealWidth: 790).layoutPriority(2)
                     if desk.inspect && desk.selected?.kind != .conversation {
                         InspectorPane().frame(minWidth: 292, idealWidth: 365, maxWidth: 760)
@@ -26,6 +26,7 @@ struct Workbench: View {
             }
         }
         .background(Color.parchment)
+        .onChange(of: desk.arrangement) { _, _ in desk.saveArrangement() }
         .overlay {
             if let request = desk.additions.first {
                 ZStack {
@@ -180,11 +181,7 @@ private struct WorkspaceBar: View {
             Glyph("Go forward", "chevron.right") { desk.forward() }.disabled(desk.forwardStack.isEmpty)
             Divider().frame(height: 16).padding(.horizontal, 6)
             Menu {
-                Button("All work") {
-                    desk.location.goal = nil
-                    desk.activeChat = desk.defaultChat(nil)?.id
-                    desk.extraContext = []
-                }
+                Button("All work") { desk.visit(.home) }
                 ForEach(desk.state.records(.goal)) { item in Button(item.title) { desk.visit(.item(item.id)) } }
             } label: {
                 Label(desk.state.name(desk.goal), systemImage: "scope").lineLimit(1).fontWeight(.medium)
@@ -202,6 +199,7 @@ private struct WorkspaceBar: View {
                 Menu { ItemMenu(item: item) } label: { Image(systemName: "ellipsis.circle").frame(width: 25) }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Document actions")
             }
+            ArrangementMenu()
             Glyph("Toggle inspector", "sidebar.right", active: desk.inspect) { desk.inspect.toggle() }
         }.padding(.horizontal, 12).frame(height: 41).background(Color.margin)
     }
@@ -242,6 +240,13 @@ private struct DocumentTabs: View {
                             .background(active ? Color.parchment : .clear)
                             .overlay(alignment: .bottom) { if active { Color.jade.frame(height: 2) } }
                             .overlay(alignment: .trailing) { Color.rule.frame(width: 1) }
+                            .contextMenu {
+                                if let id = screen.record, desk.state.current[id]?.canPin == true {
+                                    if id == desk.layout.pinned { Button("Unpin") { desk.layout.pinned = nil } }
+                                    else { Button("Pin beside active document") { desk.pin(id) } }
+                                }
+                                Button("Close") { desk.close(screen) }
+                            }
                             .id(screen)
                     }
                 }

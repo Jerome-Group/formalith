@@ -237,7 +237,7 @@ private struct RelatedNotes: View {
                     if let mark = entry.record.content.annotation {
                         VStack(alignment: .leading, spacing: 6) {
                             ReferenceButton(ref: mark.passage)
-                            Text(verbatim: mark.displayed).lineSpacing(3).lineLimit(6).textSelection(.enabled)
+                            MathPaper(mark.displayed.clipped(480), size: 13)
                             HStack {
                                 Button("Open") { desk.visit(.item(entry.id)) }
                                 Button("Discuss") { desk.extraContext.insert(entry.id); desk.askAbout(mark.passage) }

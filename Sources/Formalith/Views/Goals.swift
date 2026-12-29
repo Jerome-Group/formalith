@@ -19,6 +19,11 @@ struct GoalPage: View {
         PaperScroll {
             HStack {
                 Badge(goal.kind.rawValue)
+                if let id = desk.lastDocument, let last = desk.state.current[id], last.canPin {
+                    Button { desk.visit(.item(id), goal: item.id) } label: {
+                        Label("Resume “" + last.title.clipped(33) + "”", systemImage: "arrow.turn.down.right")
+                    }.buttonStyle(.link).lineLimit(1)
+                }
                 if !goal.grouping.isEmpty { Text(goal.grouping).font(.caption).foregroundStyle(.secondary) }
                 Spacer()
                 Button { desk.visit(.map(item.id)) } label: { Label("Map", systemImage: "point.3.connected.trianglepath.dotted") }

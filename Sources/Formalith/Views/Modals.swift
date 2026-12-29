@@ -88,7 +88,7 @@ struct CreatePanel: View {
             if kind == .subject { record.content = .subject(Subject(code: code.trimmed, parent: subject)) }
             else if let subject { record.subjects = [subject] }
             let item = try desk.add(record)
-            if item.kind == .conversation { desk.activeChat = item.id }
+            if item.kind == .conversation { desk.switchChat(item.id, in: desk.goal) }
         }
     }
 }

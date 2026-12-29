@@ -8,9 +8,12 @@ final class Desk: ObservableObject {
     @Published var state = LibraryState()
     @Published var location = Location()
     @Published var tabs: [Screen] = []
-    @Published var sidebar = true
-    @Published var inspector: Inspector = .chat
-    @Published var inspect = true
+    @Published var layout = PaneLayout()
+    @Published var lastDocument: UUID?
+    var sidebar: Bool { get { layout.sidebar } set { layout.sidebar = newValue } }
+    var inspector: Inspector { get { layout.inspector } set { layout.inspector = newValue } }
+    var inspect: Bool { get { layout.inspect } set { layout.inspect = newValue } }
+    var unsent: [ComposerKey: UnsentMessage] = [:]
     @Published var panel: Panel?
     @Published var notice: Notice?
     @Published var activeChat: UUID?
@@ -125,6 +128,7 @@ final class Desk: ObservableObject {
                 try flush()
                 guard jobs.isEmpty else { throw Problem.message("Finish running work before switching folders.") }
                 timer?.cancel()
+                saveArrangement()
                 writer = lease
                 library = lib
                 state = snapshot
@@ -139,7 +143,11 @@ final class Desk: ObservableObject {
                 clip = nil
                 extraContext = []
                 activeBlock = nil
-                activeChat = defaultChat(nil)?.id
+                unsent = [:]
+                activeChat = nil
+                mode = .discuss
+                access = .scoped
+                loadArrangement(nil)
                 trust = []
                 stopEditors()
                 projectSessions.removeAll()

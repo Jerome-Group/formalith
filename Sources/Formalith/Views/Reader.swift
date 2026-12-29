@@ -16,6 +16,7 @@ struct ReaderPage: View {
     @State private var first = 1
     @State private var last = 1
     @FocusState private var searching: Bool
+    private var positionKey: String { desk.viewKey("page." + item.id.uuidString, goalID: desk.goal) }
     private var unit: SourceUnit? { source.units.last { reader.page >= $0.first && reader.page <= $0.last } }
     private var marks: [Reference] {
         guard showMarks else { return [] }
@@ -61,7 +62,7 @@ struct ReaderPage: View {
         }
         .task(id: source.original) { await load() }
         .onChange(of: desk.location.anchor) { _, ref in if let ref, ref.record == item.id { reader.show(ref) } }
-        .onChange(of: reader.page) { _, page in UserDefaults.standard.set(page, forKey: "page." + item.id.uuidString) }
+        .onChange(of: reader.page) { _, page in UserDefaults.standard.set(page, forKey: positionKey) }
         .onChange(of: reader.selection) { _, pick in
             if let pick, pick.image == nil { desk.clip = item.reference(page: pick.page, unit: unit?.id, quote: pick.quote, region: pick.region) }
         }
@@ -245,8 +246,8 @@ struct ReaderPage: View {
             let data = try await Task.detached { try lib.vault.data(asset) }.value
             try Task.checkCancellation()
             if source.isPDF {
-                let start = UserDefaults.standard.integer(forKey: "page." + item.id.uuidString)
-                reader.load(data, page: start, anchor: desk.location.anchor)
+                let start = UserDefaults.standard.integer(forKey: positionKey)
+                reader.load(data, page: start, anchor: desk.location.anchor.flatMap { $0.record == item.id ? $0 : nil })
                 reader.updateMarks(marks)
             } else if ["txt","md","tex","csv","org","rst"].contains((source.filename as NSString).pathExtension.lowercased()) {
                 loadedText = String(data: data, encoding: .utf8)

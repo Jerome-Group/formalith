@@ -12,10 +12,9 @@ extension Desk {
     }
 
     func chooseChat(_ item: Saved, expanded: Bool) {
-        activeChat = item.id
+        switchChat(item.id, in: goal)
         inspect = true
         inspector = .chat
-        mode = item.record.content.conversation?.mode ?? .discuss
         if expanded { visit(.item(item.id)) }
     }
 

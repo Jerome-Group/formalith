@@ -58,19 +58,38 @@ function measure() {
 function render(sections, size, reading, current) {
   paper.style.fontSize = size + "px";
   paper.classList.toggle("reading", reading);
-  const children = sections.map(({ key, source }) => {
-    const item = document.createElement("section");
+  const existing = new Map(Array.from(paper.children, item => [item.dataset.id || "", item]));
+  const previous = paper.querySelector(".current")?.dataset.id;
+  let target;
+  sections.forEach(({key, source}, index) => {
+    const item = existing.get(key) || document.createElement("section");
     if (key) item.dataset.id = key;
+    existing.delete(key);
+    if (item.source !== source) {
+      item.source = source;
+      try { item.innerHTML = md.render(source); } catch (_) { item.textContent = source; }
+      for (const math of item.querySelectorAll(".katex")) math.title = "Option-click to copy LaTeX";
+    }
     item.classList.toggle("current", !!key && current === key);
-    try { item.innerHTML = md.render(source); } catch (_) { item.textContent = source; }
-    return item;
+    if (current && key === current && previous !== current && (previous || index > 0)) target = item;
+    if (paper.children[index] !== item) paper.insertBefore(item, paper.children[index] || null);
   });
-  paper.replaceChildren(...children);
+  for (const stale of existing.values()) stale.remove();
   measure();
-  document.fonts.ready.then(measure);
+  document.fonts.ready.then(() => {
+    measure();
+    if (target?.isConnected && target.classList.contains("current")) {
+      bridge("reveal", {y: target.offsetTop, height: target.offsetHeight});
+    }
+  });
 }
 new ResizeObserver(measure).observe(paper);
 paper.addEventListener("click", event => {
+  const formula = event.target.closest(".katex")?.querySelector("annotation")?.textContent;
+  if (formula && event.altKey) {
+    bridge("formula", formula);
+    return;
+  }
   const link = event.target.closest("a");
   if (link) {
     event.preventDefault();
