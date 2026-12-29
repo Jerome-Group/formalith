@@ -86,6 +86,7 @@ struct EntryDetail: View {
     @Environment(ReadingPath.self) private var path
     @State private var annotation: PassageDraft?
     @State private var selection: MathSelection?
+    @State private var outline = ReadingOutline()
     @State private var expanded = false
     @Environment(\.horizontalSizeClass) private var width
 
@@ -96,7 +97,7 @@ struct EntryDetail: View {
             if case .source(let source) = saved.record.content, source.isPDF, let digest = source.original {
                 SourceReader(saved: saved, source: source, digest: digest, anchor: anchor)
             } else if saved.kind == .note || saved.kind == .conversation {
-                StudyReader(saved: saved, anchor: anchor, isHistory: isHistory, open: path.follow) { selection = $0 }
+                StudyReader(outline: outline, saved: saved, anchor: anchor, isHistory: isHistory, open: path.follow) { selection = $0 }
                     .id(saved.revision)
             } else {
                 Page {
@@ -123,8 +124,12 @@ struct EntryDetail: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             JumpButton(title: width == .compact ? "Go to" : workspace.folder?.name ?? saved.kind.label)
+            if width != .compact, saved.kind == .conversation || saved.kind == .note {
+                ToolbarItem(placement: .topBarTrailing) { ask }
+            }
             ToolbarItem(placement: .primaryAction) {
                 Menu {
+                    if width == .compact, saved.kind == .conversation || saved.kind == .note { ask }
                     if width == .compact && (saved.kind == .note || saved.kind == .conversation) {
                         Section("Reading size") { ReadingSizeControls() }
                     }
@@ -156,7 +161,31 @@ struct EntryDetail: View {
                 } label: { Label("Record actions", systemImage: "ellipsis.circle") }
             }
         }
+        .safeAreaInset(edge: .bottom) {
+            if let selection {
+                HStack(spacing: 25) {
+                    ask
+                    Button("Annotate", systemImage: "highlighter") {
+                        annotation = PassageDraft(passage: saved.reference(block: selection.block, quote: selection.quote))
+                    }
+                }
+                .font(.subheadline.weight(.medium))
+                .frame(maxWidth: .infinity, minHeight: 46).background(.regularMaterial)
+            }
+        }
         .sheet(item: $annotation) { AnnotationEditor(draft: $0).environment(workspace) }
+    }
+
+    private var ask: some View {
+        Button("Ask on Mac", systemImage: "bubble.left") {
+            if let selection { path.excerpt = ReadingExcerpt(saved, text: selection.quote) }
+            else {
+                Task {
+                    let text = await outline.excerpt()
+                    path.excerpt = ReadingExcerpt(saved, text: text)
+                }
+            }
+        }
     }
 
     private var entryHeader: some View {

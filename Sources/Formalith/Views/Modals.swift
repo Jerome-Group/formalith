@@ -29,6 +29,7 @@ struct Modal: View {
                 }
             }.padding().frame(width: 460)
         case .usage: UsagePanel()
+        case .nearby: NearbyPanel()
         case .navigator: NavigatorSettings()
         case .switcher(let scope): Switcher(scope: scope)
         case .edition(let item, let link): EditionPanel(item: item, link: link)

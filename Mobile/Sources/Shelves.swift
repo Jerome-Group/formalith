@@ -175,6 +175,9 @@ struct ShelfPage: View {
                 }
             }
             VStack(alignment: .leading, spacing: 12) {
+                if workspace.nearbySession != nil {
+                    Button("Forget Mac pairing code") { workspace.nearbySession = nil }
+                }
                 SectionTitle("Workspace transfer")
                 Panel {
                     ForEach([Transfer.open, .receive, .send]) { action in

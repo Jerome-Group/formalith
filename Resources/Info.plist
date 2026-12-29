@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
+  <key>NSLocalNetworkUsageDescription</key><string>Accept questions from paired devices when you start a reading session.</string>
+  <key>NSBonjourServices</key><array><string>_formalith._tcp</string></array>
   <key>CFBundleName</key><string>Formalith</string>
   <key>CFBundleDisplayName</key><string>Formalith</string>
   <key>CFBundleExecutable</key><string>Formalith</string>

@@ -201,6 +201,12 @@ private struct MathWeb: UIViewRepresentable {
               values["font"] as? Bool == true else {
             throw Problem.message("Local math HTML did not render safe Markdown and bundled KaTeX fonts: \(String(describing: result)).")
         }
+        let reader = ReadingOutline()
+        reader.web = web
+        let excerpt = await reader.excerpt()
+        guard excerpt.contains("stabilizer"), excerpt.contains("$G_x$"), excerpt.contains(#"\frac{|G|}{|G_x|}"#) else {
+            throw Problem.message("The reading preview lost text or did not preserve TeX.")
+        }
         let citations = try await web.callAsyncJavaScript("""
         formalithRender([{text: "See [[R1]] and [[R2]]", links: [
             {text: "[[R1]]", label: "Example · p. 2"},

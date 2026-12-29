@@ -43,6 +43,7 @@ private final class ApplicationDelegate: NSObject, NSApplicationDelegate {
         let desk = Desk.shared
         switch notification.name {
         case NSWindow.willCloseNotification:
+            desk.stopNearby()
             desk.launchPresentationPending = false
             desk.fullScreenTransitionDeadline = nil
             return
@@ -80,6 +81,7 @@ private final class ApplicationDelegate: NSObject, NSApplicationDelegate {
             alert.addButton(withTitle: "Stop and Quit")
             guard alert.runModal() == .alertSecondButtonReturn else { return .terminateCancel }
         }
+        desk.stopNearby()
         desk.quitting = true
         desk.stopEditors()
         guard !desk.jobs.isEmpty || ProjectSession.hasWorkers else { return .terminateNow }
@@ -125,6 +127,8 @@ private struct DeskCommands: Commands {
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
             Button("Show Workspace") { openWindow(id: "desk") }.keyboardShortcut("1")
+            Button("Connect iPhone or iPad…") { openWindow(id: "desk"); desk.panel = .nearby }
+                .disabled(desk.library == nil)
             Button("New Workspace…") { desk.choose(create: true) }
             Button("Open Workspace…") { desk.choose(create: false) }.keyboardShortcut("o", modifiers: [.command, .shift])
             Divider()

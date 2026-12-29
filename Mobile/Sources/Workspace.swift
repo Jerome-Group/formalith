@@ -268,6 +268,7 @@ final class MobileWorkspace {
     var alert: String?
     var notice: String?
     var transfer: Transfer?
+    var nearbySession: NearbySession?
     private let preferences: UserDefaults
     private(set) var recent: [UUID] = []
     private var started = false
@@ -362,6 +363,7 @@ final class MobileWorkspace {
 
     func accept(_ session: WorkspaceSession) {
         let changed = folder != session.folder
+        if changed { nearbySession = nil }
         folder = session.folder
         if changed { recent = preferences.stringArray(forKey: recentKey)?.compactMap(UUID.init(uuidString:)) ?? [] }
         state = session.state

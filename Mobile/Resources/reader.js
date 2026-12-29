@@ -292,3 +292,20 @@ document.addEventListener("selectionchange", function () {
     }
     bridge.postMessage({ block: start.id, quote: selection.toString().trim().slice(0, 16000) });
 });
+
+function visibleExcerpt() {
+    const blocks = document.querySelectorAll(".entry > h2, .entry > pre, .entry > div > :not(ol,ul), .entry > div > :is(ol,ul) > li");
+    const text = [];
+    for (const block of blocks) {
+        const bounds = block.getBoundingClientRect();
+        if (bounds.bottom < 0 || bounds.top >= window.innerHeight) continue;
+        const copy = block.cloneNode(true);
+        copy.querySelectorAll(".pan-note").forEach(item => item.remove());
+        copy.querySelectorAll(".katex").forEach(item => {
+            const tex = item.querySelector("annotation")?.textContent;
+            if (tex) item.replaceWith("$" + tex + "$");
+        });
+        text.push(copy.textContent.trim());
+    }
+    return text.join("\n\n");
+}

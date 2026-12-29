@@ -309,6 +309,7 @@ private struct StatusLine: View {
                 }
             }
             Spacer()
+            if let host = desk.nearbyHost { NearbyIndicator(host: host) }
             if !desk.jobs.isEmpty {
                 ProgressView().controlSize(.mini)
                 Button("\(desk.jobs.count) running") { desk.panel = .jobs }.buttonStyle(.link)

@@ -46,6 +46,9 @@ struct Preferences: View {
     private var agent: some View {
         Group {
             ProviderSettings()
+            if desk.library != nil {
+                Button("Connect iPhone or iPad…") { desk.panel = .nearby }
+            }
             Divider()
             SectionTitle("Changes and permissions")
             Toggle("Review every suggested edit before applying", isOn: $review)

@@ -89,6 +89,17 @@ struct SourceReader: View {
                 .background(reading ? Color(uiColor: .systemBackground) : Theme.paper)
             if pdf != nil { readerToolbar }
         }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Ask on Mac", systemImage: "bubble.left") {
+                    let selected = reading ? nil : control.passage(from: saved, unit: activeUnit)?.passage
+                    let page = selected?.page ?? control.page
+                    let excerpt = selected?.quote.nonempty ?? pdf?.page(at: page - 1)?.string ?? ""
+                    path.excerpt = ReadingExcerpt(saved, text: excerpt, page: source.pageLabel(page))
+                }
+                .disabled(pdf == nil)
+            }
+        }
         .onDisappear {
             let point = control.readingPoint
             let bookmark = point.map { [CGFloat(control.page), $0.x, $0.y] }

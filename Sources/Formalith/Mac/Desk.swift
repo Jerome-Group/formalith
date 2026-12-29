@@ -5,6 +5,7 @@ import SwiftUI
 @MainActor
 final class Desk: ObservableObject {
     static let shared = Desk()
+    @Published var nearbyHost: NearbyHost?
     @Published var library: Library?
     @Published var state = LibraryState()
     @Published var navigation = NavigationSet() {
@@ -212,6 +213,7 @@ final class Desk: ObservableObject {
                 timer?.cancel()
                 saveArrangement()
                 writer = lease
+                stopNearby()
                 library = lib
                 state = snapshot
                 announceCitations(snapshot, earlier: [])

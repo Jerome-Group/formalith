@@ -152,6 +152,7 @@ enum Destination: Hashable {
 final class ReadingPath {
     var pages = [Destination]()
     var showNavigator = false
+    var excerpt: ReadingExcerpt?
 
     func follow(_ link: InlineLink) {
         if let target = link.resolved { pages.append(.record(target.record, target)) }
@@ -285,6 +286,7 @@ struct Workbench: View {
             case .failure(let error): workspace.alert = error.localizedDescription
             }
         }
+        .sheet(item: $path.excerpt) { AskOnMac(excerpt: $0) }
         .sheet(isPresented: $path.showNavigator) {
             JumpList { destination in
                 path.showNavigator = false

@@ -37,6 +37,11 @@ final class ReadingOutline {
         }
     }
 
+    func excerpt() async -> String {
+        let text = try? await web?.callAsyncJavaScript("return visibleExcerpt()", contentWorld: .page)
+        return text as? String ?? ""
+    }
+
     func jump(_ item: Item) {
         active = item.id
         web?.callAsyncJavaScript("goToSection(id, 0)", arguments: ["id": item.id], in: nil, in: .page, completionHandler: nil)
@@ -45,7 +50,7 @@ final class ReadingOutline {
 
 struct StudyReader: View {
     @Environment(MobileWorkspace.self) private var workspace
-    @State private var outline = ReadingOutline()
+    let outline: ReadingOutline
     @State private var showSheet = false
     @State private var showSide = true
     @Environment(\.horizontalSizeClass) private var width
