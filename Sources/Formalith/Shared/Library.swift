@@ -164,69 +164,7 @@ final class Library: Sendable {
     }
 }
 
-struct ReviewStep: Hashable, Identifiable, Sendable {
-    let note: UUID
-    let block: UUID
-    let premise: Premise
-    let changed: Reference?
-    let waitingOn: [UUID]
-    var id: UUID { premise.id }
-    var reason: String {
-        if !waitingOn.isEmpty { return "An earlier step is under review. \(premise.reason)" }
-        if changed == nil { return "The cited passage is unavailable. \(premise.reason)" }
-        return "The premise changed. \(premise.reason)"
-    }
-}
-
 extension LibraryState {
-    var reviewSteps: [ReviewStep] {
-        struct Edge {
-            var note: UUID
-            var block: UUID
-            var premise: Premise
-        }
-        var edges: [Edge] = []
-        for item in active {
-            guard case .note(let note) = item.record.content else { continue }
-            for step in note.blocks {
-                for premise in step.premises { edges.append(Edge(note: item.id, block: step.id, premise: premise)) }
-            }
-        }
-        var reviews: [ReviewStep] = []
-        for edge in edges {
-            let ref = edge.premise.current
-            let target = current[ref.record]
-            let fresh: Reference?
-            if let target, !target.record.archived, conflicts[ref.record] == nil {
-                if ref.revision == target.revision { continue }
-                if let block = ref.block, case .note(let note) = target.record.content {
-                    if let new = note.blocks.first(where: { $0.id == block }) {
-                        if new.text == ref.quote { continue }
-                        fresh = target.reference(block: block, quote: new.text)
-                    } else { fresh = nil }
-                } else { fresh = target.reference(quote: target.record.text) }
-            } else { fresh = nil }
-            reviews.append(ReviewStep(note: edge.note, block: edge.block, premise: edge.premise, changed: fresh, waitingOn: []))
-        }
-        var marked = Set(reviews.map(\.id))
-        var affected = Set(reviews.map(\.block))
-        var added = !reviews.isEmpty
-        while added {
-            added = false
-            for edge in edges where !marked.contains(edge.premise.id) {
-                let from = edge.premise.current
-                guard let source = from.block, affected.contains(source) else { continue }
-                let waiting = reviews.filter { $0.note == from.record && $0.block == source }.map(\.id)
-                if waiting.isEmpty { continue }
-                reviews.append(ReviewStep(note: edge.note, block: edge.block, premise: edge.premise, changed: nil, waitingOn: waiting))
-                affected.insert(edge.block)
-                marked.insert(edge.premise.id)
-                added = true
-            }
-        }
-        return reviews
-    }
-
     func links(for record: UUID) -> [Saved] {
         active.filter {
             if case .relation(let link) = $0.record.content {

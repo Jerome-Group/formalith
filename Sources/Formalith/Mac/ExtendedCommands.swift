@@ -178,7 +178,7 @@ extension CommandService {
                 request.selection = source.reference(page: page, unit: unit)
             } else {
                 let name = args.option("file")
-                let block = try args.option("block").map(args.id)
+                let block = try args.option(args.values.first == "bind" ? "section" : "block").map(args.id)
                 let section = source.record.content.note?.blocks.first { $0.id == block }
                 let attempt = source.record.content.exercise?.attempts.first { $0.id == block }
                 guard block == nil || section != nil || attempt != nil, name.map({ source.record.content.project?.files[$0] != nil }) ?? true else {

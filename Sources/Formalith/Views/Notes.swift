@@ -25,7 +25,7 @@ struct NotePage: View {
                         if note.draft { Badge("Draft", .rust) }
                         if let origin = note.originGoal, desk.goal != origin { Badge("From \(desk.state.name(origin))", .lake) }
                         Spacer()
-                        Text("\(note.blocks.count) sections").font(.caption).foregroundStyle(.secondary)
+                        Text(note.blocks.count == 1 ? "1 section" : "\(note.blocks.count) sections").font(.caption).foregroundStyle(.secondary)
                     }
                     TextField("Title", text: desk.binding(item, \.title), axis: .vertical).textFieldStyle(.plain).serif(28)
                     if !reviews.isEmpty {
@@ -152,11 +152,13 @@ struct NotePage: View {
                         Glyph("Remove premise", "minus.circle") { update(block.id) { $0.premises.removeAll { $0.id == premise.id } } }
                     }
                     Text(premise.reason).font(.callout)
+                    if let requirement = premise.requirement { MathPaper(requirement) }
                     if !premise.assessments.isEmpty {
                         DisclosureGroup("Assessment history") {
                             ReferenceButton(ref: premise.reference)
                             ForEach(Array(premise.assessments.enumerated()), id: \.offset) { _, assessment in
-                                Text(assessment.evidence)
+                                Text(assessment.unresolved == true ? "Open gap" : "Accepted with evidence").subhead()
+                                MathPaper(assessment.evidence)
                                 ReferenceButton(ref: assessment.reference)
                             }
                         }
@@ -278,9 +280,10 @@ struct PremisePanel: View {
     @State private var target: UUID?
     @State private var section: UUID?
     @State private var reason = ""
+    @State private var requirement = ""
     @State private var useClip = false
     private var targetRecord: Saved? { target.flatMap { desk.state.current[$0] } }
-    private var blocks: [Block] { targetRecord?.record.content.note?.blocks.filter { $0.id != block } ?? [] }
+    private var blocks: [Block] { targetRecord?.record.content.note?.blocks.filter { target != note || $0.id != block } ?? [] }
     private var reference: Reference? {
         if useClip { return desk.clip }
         guard let record = targetRecord else { return nil }
@@ -309,16 +312,19 @@ struct PremisePanel: View {
                 Text(ref.quote).lineLimit(6).textSelection(.enabled)
             }
             LabeledText("Why this premise is needed", $reason, "Which inference depends on it?", lines: 3)
+            LabeledText("Evidence needed · optional", $requirement, "Which assumption must hold here?", lines: 2)
             HStack {
                 Spacer()
                 Button("Bind premise") {
-                    guard let ref = reference else { return }
-                    desk.mutate(note) { record in
-                        guard var value = record.content.note, let index = value.blocks.firstIndex(where: { $0.id == block }) else { return }
-                        value.blocks[index].premises.append(Premise(reference: ref, reason: reason))
-                        record.content = .note(value)
+                    guard let ref = reference, let item = desk.state.current[note] else { return }
+                    desk.attempt {
+                        try desk.flush()
+                        let library = try desk.store()
+                        let record = try library.read().bindingPremise(to: item, block: block, reference: ref,
+                                                                       reason: reason, requirement: requirement)
+                        desk.accept(try library.save(record, base: item.revision))
+                        desk.panel = nil
                     }
-                    desk.panel = nil
                 }.keyboardShortcut(.defaultAction).disabled(reference == nil || reason.trimmed.isEmpty || (reference?.record == note && reference?.block == block))
             }
         }.sheetSurface(565).onChange(of: target) { _, _ in section = blocks.first?.id }

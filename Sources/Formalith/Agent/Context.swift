@@ -98,7 +98,9 @@ extension LibraryState {
             var label = record.kind.rawValue
             var text = ""
             var ref = item.ref
-            var references: [ContextManifest.Citation] = []
+            let budget = min(item.id == selected?.record ? 9_000 : 4_000, remaining)
+            guard budget > 120 else { manifest.omitted += 1; continue }
+            var references: [(String, ContextManifest.Citation)] = []
             func passage(_ link: Reference, length: Int) -> String {
                 let status: String
                 if request.excludes(link.record) { status = "Excluded" }
@@ -106,8 +108,8 @@ extension LibraryState {
                 else { status = "Available" }
                 var safe = link
                 safe.quote = ""
-                references.append(.init(reference: safe, status: status))
                 let version = "\(link.record) @ \(link.revision) \(link.locator)"
+                references.append((version, .init(reference: safe, status: status)))
                 if status != "Available" { return "\(version) · \(status). Do not infer the passage." }
                 return version + " " + link.quote.clipped(length)
             }
@@ -131,15 +133,21 @@ extension LibraryState {
                     text = "Original goal \(current[origin]?.title ?? origin.uuidString). Check local notation and assumptions.\n"
                 }
                 for review in reviews[item.id] ?? [] {
+                    if text.utf8.count >= budget * 4 || text.count >= budget { break }
                     let premise = review.premise.current
                     let updated = review.changed.map { passage($0, length: 700) } ?? "missing or unresolved"
-                    text += "Needs review · unresolved draft step \(review.block) · \(review.reason) Original \(passage(premise, length: 700)). Now: \(updated).\n"
+                    text += "Needs review · unresolved draft step \(review.block) · \(review.statement.clipped(500))\n\(review.reason) Original \(passage(premise, length: 700)). Now: \(updated).\n"
+                    for wait in review.waitingOn {
+                        text += "Waiting on \(passage(wait, length: 0)).\n"
+                    }
                 }
                 let blocks = note.sessionRecord == true ? note.recentSections : note.blocks
                 if note.sessionRecord == true { text += "Recent draft entries, newest first. Discussion does not establish mastery.\n" }
                 for block in blocks {
+                    if text.count >= budget { break }
                     text += "\(block.role.rawValue) \(block.id) [\(block.author)]: \(block.text)\n"
                     for citation in block.citations {
+                        if text.count >= budget { break }
                         text += "Citation \(passage(citation, length: 600))\n"
                     }
                 }
@@ -188,14 +196,12 @@ extension LibraryState {
                 }
             default: text = record.text
             }
-            let budget = min(item.id == selected?.record ? 9_000 : 4_000, remaining)
-            guard budget > 120 else { manifest.omitted += 1; continue }
             let excerpt = ContextManifest.Excerpt(title: record.title, label: label, reference: ref,
                                                    text: text.clipped(budget), priority: record.priority(in: goal))
             manifest.excerpts.append(excerpt)
             if !references.isEmpty {
                 if manifest.citations == nil { manifest.citations = [] }
-                manifest.citations?.append(contentsOf: references)
+                manifest.citations?.append(contentsOf: references.compactMap { excerpt.text.contains($0.0) ? $0.1 : nil })
             }
             remaining -= excerpt.text.count + 150
         }

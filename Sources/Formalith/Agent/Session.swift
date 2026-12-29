@@ -110,7 +110,8 @@ struct Session: Sendable {
                 let observed = await tools.observations
                 let heads = (manifest.headsAtLaunch ?? manifest.revisions).merging(observed) { original, _ in original }
                 let stale = heads.contains { id, revision in
-                    (latest.current[id]?.revision ?? "") != (ownChanges[id] ?? revision)
+                    let expected = id == chat.id ? started.revision : ownChanges[id] ?? revision
+                    return (latest.current[id]?.revision ?? "") != expected
                 }
                 if stale { turn.status = .stale }
             } catch { turn.status = .stale }

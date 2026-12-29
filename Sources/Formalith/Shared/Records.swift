@@ -258,12 +258,23 @@ struct Premise: Codable, Identifiable, Hashable, Sendable {
     var id = UUID()
     var reference: Reference
     var reason: String
+    var requirement: String?
+    var basis: Basis?
     var assessments: [Assessment] = []
-    var current: Reference { assessments.last?.reference ?? reference }
+    var accepted: Assessment? { assessments.last { $0.unresolved != true } }
+    var current: Reference { accepted?.reference ?? reference }
     struct Assessment: Codable, Hashable, Sendable {
         var date = Date()
         var reference: Reference
         var evidence: String
+        var basis: Basis?
+        var unresolved: Bool?
+    }
+    struct Basis: Codable, Hashable, Sendable {
+        var step: String
+        var source: String
+        var assumptions: String
+        var goals: [Reference]
     }
 }
 

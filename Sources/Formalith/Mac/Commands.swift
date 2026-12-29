@@ -169,6 +169,34 @@ struct CommandService: Sendable {
                 }
             }
             return try saved(record)
+        case "bind":
+            let target = try item()
+            let base = try args.required("base")
+            guard target.revision == base, var ref = try contextRequest(args, state: state, goal: goal).selection,
+                  ref.revision == (try args.required("revision")) else {
+                throw Problem.message("Check the current note and premise revisions.")
+            }
+            if ref.sourceDigest != nil {
+                ref = try library.pin(ref, rectangle: args.option("rect"), quote: args.option("quote"))
+            } else if ref.quote.isEmpty {
+                ref.quote = state.current[ref.record]?.record.text.clipped(5000) ?? ""
+            }
+            let record = try state.bindingPremise(to: target, block: args.id(args.required("block")), reference: ref,
+                                                  reason: args.required("reason"), requirement: args.option("requirement"), id: op)
+            return try saved(record, base)
+        case "reviews":
+            struct Review: Encodable {
+                var step: ReviewStep
+                var reason: String
+                var check: String?
+            }
+            let steps = state.reviewSteps.filter { state.current[$0.note]?.record.belongs(to: goal) == true }
+            return try .success(steps.map { Review(step: $0, reason: $0.reason, check: $0.check) })
+        case "assess":
+            let base = try args.required("base")
+            let key = try ReviewStep.ID(note: item().id, block: args.id(args.required("block")), use: args.id(args.required("use")))
+            return try saved(state.assessing(key, base: base, check: args.required("check"), evidence: args.required("evidence"),
+                                             unresolved: args.values.contains("--gap")), base)
         case "attempt":
             let base = try args.required("base")
             var record = try library.dereference(Reference(record: item().id, revision: base)).record

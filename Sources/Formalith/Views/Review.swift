@@ -95,16 +95,48 @@ struct ReviewExplanation: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label("Needs review", systemImage: "exclamationmark.triangle").fontWeight(.semibold).foregroundStyle(Color.rust)
-            Text(step.reason).fixedSize(horizontal: false, vertical: true)
+            if let issue = step.issue { Text(issue) }
+            MathPaper([step.premise.reason, step.premise.requirement, step.gap].compactMap { $0 }.joined(separator: "\n\n"))
+            if !step.statement.isEmpty {
+                Text("Dependent step").subhead()
+                MathPaper(step.statement)
+            }
+            ForEach(step.waitingOn, id: \.self) { ref in
+                HStack {
+                    Text("Waiting for").subhead()
+                    ReferenceButton(ref: ref)
+                }
+                Text("Resolve this step first. If the argument is circular, replace a premise with independent evidence.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            if let previous = step.premise.accepted?.basis ?? step.premise.basis,
+               let current = step.basis, current.assumptions != previous.assumptions {
+                DisclosureGroup("Compare assumptions") {
+                    HStack {
+                        Text("Then")
+                        ForEach(previous.goals, id: \.self) { ref in ReferenceButton(ref: ref) }
+                    }
+                    HStack {
+                        Text("Now")
+                        ForEach(current.goals, id: \.self) { ref in ReferenceButton(ref: ref) }
+                    }
+                }
+            }
+            Text("Premise as used").subhead()
             ReferenceButton(ref: step.premise.current)
             if !step.premise.current.quote.isEmpty { MathPaper(step.premise.current.quote) }
             if let fresh = step.changed {
                 Text("Current premise").subhead()
                 MathPaper(fresh.quote)
                 ReferenceButton(ref: fresh)
-                LabeledText("What now justifies this step?", $evidence, "State the checked assumption or explain your repair", lines: 2)
+                if step.waitingOn.isEmpty {
+                    LabeledText("What did you find?", $evidence, "Explain the remaining gap or the evidence for this step", lines: 2)
+                    ViewThatFits(in: .horizontal) {
+                        HStack { assessmentActions }
+                        VStack(alignment: .leading) { assessmentActions }
+                    }.disabled(evidence.trimmed.isEmpty)
+                }
                 HStack {
-                    Button("Record reassessment") { assess(fresh) }.disabled(evidence.trimmed.isEmpty)
                     Button("Discuss the gap") {
                         desk.extraContext.insert(step.note)
                         desk.askAbout(fresh, "Compare this with the old premise ‘\(step.premise.current.quote)’. What is missing from this step? \(step.premise.reason)", mode: .proof)
@@ -112,22 +144,20 @@ struct ReviewExplanation: View {
                 }
             }
         }
+        .onChange(of: step.check) { _, _ in evidence = "" }
     }
 
-    private func assess(_ fresh: Reference) {
+    @ViewBuilder private var assessmentActions: some View {
+        Button("Record gap") { assess(unresolved: true) }
+        Button("Accept with evidence") { assess(unresolved: false) }
+    }
+
+    private func assess(unresolved: Bool) {
         desk.attempt {
             try desk.flush()
-            guard let current = try desk.store().read().reviewSteps.first(where: { $0.id == step.id && $0.note == step.note }),
-                  current.changed == fresh, let justification = evidence.nonempty else {
-                throw Problem.message("The premise changed again. Check the latest version.")
-            }
-            desk.mutate(step.note) { record in
-                guard var note = record.content.note, let index = note.blocks.firstIndex(where: { $0.id == step.block }),
-                      let position = note.blocks[index].premises.firstIndex(where: { $0.id == step.premise.id }) else { return }
-                note.blocks[index].premises[position].assessments.append(.init(reference: fresh, evidence: justification))
-                record.content = .note(note)
-            }
-            try desk.flush()
+            let library = try desk.store()
+            let revised = try library.read().assessing(step.id, base: step.base, check: step.check ?? "", evidence: evidence, unresolved: unresolved)
+            desk.accept(try library.save(revised, base: step.base))
         }
     }
 }

@@ -52,7 +52,7 @@ struct MapGraph {
                 for block in note.blocks {
                     let step = entry.reference(block: block.id, quote: block.text)
                     for dependency in block.premises {
-                        links.append(Edge(start: step, end: dependency.current, kind: "Uses premise", detail: dependency.reason, warning: premises.contains(dependency.id)))
+                        links.append(Edge(start: step, end: dependency.current, kind: "Uses premise", detail: dependency.reason, warning: premises.contains(ReviewStep.ID(note: entry.id, block: block.id, use: dependency.id))))
                     }
                     for citation in block.citations { links.append(Edge(start: step, end: citation, kind: "Cites", detail: citation.quote)) }
                 }
