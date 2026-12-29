@@ -7,6 +7,7 @@ struct ReaderPage: View {
     @Binding var source: Source
     @Environment(\.documentSize) private var space
     @StateObject private var reader = ReaderController()
+    @AppStorage("reader.fit") private var readingFit = ReadingFit.automatic
     @State private var loadedText: String?
     @State private var find = false
     @State private var transcript: PageText?
@@ -43,6 +44,7 @@ struct ReaderPage: View {
                     if outline { unitList.frame(width: 175); Divider() }
                     ZStack(alignment: .top) {
                         PDFSurface(reader: reader)
+                            .onChange(of: readingFit, initial: true) { _, mode in reader.choose(mode) }
                             .onChange(of: marks, initial: true) { _, values in reader.updateMarks(values) }
                         if reader.document == nil && reader.error == nil { ProgressView().padding() }
                         if let error = reader.error {
@@ -343,7 +345,16 @@ struct PDFControls: View {
             Text("/ \(reader.document?.pageCount ?? 0)").monospacedDigit().font(.caption).foregroundStyle(.secondary)
             Glyph("Next page", "chevron.down") { reader.go(reader.page + 1) }.disabled(reader.page >= (reader.document?.pageCount ?? 0))
             Glyph("Zoom out", "minus") { reader.changeZoom(increase: false) }
-            Button("\(reader.zoom)%") { reader.fitWidth() }.buttonStyle(.plain).font(.caption.monospacedDigit()).frame(width: 39).help("Fit width")
+            Menu {
+                ForEach(ReadingFit.allCases, id: \.self) { mode in
+                    Button { reader.choose(mode) } label: {
+                        if reader.fit == mode { Label(mode.rawValue, systemImage: "checkmark") }
+                        else { Text(mode.rawValue) }
+                    }.disabled(mode == .pair && (reader.document?.pageCount ?? 0) < 2)
+                }
+            } label: { Text("\(reader.zoom)%").font(.caption.monospacedDigit()) }
+                .menuStyle(.borderlessButton).frame(width: 57)
+                .help("Page layout · \(reader.fit?.rawValue ?? "Manual zoom")")
             Glyph("Zoom in", "plus") { reader.changeZoom(increase: true) }
         }
     }

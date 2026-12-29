@@ -16,6 +16,8 @@ The window starts in native full screen. In **Settings → Layout**, choose how 
 
 The overview, settings and dedicated conversation views use their own defaults. Pin a paper beside a note to follow the source while you write. Switch between side by side and stacked, then swap the order if you prefer to read on the right. The default sizes are 12 pt for the interface, 13 pt for code and chat, and 14 pt for notes.
 
+A source PDF opens as one page on the 1728 pt laptop layout. On a 2560 pt display, Automatic shows a pair of portrait pages when both fit at reading size. Click the page you want before choosing **Ask about this page**. Use the percentage menu for a different fit or to return to Automatic after zooming. **Settings → Layout → Source PDFs** changes the default on this Mac.
+
 | Shortcut | Action |
 | --- | --- |
 | ⌘O / ⇧⌘O | Import material / open a workspace |

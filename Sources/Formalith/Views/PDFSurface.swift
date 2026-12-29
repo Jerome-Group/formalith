@@ -13,6 +13,25 @@ enum ReaderTool: String, CaseIterable {
     }
 }
 
+enum ReadingFit: String, CaseIterable {
+    case automatic = "Automatic", page = "Fit page", width = "Fit width", pair = "Two pages"
+
+    func layout(in pane: CGSize, paper: CGSize, neighbor: CGSize?) -> (paired: Bool, scale: CGFloat) {
+        let doubleWidth = paper.width + (neighbor?.width ?? 0)
+        let canPair = neighbor != nil && paper.height > paper.width && (neighbor?.height ?? 0) > (neighbor?.width ?? 0)
+        let paired = (self == .pair && neighbor != nil)
+            || (self == .automatic && canPair && pane.width >= 32 + max(1350, 1.12 * doubleWidth) && pane.height >= 830)
+        let width = paired ? (pane.width - 32) / doubleWidth : (pane.width - 22) / paper.width
+        let height = (pane.height - 20) / max(paper.height, paired ? (neighbor?.height ?? 0) : 0)
+        let limit: CGFloat = switch self {
+        case .automatic: max(1.22, height)
+        case .width: width
+        case .page, .pair: height
+        }
+        return (paired, min(6, max(0.12, min(width, limit))))
+    }
+}
+
 struct PageSelection: Equatable {
     var page: Int
     var region: SelectionRegion?
@@ -40,7 +59,10 @@ final class ReaderController: NSObject, ObservableObject, @preconcurrency PDFVie
     @Published var error: String?
     @Published var searchStatus = ""
     @Published var zoom = 100
-    @Published var continuous = true
+    @Published var continuous = true {
+        didSet { if oldValue != continuous { layoutReady(force: true) } }
+    }
+    @Published private(set) var fit: ReadingFit? = .automatic
     weak var view: CapturePDF?
     var onDoubleClick: ((Int, Double, Double) -> Void)?
     var onPoint: ((Int, CGPoint) -> Void)?
@@ -50,7 +72,8 @@ final class ReaderController: NSObject, ObservableObject, @preconcurrency PDFVie
     private var found: PDFSelection?
     private var lastQuery = ""
     private var jump: Int?
-    private var fittedWidth: CGFloat = 0
+    private var fittedSize = CGSize.zero
+    private var arranging = false
     private var manualScale: CGFloat?
 
     func load(_ data: Data, page number: Int = 1, anchor: Reference? = nil) {
@@ -70,8 +93,10 @@ final class ReaderController: NSObject, ObservableObject, @preconcurrency PDFVie
     }
 
     func connect(_ pdf: CapturePDF) {
+        guard view !== pdf else { return }
+        if let view { disconnect(view) }
         if document != nil && jump == nil { jump = page }
-        fittedWidth = 0
+        fittedSize = .zero
         view = pdf
         pdf.reader = self
         pdf.delegate = self
@@ -81,17 +106,35 @@ final class ReaderController: NSObject, ObservableObject, @preconcurrency PDFVie
         center.addObserver(self, selector: #selector(selectionChanged), name: .PDFViewSelectionChanged, object: pdf)
     }
 
-    func layoutReady() {
-        guard let view, view.bounds.width > 28, view.document != nil, view.document === document else { return }
-        if let jump {
-            self.jump = nil
-            if let manualScale { view.scaleFactor = manualScale }
-            else { fitWidth() }
-            go(jump)
-            if let pending { show(pending); self.pending = nil }
-        } else if manualScale == nil, abs(fittedWidth - view.bounds.width) > 0.5 {
-            fitWidth()
+    func layoutReady(force: Bool = false) {
+        guard !arranging, let view, view.window != nil, let document, view.document === document else { return }
+        let pane = view.bounds.size
+        guard pane.width > 40, pane.height > 40,
+              force || jump != nil || fittedSize != pane else { return }
+        let number = min(max(1, jump ?? page), document.pageCount)
+        func size(_ index: Int) -> CGSize? {
+            guard let pdf = document.page(at: index) else { return nil }
+            let box = pdf.bounds(for: .cropBox).applying(pdf.readingTransform)
+            return box.width > 0 && box.height > 0 ? box.size : nil
         }
+        guard let paper = size(number - 1) else { return }
+        let other = number.isMultiple(of: 2) || number == document.pageCount ? number - 2 : number
+        let neighbor = document.pageCount > 1 ? size(other) : nil
+        let layout = (fit ?? .automatic).layout(in: pane, paper: paper, neighbor: neighbor)
+        let paired = manualScale == nil ? layout.paired : view.displayMode == .twoUp || view.displayMode == .twoUpContinuous
+        let mode: PDFDisplayMode = paired ? (continuous ? .twoUpContinuous : .twoUp)
+            : (continuous ? .singlePageContinuous : .singlePage)
+        let reveal = jump != nil || mode != view.displayMode
+        arranging = true
+        defer { arranging = false }
+        jump = nil
+        fittedSize = pane
+        view.autoScales = false
+        if view.displayMode != mode { view.displayMode = mode }
+        let scale = manualScale ?? layout.scale
+        if abs(view.scaleFactor - scale) > 0.0001 { view.scaleFactor = scale }
+        if reveal { go(number) }
+        if let pending { show(pending); self.pending = nil }
     }
 
     func disconnect(_ pdf: CapturePDF) {
@@ -104,8 +147,12 @@ final class ReaderController: NSObject, ObservableObject, @preconcurrency PDFVie
     }
 
     @objc private func pageChanged() {
-        guard jump == nil, let view, let document = view.document, let current = view.currentPage else { return }
+        guard jump == nil, !arranging, let view, let document = view.document, let current = view.currentPage else { return }
         let number = document.index(for: current) + 1
+        if view.displayMode == .twoUp || view.displayMode == .twoUpContinuous {
+            if page > 0, page <= document.pageCount, (number - 1) / 2 == (page - 1) / 2, let selected = document.page(at: page - 1),
+               view.visiblePages.contains(selected) { return }
+        }
         if number > 0 && number <= document.pageCount && page != number { page = number }
     }
 
@@ -117,6 +164,7 @@ final class ReaderController: NSObject, ObservableObject, @preconcurrency PDFVie
         }
         clearHighlight()
         let number = doc.index(for: first) + 1
+        page = number
         selection = PageSelection(page: number, region: .capture(page: first, crop: selected.bounds(for: first)), quote: value)
     }
 
@@ -137,6 +185,7 @@ final class ReaderController: NSObject, ObservableObject, @preconcurrency PDFVie
             let bytes = try area.png(from: pdf)
             let text = area.outline.isEmpty ? pdf.selection(for: area.rect(in: pdf))?.string?.trimmed ?? "" : ""
             let pick = PageSelection(page: number, region: area, quote: text, image: bytes)
+            page = number
             selection = pick
             highlight(area, on: pdf)
             if text.isEmpty {
@@ -153,21 +202,14 @@ final class ReaderController: NSObject, ObservableObject, @preconcurrency PDFVie
         guard let view, let doc = view.document else { jump = number; return }
         let clamped = min(max(1, number), doc.pageCount)
         guard let target = doc.page(at: clamped - 1) else { return }
-        let box = target.bounds(for: .cropBox)
-        view.go(to: PDFDestination(page: target, at: CGPoint(x: box.minX, y: box.maxY)))
+        view.go(to: PDFDestination(page: target, at: target.pageRect(fromTopLeft: .zero).origin))
         page = clamped
     }
 
-    func fitWidth() {
-        guard let view, let current = view.currentPage ?? view.document?.page(at: 0) else { return }
-        let size = current.bounds(for: .cropBox).size
-        let width = current.rotation % 180 == 0 ? size.width : size.height
-        guard width > 0, view.bounds.width > 25 else { return }
+    func choose(_ mode: ReadingFit) {
         manualScale = nil
-        fittedWidth = view.bounds.width
-        view.autoScales = false
-        let scale = min(6, max(0.15, (fittedWidth - 22) / width))
-        if abs(view.scaleFactor - scale) > 0.0001 { view.scaleFactor = scale }
+        fit = mode
+        layoutReady(force: true)
     }
 
     func changeZoom(increase: Bool) {
@@ -178,6 +220,7 @@ final class ReaderController: NSObject, ObservableObject, @preconcurrency PDFVie
 
     func keepZoom() {
         manualScale = view?.scaleFactor
+        fit = nil
     }
 
     func find(_ query: String, backwards: Bool = false) {
@@ -216,6 +259,7 @@ final class ReaderController: NSObject, ObservableObject, @preconcurrency PDFVie
 
     func point(_ page: Int, x: Double, y: Double) {
         guard page > 0, let doc = document, page <= doc.pageCount, let pdf = doc.page(at: page - 1), let view else { return }
+        self.page = page
         let box = pdf.bounds(for: .cropBox)
         let rect = CGRect(x: box.minX + x - 4, y: box.maxY - y - 3, width: 65, height: 14)
         view.go(to: rect, on: pdf)
@@ -267,6 +311,13 @@ final class CapturePDF: PDFView {
     private var startPage: PDFPage?
     private let stroke = CAShapeLayer()
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard window != nil else { reader?.disconnect(self); return }
+        reader?.connect(self)
+        DispatchQueue.main.async { [weak self] in self?.reader?.layoutReady() }
+    }
+
     override func layout() {
         super.layout()
         if bounds.width > 10 { DispatchQueue.main.async { [weak self] in self?.reader?.layoutReady() } }
@@ -287,6 +338,7 @@ final class CapturePDF: PDFView {
         guard let reader, let page = page(for: point, nearest: false), let document else { super.mouseDown(with: event); return }
         if reader.tool == .text {
             let number = document.index(for: page) + 1
+            reader.page = number
             let location = convert(point, to: page)
             if event.clickCount == 2 && reader.onDoubleClick != nil {
                 let box = page.bounds(for: .cropBox)
@@ -343,7 +395,8 @@ struct PDFSurface: NSViewRepresentable {
         view.backgroundColor = .windowBackgroundColor
         view.minScaleFactor = 0.12
         view.maxScaleFactor = 8
-        reader.connect(view)
+        view.displaysAsBook = false
+        view.reader = reader
         return view
     }
 
@@ -352,8 +405,6 @@ struct PDFSurface: NSViewRepresentable {
             view.document = reader.document
             DispatchQueue.main.async { reader.layoutReady() }
         }
-        let mode: PDFDisplayMode = reader.continuous ? .singlePageContinuous : .singlePage
-        if view.displayMode != mode { view.displayMode = mode }
     }
 
     static func dismantleNSView(_ view: CapturePDF, coordinator: Void) { view.reader?.disconnect(view) }
