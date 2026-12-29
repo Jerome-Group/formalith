@@ -127,6 +127,8 @@ private struct DeskCommands: Commands {
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
             Button("Show Workspace") { openWindow(id: "desk") }.keyboardShortcut("1")
+            Button("Workspaces…") { openWindow(id: "desk"); desk.showWorkspaces() }
+                .keyboardShortcut("2").disabled(desk.panel != nil || desk.loading)
             Button("Connect iPhone or iPad…") { openWindow(id: "desk"); desk.panel = .nearby }
                 .disabled(desk.library == nil)
             Button("New Workspace…") { desk.choose(create: true) }

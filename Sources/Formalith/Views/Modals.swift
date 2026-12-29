@@ -5,6 +5,7 @@ struct Modal: View {
     var panel: Panel
     var body: some View {
         switch panel {
+        case .workspaces: WorkspacePicker(list: desk.workspaces).sheetSurface(580)
         case .citation(let link):
             VStack(alignment: .leading, spacing: 12) {
                 SheetTop(link.status(in: desk.state).rawValue)

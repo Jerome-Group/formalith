@@ -21,3 +21,5 @@ For interaction checks, use a temporary directory and start the packaged executa
 On surprises, check doctor, selected tool paths, receipts, missing assets and conflicts first. Separate a missing dependency, stale driver expectation and product defect. Keep trace logs private. For live requests use synthetic inputs, the selected account and its authorized billing route. Record the actual response and trace separately from the preview. Update the map and affected checks when entry points change.
 
 For [mobile pairing](../../../Mobile/README.md#verify), check the installed Mac bundle. Local Network access and permission to accept incoming connections can differ between builds. Keep pairing codes out of evidence. Compare `usage` before pairing, after replacing a stopped code and after an explicit question.
+
+Run `window workspaces` and `window resume` against a selected record. Check the picker in the window and compare the selection before and after. The `--gui` driver keeps any added folders in memory. For launch persistence, run a disposable copy with a separate bundle identifier and preferences domain, without `--gui`.
