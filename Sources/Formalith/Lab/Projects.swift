@@ -1,0 +1,130 @@
+import Foundation
+
+extension Project {
+    mutating func move(_ path: String, to name: String) throws {
+        try Self.checkPath(name)
+        guard path != name, files[name] == nil, let value = files.removeValue(forKey: path) else {
+            throw Problem.message("Choose an unused destination for this file.")
+        }
+        files[name] = value
+        if root == path { root = name }
+        for index in remarks.indices where remarks[index].file == path { remarks[index].file = name }
+        try validate()
+    }
+
+    mutating func addText(_ name: String, content: String = "") throws {
+        try Self.checkPath(name)
+        guard files[name] == nil else { throw Problem.message("This file already exists.") }
+        files[name] = .text(content)
+        try validate()
+    }
+
+    mutating func cite(_ item: Saved) throws -> String {
+        guard language == .manuscript, let source = item.record.content.source,
+              var main = files[root]?.text else { throw Problem.message("Choose a source and a LaTeX project.") }
+        if let existing = citations.first(where: { $0.source.record == item.id && $0.source.revision == item.revision }) {
+            return existing.key
+        }
+        let mainURL = root as NSString
+        let directory = mainURL.deletingLastPathComponent
+        let relative = directory.isEmpty ? "" : directory + "/"
+        let keyBase = source.key(for: item.record)
+        let biblatex = main.contains("\\addbibresource") || main.contains("{biblatex}")
+        let command = biblatex ? "\\addbibresource{" : "\\bibliography{"
+        var destination = "references.bib"
+        if let range = main.range(of: command), let end = main[range.upperBound...].firstIndex(of: "}") {
+            let resources = main[range.upperBound..<end].split(separator: ",")
+            if let resource = resources.first {
+                let file = String(resource).trimmed
+                destination = file.hasSuffix(".bib") ? file : file + ".bib"
+            }
+        } else if biblatex {
+            guard let body = main.range(of: "\\begin{document}") else { throw Problem.message("Add a document body before inserting references.") }
+            main.insert(contentsOf: "\\addbibresource{references.bib}\n", at: body.lowerBound)
+            if !main.contains("\\printbibliography"), let end = main.range(of: "\\end{document}") {
+                main.insert(contentsOf: "\n\\printbibliography\n", at: end.lowerBound)
+            }
+        } else if let end = main.range(of: "\\end{document}") {
+            let style = main.contains("\\bibliographystyle{") ? "" : "\\bibliographystyle{plain}\n"
+            main.insert(contentsOf: "\n\(style)\\bibliography{references}\n", at: end.lowerBound)
+        } else { throw Problem.message("Add a bibliography to the root file first.") }
+        let path = relative + destination
+        try Self.checkPath(path)
+        if files[path] != nil && files[path]?.text == nil { throw Problem.message("The bibliography isn’t a text file.") }
+        var text = files[path]?.text ?? ""
+        var key = keyBase
+        var suffix = 2
+        while text.contains("{\(key),") || citations.contains(where: { $0.key == key }) {
+            key = keyBase + "-\(suffix)"
+            suffix += 1
+        }
+        if !text.isEmpty { text += "\n" }
+        text += source.bibtex(title: item.title, key: key)
+        files[path] = .text(text)
+        files[root] = .text(main)
+        citations.append(Citation(source: item.ref, key: key))
+        try validate()
+        return key
+    }
+
+    var symbols: [String] {
+        var result = citations.map(\.key)
+        guard let pattern = try? NSRegularExpression(pattern: #"\\label\{([^}\n]+)\}|@[A-Za-z]+\{\s*([^,\n]+),"#) else { return result }
+        for path in files.keys.sorted() where path.hasSuffix(".tex") || path.hasSuffix(".bib") {
+            guard let text = files[path]?.text else { continue }
+            for match in pattern.matches(in: text, range: NSRange(location: 0, length: text.utf16.count)) {
+                for i in 1..<match.numberOfRanges {
+                    if let range = Range(match.range(at: i), in: text) { result.append(String(text[range])) }
+                }
+            }
+        }
+        return Array(Set(result)).sorted()
+    }
+}
+
+struct ProjectReturn {
+    struct Change: Identifiable {
+        var path: String
+        var base: FileValue?
+        var local: FileValue?
+        var incoming: FileValue?
+        var id: String { path }
+        var conflict: Bool { local != base && local != incoming }
+        var choice: Choice?
+        var custom: String?
+    }
+    enum Choice: String, CaseIterable { case local = "Keep local", incoming = "Use incoming", custom = "Combine" }
+    let original: Saved
+    let base: Saved
+    var changes: [Change]
+    var resolved: Bool { changes.allSatisfy { $0.choice != nil } }
+
+    init(original: Saved, base: Saved, incoming: [String: FileValue]) throws {
+        guard original.id == base.id, let here = original.record.content.project,
+              let earlier = base.record.content.project else { throw Problem.message("Choose a base revision of this project.") }
+        self.original = original
+        self.base = base
+        let paths = Set(earlier.files.keys).union(incoming.keys).sorted()
+        changes = paths.compactMap { path in
+            let before = earlier.files[path], now = here.files[path], other = incoming[path]
+            if other == before || now == other { return nil }
+            return Change(path: path, base: before, local: now, incoming: other, choice: before == now ? .incoming : nil)
+        }
+    }
+
+    func combined() throws -> Record {
+        guard resolved, var project = original.record.content.project else { throw Problem.message("Choose a resolution for each changed file.") }
+        for change in changes {
+            switch change.choice {
+            case .incoming: project.files[change.path] = change.incoming
+            case .custom: project.files[change.path] = .text(change.custom ?? change.local?.text ?? "")
+            case .local: break
+            case .none: throw Problem.message("An unresolved file remains.")
+            }
+        }
+        try project.validate()
+        var record = original.record
+        record.content = .project(project)
+        return record
+    }
+}

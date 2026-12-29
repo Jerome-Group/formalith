@@ -1,0 +1,46 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+config="${1:-release}"
+case "$config" in
+    release|debug) ;;
+    *) echo 'Usage: bin/build [debug|release]' >&2; exit 2 ;;
+esac
+for command in swift npm cargo iconutil codesign; do
+    command -v "$command" >/dev/null || { echo "Install $command first. See README.md." >&2; exit 1; }
+done
+swift build -c "$config" --product Formalith
+products="$(swift build -c "$config" --show-bin-path)"
+cargo build --release --locked --manifest-path Search/Cargo.toml --target-dir Search/target
+if [[ ! -d node_modules/katex || ! -f .build/renderer-lock ]] || ! cmp -s .build/renderer-lock package-lock.json; then
+    npm ci --ignore-scripts --no-fund --no-audit
+    cp package-lock.json .build/renderer-lock
+fi
+workspace="$(mktemp -d "$PWD/.build/pack-XXXXXX")"
+trap 'rm -rf "$workspace"' EXIT
+app="$workspace/Formalith.app"
+resources="$app/Contents/Resources"
+mac="$app/Contents/MacOS"
+mkdir -p "$resources/Math/fonts" "$resources/Notices" "$mac" "$workspace/Formalith.iconset"
+cp Resources/Info.plist "$app/Contents/Info.plist"
+revision="$(git rev-parse HEAD 2>/dev/null || echo snapshot)"
+if [[ -n "$(git status --porcelain --untracked-files=normal 2>/dev/null)" ]]; then revision="$revision-dirty"; fi
+plutil -replace FormalithRevision -string "$revision" "$app/Contents/Info.plist"
+cp "$products/Formalith" Search/target/release/formalith-search "$mac"
+cp -R Resources/Examples "$resources"
+cp Resources/Math/* "$resources/Math"
+cp node_modules/katex/dist/{katex.min.js,katex.min.css} node_modules/markdown-it/dist/markdown-it.min.js "$resources/Math/"
+cp node_modules/katex/dist/fonts/*.woff2 "$resources/Math/fonts/"
+cp node_modules/katex/LICENSE "$resources/Notices/KaTeX.txt"
+cp node_modules/markdown-it/LICENSE "$resources/Notices/markdown-it.txt"
+cp .build/checkouts/ZIPFoundation/LICENSE "$resources/Notices/ZIPFoundation.txt"
+if [[ -x bin/install-tools ]]; then cp bin/install-tools "$resources/"; fi
+swift bin/icon.swift Resources/Mark.svg "$workspace/Formalith.iconset"
+iconutil -c icns "$workspace/Formalith.iconset" -o "$resources/Formalith.icns"
+codesign --force --sign - "$mac/formalith-search"
+codesign --force --sign - "$app"
+codesign --verify --strict --deep "$app"
+mkdir -p dist
+if [[ -d dist/Formalith.app ]]; then mv dist/Formalith.app "$workspace/previous"; fi
+mv "$app" dist/Formalith.app
+echo "Built $PWD/dist/Formalith.app ($revision)"

@@ -43,6 +43,7 @@ struct Reference: Codable, Hashable, Sendable {
     var line: Int?
     var quote = ""
     var region: SelectionRegion?
+    var sourceDigest: String?
 
     var locator: String {
         var labels = [file, line.map { "line \($0)" }, page.map { "p. \($0)" }].compactMap { $0 }
@@ -445,7 +446,12 @@ struct Record: Codable, Hashable, Identifiable, Sendable {
     var assets: [String] {
         var values: [String?] = []
         switch content {
-        case .source(let value): values += [value.original, value.citationAsset]
+        case .goal(let value): values += value.path.map { $0.source?.region?.snapshot }
+        case .source(let value):
+            values += [value.original, value.citationAsset]
+            values += value.substitutions.flatMap { [$0.original.region?.snapshot, $0.alternative.region?.snapshot] }
+        case .relation(let value): values += [value.from.region?.snapshot, value.to.region?.snapshot]
+        case .exercise(let value): values.append(value.source?.region?.snapshot)
         case .annotation(let value): values.append(value.passage.region?.snapshot)
         case .proposal(let value): values += value.attachments ?? []
         case .project(let value):
@@ -455,6 +461,10 @@ struct Record: Codable, Hashable, Identifiable, Sendable {
         case .result(let value): values += value.files.values.map(Optional.some) + [value.execution]
         case .note(let value):
             values += (value.sources + value.blocks.flatMap(\.citations)).compactMap { $0.region?.snapshot }
+            for premise in value.blocks.flatMap(\.premises) {
+                values.append(premise.reference.region?.snapshot)
+                values += premise.assessments.map { $0.reference.region?.snapshot }
+            }
         default: break
         }
         return Array(Set(values.compactMap { $0 })).sorted()
@@ -467,7 +477,7 @@ struct Saved: Identifiable, Hashable, Sendable {
     var date: Date
     var author: String
     var id: UUID { record.id }
-    var ref: Reference { Reference(record: id, revision: revision) }
+    var ref: Reference { reference() }
     var title: String { record.title }
     var kind: Kind { record.kind }
 }

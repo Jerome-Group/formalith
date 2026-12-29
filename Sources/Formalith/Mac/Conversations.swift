@@ -1,0 +1,125 @@
+import Foundation
+import SwiftUI
+
+extension Desk {
+    func newChat(expanded: Bool = false) {
+        attempt {
+            try flush()
+            let record = try Record.make(kind: .conversation, title: "New chat", goal: goal)
+            let item = try add(record, navigate: false)
+            chooseChat(item, expanded: expanded || selected?.kind == .conversation)
+        }
+    }
+
+    func chooseChat(_ item: Saved, expanded: Bool) {
+        activeChat = item.id
+        inspect = true
+        inspector = .chat
+        mode = item.record.content.conversation?.mode ?? .discuss
+        if expanded { visit(.item(item.id)) }
+    }
+
+    func send(annotate: Bool, override: String? = nil) {
+        guard let text = (override ?? composer).nonempty else { return }
+        attempt {
+            try flush()
+            if chat == nil || chat?.record.belongs(to: goal) != true {
+                let new = try Record.make(kind: .conversation, title: "New chat", goal: goal)
+                activeChat = try add(new, navigate: false).id
+            }
+            guard let chat, activity[chat.id] == nil else { throw Problem.message("Wait for this response, or start a separate conversation.") }
+            var options = AgentOptions.load()
+            options.access = access
+            let question = Question(chat: chat.id, goal: goal, text: text, mode: mode, selection: attachment,
+                                    additional: extraContext, annotate: annotate, options: options)
+            let id = chat.id
+            composer = ""
+            extraContext = []
+            attachment = nil
+            access = .scoped
+            activity[id] = "Preparing context…"
+            streaming[id] = ""
+            let stream = StreamBuffer()
+            let hooks = AgentHooks(progress: { message in
+                await MainActor.run { self.activity[id] = message }
+            }, delta: { text in
+                if let visible = await stream.append(text) {
+                    await MainActor.run { self.streaming[id] = visible }
+                }
+            }, approve: { addition in
+                await self.approve(addition)
+            }, prepare: {
+                try await MainActor.run { try self.flush() }
+            }, changed: { item in
+                await MainActor.run { self.accept(item) }
+            })
+            perform("Agent · " + text.clipped(48), record: id) { [self] library in
+                defer {
+                    streaming[id] = nil
+                    activity[id] = nil
+                    for request in additions where request.task == question.id { decide(request, allow: false) }
+                }
+                let answer = try await Session(library: library, hooks: hooks).ask(question)
+                if answer.conversation.id != id { tell("Response saved in \(answer.conversation.title)") }
+                if answer.turn.status == .failed { tell("Agent stopped · \(answer.turn.trace)") }
+                if answer.turn.status == .stale { tell("Context changed during this response") }
+            }
+        }
+    }
+
+    func approve(_ addition: Addition) async -> Bool {
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                guard !Task.isCancelled else { continuation.resume(returning: false); return }
+                additions.append(addition)
+                decisions[addition.id] = continuation
+            }
+        } onCancel: {
+            Task { @MainActor in self.decide(addition, allow: false) }
+        }
+    }
+
+    func decide(_ addition: Addition, allow: Bool) {
+        additions.removeAll { $0.id == addition.id }
+        decisions.removeValue(forKey: addition.id)?.resume(returning: allow)
+    }
+
+    func inspectTrace(_ turn: Turn) {
+        attempt {
+            guard let digest = turn.request else { throw Problem.message("No transport receipt is available for this turn.") }
+            let data = try store().vault.data(digest)
+            let trace = try Codec.decode(AgentTrace.self, data)
+            let payloads = trace.requests.map { entry in
+                let text: String
+                if let parsed = try? JSONSerialization.jsonObject(with: entry.data.utf8Data),
+                   let pretty = try? JSONSerialization.data(withJSONObject: parsed, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]) {
+                    text = String(decoding: pretty, as: UTF8.self)
+                } else { text = entry.data }
+                return "\(entry.boundary)\n\(text)"
+            }
+            let header = """
+            \(turn.provider)
+            \(turn.trace)
+            Task \(trace.turn)
+            \(trace.access) · review edits \(trace.reviewChanges) · review drafts \(trace.reviewDrafts)
+
+            \(trace.actions.joined(separator: "\n"))
+
+            Exact requests at the provider adapter boundary
+            """
+            panel = .inspect("Request and tool history", ([header] + payloads).joined(separator: "\n\n"))
+        }
+    }
+}
+
+private actor StreamBuffer {
+    private var received = ""
+    private var last = Date.distantPast
+    func append(_ chunk: String) -> String? {
+        received += chunk
+        let now = Date()
+        guard now.timeIntervalSince(last) >= 0.09 else { return nil }
+        last = now
+        return received
+    }
+}

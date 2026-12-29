@@ -167,8 +167,10 @@ extension Record {
 extension Saved {
     func reference(block: UUID? = nil, page: Int? = nil, unit: UUID? = nil, file: String? = nil,
                    line: Int? = nil, quote: String = "", region: SelectionRegion? = nil) -> Reference {
-        Reference(record: id, revision: revision, block: block, page: page, unit: unit,
+        var ref = Reference(record: id, revision: revision, block: block, page: page, unit: unit,
                   file: file, line: line, quote: quote, region: region)
+        if case .source(let source) = record.content { ref.sourceDigest = source.original }
+        return ref
     }
 }
 

@@ -1,0 +1,88 @@
+"use strict";
+const paper = document.getElementById("paper");
+const bridge = (name, value) => window.webkit.messageHandlers.paper.postMessage({ name, value });
+const md = window.markdownit({ html: false, linkify: false, typographer: false }).disable("image");
+const pairs = [["$$", "$$"], ["\\[", "\\]"], ["\\(", "\\)"], ["$", "$"]];
+const escaped = (text, i) => {
+  let slashes = 0;
+  while (i > 0 && text[--i] === "\\") slashes++;
+  return slashes % 2 === 1;
+};
+function typeset(source, displayMode) {
+  const markup = katex.renderToString(source, {
+    displayMode, throwOnError: false, strict: "ignore", trust: false,
+    maxExpand: 800, maxSize: 32, errorColor: "#be6648",
+    macros: { "\\R": "\\mathbb{R}", "\\C": "\\mathbb{C}", "\\Z": "\\mathbb{Z}",
+      "\\Q": "\\mathbb{Q}", "\\N": "\\mathbb{N}", "\\F": "\\mathbb{F}" }
+  });
+  return displayMode ? '<div class="formula">' + markup + '</div>' : markup;
+}
+md.inline.ruler.before("escape", "math", (state, silent) => {
+  const text = state.src;
+  const pair = pairs.find(([open]) => text.startsWith(open, state.pos));
+  if (!pair) return false;
+  const [open, close] = pair;
+  const start = state.pos + open.length;
+  if (open === "$" && /\s/.test(text[start])) return false;
+  let end = text.indexOf(close, start);
+  while (end !== -1 && escaped(text, end)) end = text.indexOf(close, end + 1);
+  if (end <= start || end + close.length > state.posMax) return false;
+  if (open === "$" && (/\s/.test(text[end - 1]) || /\d/.test(text[end + 1]))) return false;
+  if (!silent) {
+    const token = state.push("math", "math", 0);
+    token.content = text.slice(start, end);
+    token.block = open === "$$" || open === "\\[";
+  }
+  state.pos = end + close.length;
+  return true;
+});
+md.block.ruler.before("fence", "displayMath", (state, line, end, silent) => {
+  const first = state.bMarks[line] + state.tShift[line];
+  const open = state.src.slice(first, first + 2);
+  if (open !== "$$" && open !== "\\[") return false;
+  const close = open === "$$" ? "$$" : "\\]";
+  let last = line;
+  while (last < end && !state.src.slice(last === line ? first + 2 : state.bMarks[last], state.eMarks[last]).trimEnd().endsWith(close)) last++;
+  if (last === end) return false;
+  if (silent) return true;
+  const token = state.push("math", "math", 0);
+  token.content = state.src.slice(first + 2, state.eMarks[last]).trimEnd().slice(0, -2);
+  token.block = true;
+  state.line = last + 1;
+  return true;
+}, { alt: ["paragraph"] });
+md.renderer.rules.math = (tokens, i) => typeset(tokens[i].content, tokens[i].block);
+function measure() {
+  bridge("height", Math.ceil(paper.getBoundingClientRect().height));
+}
+function render(sections, size, reading, current) {
+  paper.style.fontSize = size + "px";
+  paper.classList.toggle("reading", reading);
+  const children = sections.map(({ key, source }) => {
+    const item = document.createElement("section");
+    if (key) item.dataset.id = key;
+    item.classList.toggle("current", !!key && current === key);
+    try { item.innerHTML = md.render(source); } catch (_) { item.textContent = source; }
+    return item;
+  });
+  paper.replaceChildren(...children);
+  measure();
+  document.fonts.ready.then(measure);
+}
+new ResizeObserver(measure).observe(paper);
+paper.addEventListener("click", event => {
+  const link = event.target.closest("a");
+  if (link) {
+    event.preventDefault();
+    bridge("link", link.getAttribute("href"));
+    return;
+  }
+  const id = event.target.closest("section")?.dataset.id;
+  if (id && !window.getSelection()?.toString()) bridge(event.detail > 1 ? "edit" : "select", id);
+});
+paper.addEventListener("mouseup", () => {
+  const selection = window.getSelection();
+  const quote = selection?.toString().trim();
+  const id = selection?.anchorNode?.parentElement?.closest("section")?.dataset.id;
+  if (quote) bridge("quote", { id: id || "", quote });
+});

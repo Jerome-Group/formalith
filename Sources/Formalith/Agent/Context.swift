@@ -100,7 +100,7 @@ extension LibraryState {
                     ref.unit = unit.id
                 }
                 if let page = selected?.page, selected?.record == item.id {
-                    for change in source.substitutions where change.original.page == page && change.original.revision == selected?.revision {
+                    for change in source.substitutions where change.original.page == page && (change.original.revision == selected?.revision || (change.original.sourceDigest != nil && change.original.sourceDigest == selected?.sourceDigest)) {
                         text += "\nFor this passage only, consult \(change.alternative.record) \(change.alternative.locator). Reason: \(change.reason)"
                     }
                 }

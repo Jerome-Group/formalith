@@ -1,0 +1,34 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if [[ "${1:-}" != "--built" ]]; then bin/build release; fi
+sourceApp="$PWD/dist/Formalith.app"
+applications="${FORMALITH_APPS:-$HOME/Applications}"
+commands="${FORMALITH_BIN:-$HOME/.local/bin}"
+app="$applications/Formalith.app"
+target="$app/Contents/MacOS/Formalith"
+id=org.jeromegroup.Formalith
+[[ "$(plutil -extract CFBundleIdentifier raw "$sourceApp/Contents/Info.plist")" == "$id" ]]
+codesign --verify --strict --deep "$sourceApp"
+mkdir -p "$applications" "$commands"
+if [[ -e "$app" || -L "$app" ]]; then
+    if [[ -L "$app" || "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" != "$id" ]]; then
+        echo "An unrelated application exists at $app" >&2; exit 1
+    fi
+    if pgrep -fx "$target" >/dev/null; then echo "Quit Formalith before replacing this installation." >&2; exit 1; fi
+fi
+if [[ -e "$commands/formalith" || -L "$commands/formalith" ]]; then
+    [[ "$(readlink "$commands/formalith")" == "$target" ]] || { echo "Choose a different FORMALITH_BIN directory." >&2; exit 1; }
+fi
+stage="$(mktemp -d "$applications/.formalith-install-XXXXXX")"
+ditto "$sourceApp" "$stage/Formalith.app"
+codesign --verify --strict --deep "$stage/Formalith.app"
+if [[ -d "$app" ]]; then mv "$app" "$stage/old.app"; fi
+if ! mv "$stage/Formalith.app" "$app"; then
+    if [[ -d "$stage/old.app" ]]; then mv "$stage/old.app" "$app"; fi
+    exit 1
+fi
+if [[ ! -L "$commands/formalith" ]]; then ln -s "$target" "$commands/formalith"; fi
+"$commands/formalith" --help >/dev/null
+rm -rf "$stage"
+echo "Installed $app and $commands/formalith"

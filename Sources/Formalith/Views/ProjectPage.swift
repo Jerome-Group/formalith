@@ -1,0 +1,343 @@
+import SwiftUI
+import Engines
+
+struct ProjectPage: View {
+    @EnvironmentObject var desk: Desk
+    let item: Saved
+    @Binding var project: Project
+    @ObservedObject var session: ProjectSession
+    @AppStorage("editor.font") var fontSize = 14.0
+    @AppStorage("editor.wrap") var wrap = true
+    @AppStorage("tex.auto") var auto = true
+    @AppStorage("editor.preview") var suggestions = false
+    @State private var panel: EditorPanel?
+    @State private var pending: Execution?
+    @State private var returning: ProjectReturn?
+    @State private var manuscriptAction = false
+    @State private var trustedSuggestions = false
+
+    private var path: String { session.path.isEmpty ? project.root : session.path }
+    private var file: FileValue? { project.files[path] }
+    private var manuscript: Bool { project.language == .manuscript }
+    private var proof: Bool { project.language == .lean }
+    private var notebook: Bool { project.language == .notebook }
+    private var latest: (Saved, ResultRecord)? { desk.state.results(for: item.id).first }
+    private var text: Binding<String> {
+        let selected = path
+        return Binding(get: { project.files[selected]?.text ?? "" }, set: { value in
+            guard project.files[selected]?.text != nil else { return }
+            project.files[selected] = .text(value)
+        })
+    }
+    private var resultName: String { manuscript ? "Build" : proof ? "Check" : "Run" }
+    private var runModes: [ProjectSession.ViewMode] { manuscript ? [.source, .split, .preview] : [.source, .notebook] }
+
+    enum EditorPanel: String, Identifiable {
+        case files, comments, references, incoming
+        var id: String { rawValue }
+    }
+    enum Execution: Identifiable {
+        case run(Int?, String?), inspect, live
+        var id: String { String(describing: self) }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            toolbar
+            Divider()
+            VSplitView {
+                main.frame(minHeight: 180)
+                if session.footer {
+                    Console(item: item, session: session, repair: repair).frame(minHeight: 115, idealHeight: 215)
+                }
+            }
+            Divider()
+            ProjectStatus(item: item, session: session, cursor: session.cursor)
+        }
+        .sheet(item: $panel) { current in
+            switch current {
+            case .files: FilePanel(item: item, project: $project, session: session)
+            case .references: CitationPanel(item: item, project: $project, session: session)
+            case .comments: RemarksPanel(item: item, project: $project, session: session)
+            case .incoming: ReturnPanel(item: item)
+            }
+        }
+        .sheet(item: $pending) { choice in
+            ExecutionConsent(project: project, request: choice) {
+                session.trusted = true
+                pending = nil
+                execute(choice)
+            }
+        }
+        .onAppear {
+            session.setup(item, anchor: desk.location.anchor)
+            if session.job == nil, latest != nil && !manuscript { session.footer = !notebook }
+        }
+        .onChange(of: desk.location.anchor) { _, next in session.setup(item, anchor: next) }
+        .onChange(of: session.path) { _, _ in session.dismissSuggestion(); session.cancelInspection(); session.insight = nil }
+        .onChange(of: project.files) { before, after in
+            session.dismissSuggestion()
+            if after[path] == nil { session.path = project.root }
+            if manuscript && auto && before != after { session.queueBuild(item.id, desk: desk) }
+            if proof && before != after { session.insight = nil }
+            if proof && session.live { session.inspect(item, wait: true) }
+            if suggestions && trustedSuggestions && before[path] != after[path] && session.showing != .notebook {
+                session.suggest(item.id, desk: desk, wait: true)
+            }
+        }
+        .onDisappear { session.pause() }
+    }
+
+    private var toolbar: some View {
+        HStack(spacing: 4) {
+            Glyph("Project files", "folder") { panel = .files }
+            Menu {
+                ForEach(project.files.keys.sorted(), id: \.self) { name in
+                    Button((name == project.root ? "● " : "") + name) {
+                        session.path = name
+                        if name != project.root && session.showing == .notebook { session.showing = .source }
+                    }
+                }
+            } label: { Text(path).lineLimit(1).truncationMode(.middle).font(.callout.monospaced()) }
+                .menuStyle(.borderlessButton).frame(minWidth: 65, idealWidth: 140, maxWidth: 245)
+            if manuscript || notebook {
+                Picker("Layout", selection: $session.showing) {
+                    ForEach(runModes, id: \.self) { mode in Text(mode.rawValue) }
+                }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                    .onChange(of: session.showing) { _, mode in if mode == .notebook { session.path = project.root } }
+            }
+            Spacer(minLength: 0)
+            if manuscript {
+                Glyph("References", "books.vertical") { panel = .references }
+                Glyph("Sync to PDF", "arrow.right.doc.on.clipboard") { forward() }.disabled(!canSync)
+            }
+            if proof { Glyph("Inspect goal at cursor", "scope", active: session.live) { execute(.inspect) } }
+            Menu {
+                Button("Ask about selection") { ask() }
+                Button("Suggest insertion…") { session.suggest(item.id, desk: desk, wait: false) }
+                if suggestions {
+                    Toggle("Automatic suggestions for this document", isOn: $trustedSuggestions)
+                }
+                Button("Complete word") { session.cursor.text?.complete(nil) }
+                Divider()
+                Button("Comments (\(project.remarks.filter { !$0.resolved }.count))") { panel = .comments }
+                if manuscript {
+                    Toggle("Rebuild after edits", isOn: $auto)
+                    Button("Fix build with agent…") { askForRepair() }.disabled(latest?.1.diagnostics.isEmpty != false)
+                }
+                if proof {
+                    Button(session.live ? "Pause live goals" : "Enable live goals") {
+                        if session.live { session.live = false; session.cancelInspection() }
+                        else { execute(.live) }
+                    }
+                }
+                Divider()
+                Button("Open an external copy…") { checkout() }
+                Button("Compare returned copy…") { panel = .incoming }
+                Button("Export…") { desk.panel = .export(item) }
+            } label: { Image(systemName: "ellipsis.circle").frame(width: 20) }
+                .menuStyle(.borderlessButton).fixedSize().menuIndicator(.hidden)
+            if let job = session.job {
+                ProgressView().controlSize(.small)
+                Glyph("Cancel \(resultName)", "stop.fill") { desk.jobs.first(where: { $0.id == job })?.cancel() }
+            } else {
+                Button { execute(.run(nil, nil)) } label: {
+                    Label(resultName, systemImage: proof ? "checkmark" : "play.fill")
+                }.buttonStyle(.borderedProminent).controlSize(.small).help("Run entry file · ⌘Return")
+            }
+        }.padding(.horizontal, 8).frame(height: 39).background(Color.margin.opacity(0.55))
+    }
+
+    @ViewBuilder private var main: some View {
+        if notebook && session.showing == .notebook {
+            NotebookPage(value: text, run: latest?.1.input?.revision == item.revision && !desk.dirty.contains(item.id) ? latest?.1 : nil,
+                         working: session.job != nil, execute: { cell, kernel in execute(.run(cell, kernel)) })
+        } else if manuscript && session.showing == .split {
+            HSplitView {
+                source.frame(minWidth: 200, idealWidth: 390)
+                preview.frame(minWidth: 210, idealWidth: 380)
+            }
+        } else if manuscript && session.showing == .preview { preview }
+        else { source }
+    }
+
+    private var source: some View {
+        VStack(spacing: 0) {
+            if proof {
+                HStack {
+                    Text("Theorem").subhead()
+                    TextField("Qualified declaration name", text: $project.declaration).textFieldStyle(.roundedBorder)
+                    Toggle("Live", isOn: Binding(get: { session.live }, set: { enabled in
+                        if enabled { execute(.live) } else { session.live = false; session.cancelInspection() }
+                    }))
+                }.padding(8)
+            }
+            if file?.text != nil {
+                EditorSurface(value: text, cursor: session.cursor, language: (path as NSString).pathExtension.lowercased(),
+                              wrap: wrap, fontSize: fontSize, completions: project.symbols, errors: errors,
+                              onRun: { execute(.run(nil, nil)) }).id(path)
+                    .background(Color(nsColor: .textBackgroundColor))
+            } else if case .asset(let hash) = file {
+                if path.lowercased().hasSuffix(".pdf"), let lib = desk.library {
+                    ReadOnlyPDF(library: lib, digest: hash)
+                } else {
+                    ImageArtifact(name: path, digest: hash).padding()
+                    Spacer()
+                }
+            }
+            if let suggestion = session.suggestion {
+                VStack(alignment: .leading, spacing: 7) {
+                    OutputText(text: suggestion.text)
+                    HStack {
+                        Text(suggestion.model).subhead()
+                        Spacer()
+                        Button("Dismiss") { session.dismissSuggestion() }
+                        Button("Insert") { session.insertSuggestion(in: item, desk: desk) }
+                            .keyboardShortcut(.return, modifiers: [.command, .option])
+                    }
+                }.padding(10).background(Color.chalk)
+            }
+        }
+    }
+
+    private var errors: Set<Int> {
+        let diagnostics = session.insight?.diagnostics ?? (session.version == item.revision ? session.latest?.diagnostics : nil) ?? []
+        return Set(diagnostics.compactMap { info in
+            guard let loc = info.location, loc.path == path, info.severity == .error else { return nil }
+            return loc.line
+        })
+    }
+    private var preview: some View {
+        ManuscriptPreview(item: item, session: session, reader: session.reader)
+    }
+    private var canSync: Bool {
+        session.latest?.tex?.syncTeX != nil && item.revision == session.version && !desk.dirty.contains(item.id)
+    }
+
+    private func execute(_ request: Execution) {
+        if !manuscript && !session.trusted { pending = request; return }
+        switch request {
+        case .run(let cell, let kernel): session.run(item.id, desk: desk, through: cell, kernel: kernel)
+        case .inspect: session.inspect(item, wait: false)
+        case .live: session.live = true; session.inspect(item, wait: false)
+        }
+    }
+    private func ask() {
+        desk.attempt {
+            try desk.flush()
+            let saved = try desk.store().get(item.id)
+            let ref = saved.reference(file: path, line: session.cursor.line, quote: session.cursor.selection)
+            desk.clip = ref
+            desk.askAbout(ref)
+        }
+    }
+    private func askForRepair() {
+        guard let latest else { return }
+        ask()
+        desk.extraContext.insert(latest.0.id)
+        desk.composer = "Fix the build failure with the smallest source edit. Keep the mathematics and target unchanged. Rebuild once and report what remains.\n" + latest.1.diagnostics.clipped(2800)
+        desk.mode = .edit
+    }
+
+    private func forward() {
+        guard canSync, let build = session.latest?.tex else { return }
+        let file = path, line = session.cursor.line, column = session.cursor.column
+        let revision = item.revision
+        if session.showing == .source { session.showing = .split }
+        desk.perform("Sync to PDF") { _ in
+            guard let point = try await Device.engines.texToPDF(build: build, path: file, line: line, column: column) else {
+                throw Problem.message("This line has no matching PDF location.")
+            }
+            guard desk.state.current[item.id]?.revision == revision, !desk.dirty.contains(item.id) else { return }
+            session.reader.point(point.page, x: point.x, y: point.y)
+        }
+    }
+
+    private func repair(_ edit: TeXRepair.LineEdit) {
+        desk.attempt {
+            try desk.flush()
+            let file = edit.location.path
+            guard var latest = try desk.store().get(item.id).record.content.project, let old = latest.files[file]?.text,
+                  session.version == desk.state.current[item.id]?.revision else {
+                throw Problem.message("The manuscript changed. Rebuild to refresh the suggested repair.")
+            }
+            var lines = old.components(separatedBy: "\n")
+            let index = edit.location.line - 1
+            guard lines.indices.contains(index), lines[index] == edit.original else { throw Problem.message("The source line changed.") }
+            lines[index] = edit.replacement
+            latest.files[file] = .text(lines.joined(separator: "\n"))
+            project = latest
+            session.jump(file, line: index + 1)
+            session.run(item.id, desk: desk)
+        }
+    }
+
+    private func checkout() {
+        desk.perform("Open external copy") { lib in
+            let captured = try lib.get(item.id)
+            let base = Device.support.appendingPathComponent("Working copies/\(lib.id)/\(captured.id)", isDirectory: true)
+            try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+            let folder = base.appendingPathComponent(captured.revision.shortDigest + "-" + UUID().uuidString.prefix(6))
+            _ = try Transfer(library: lib).export(captured, to: folder)
+            UserDefaults.standard.set(captured.revision, forKey: "checkout.\(item.id)")
+            UserDefaults.standard.set(folder.path, forKey: "checkoutFolder.\(item.id)")
+            NSWorkspace.shared.activateFileViewerSelecting([folder.appendingPathComponent(path)])
+        }
+    }
+}
+
+private struct ExecutionConsent: View {
+    let project: Project
+    let request: ProjectPage.Execution
+    var allow: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            SheetTop("Run \(project.language.rawValue) on this Mac?")
+            Text("The selected project and its dependencies can access files and the network with your Mac account permissions. Only run code you trust.")
+            Text("\(project.root) · \(project.files.count) files").font(.callout.monospaced())
+            Text("This enables manual runs and any live checks you request for this project until you close its session.")
+                .font(.callout).foregroundStyle(.secondary)
+            HStack {
+                Button("Cancel") { dismiss() }
+                Spacer()
+                Button("Trust and run") { allow() }.buttonStyle(.borderedProminent)
+            }
+        }.sheetSurface()
+    }
+}
+
+private struct ProjectStatus: View {
+    @EnvironmentObject var desk: Desk
+    var item: Saved
+    @ObservedObject var session: ProjectSession
+    @ObservedObject var cursor: EditorCursor
+    var body: some View {
+        HStack(spacing: 8) {
+            if session.showing != .preview && session.showing != .notebook {
+                Text("Ln \(cursor.line)   Col \(cursor.column)").font(.caption.monospacedDigit())
+                if !cursor.selection.isEmpty {
+                    Button("Ask") {
+                        desk.attempt {
+                            try desk.flush()
+                            let saved = try desk.store().get(item.id)
+                            desk.askAbout(saved.reference(file: session.path, line: cursor.line, quote: cursor.selection))
+                        }
+                    }.buttonStyle(.link)
+                }
+            }
+            if session.suggesting || session.inspecting { ProgressView().controlSize(.mini) }
+            Spacer()
+            if let input = desk.state.results(for: item.id).first?.1 {
+                let stale = input.input?.revision != item.revision || desk.dirty.contains(item.id)
+                Badge(stale ? "Earlier result" : input.state.rawValue.capitalized, stale ? .secondary : input.colour)
+            }
+            Button { session.footer.toggle() } label: { Label("Output", systemImage: "rectangle.bottomthird.inset.filled") }
+                .buttonStyle(.plain)
+        }.padding(.horizontal, 11).frame(height: 28).background(Color.margin)
+            .onChange(of: cursor.location) { _, _ in
+                if session.suggestion?.position != cursor.location && session.suggestion != nil { session.dismissSuggestion() }
+                if session.live { session.inspect(item, wait: true) }
+            }
+    }
+}
