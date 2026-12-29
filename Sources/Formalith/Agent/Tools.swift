@@ -16,11 +16,11 @@ actor WorkspaceTools {
 
     func prepareCitations(_ index: CitationIndex) { citations = index }
 
-    private func cite(_ item: Saved, ref: Reference? = nil) -> String {
+    private func cite(_ item: Saved, ref: Reference? = nil, passage: String? = nil) -> String {
         guard item.kind != .proposal, available(item.id) else { return "" }
         citationCount += 1
         let key = "T\(citationCount)"
-        citations.add(item, at: ref ?? item.ref, key: key)
+        citations.add(item, at: ref ?? item.ref, key: key, passage: passage)
         return "[[\(key)]] "
     }
     var createdProjects = Set<UUID>()
@@ -152,7 +152,7 @@ actor WorkspaceTools {
     func read(_ id: UUID, reason: String) async throws -> Saved {
         guard available(id) else { throw Problem.message("This record is outside the request.") }
         let item = try library.get(id)
-        guard !item.record.archived, item.kind != .proposal else { throw Problem.message("Choose an active workspace record.") }
+        guard !item.record.archived, item.kind != .proposal, !item.record.refers(to: context.excluded ?? []) else { throw Problem.message("Choose an active workspace record.") }
         try await require("Read", item: item, reason: reason, covered: observed[id] == item.revision)
         observations[id] = observed[id] ?? item.revision
         observed[id] = item.revision
@@ -199,10 +199,10 @@ actor WorkspaceTools {
             default: content = item.record.text
             }
             let targetInfo = item.record.content.project?.proofTarget.map { "\nPreserve the target: " + $0 } ?? ""
-            return cite(item, ref: target) + "\(item.title) · \(item.id) @ \(item.revision)\(targetInfo)\n" + content
+            return cite(item, ref: target, passage: content) + "\(item.title) · \(item.id) @ \(item.revision)\(targetInfo)\n" + content
         case "search_workspace":
             let entries = try library.read().active.filter {
-                available($0.id) && $0.kind != .proposal && (options.access == .full || observed[$0.id] == $0.revision)
+                available($0.id) && $0.kind != .proposal && !$0.record.refers(to: context.excluded ?? []) && (options.access == .full || observed[$0.id] == $0.revision)
             }
             let results = try PassageSearch.run(value("query"), library: library, entries: entries, literal: arguments["literal"].string == "yes")
             let byID = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })

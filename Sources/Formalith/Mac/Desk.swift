@@ -51,7 +51,8 @@ final class Desk: ObservableObject {
     @Published var excludedContext: Set<UUID> = []
     var nextContext: ContextRequest {
         ContextRequest(goal: goal, selection: attachment, chat: activeChat,
-                       additional: extraContext, excluded: excludedContext, companions: readAlong, question: composer.trimmed)
+                       additional: extraContext, excluded: excludedContext, companions: readAlong, question: composer.trimmed,
+                       fullWorkspace: access == .full)
     }
     var visibleReadings: [Reference] {
         let request = nextContext

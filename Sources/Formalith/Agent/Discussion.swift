@@ -1,0 +1,76 @@
+import Foundation
+
+extension Turn {
+    func intersects(_ ids: Set<UUID>) -> Bool {
+        guard !ids.isEmpty else { return false }
+        let evidence = [passage, annotation].compactMap { $0 } + (companions ?? []) + context
+        if evidence.contains(where: { ids.contains($0.record) }) { return true }
+        if (changes ?? []).contains(where: { ids.contains($0.saved.record) }) { return true }
+        return (inlineLinks ?? []).flatMap(\.targets).contains { ids.contains($0.record) }
+    }
+}
+
+extension ContextManifest {
+    func discussion(_ previous: Saved?, index: inout CitationIndex) -> String {
+        guard let previous, let chat = previous.record.content.conversation else { return "" }
+        var remaining = 10_000
+        var rows: [String] = []
+        var seen = Set<String>()
+        let material = text
+        for (offset, turn) in chat.turns.suffix(12).reversed().enumerated() {
+            guard remaining > 180, turn.status == .finished || turn.status == .stale,
+                  !turn.intersects(excluded ?? []) else { continue }
+            let key = "H\(offset + 1)"
+            let prompt = turn.question.clipped(min(1200, remaining / 3))
+            let length = min(offset < 2 ? 4_000 : 980, remaining - prompt.count - 80)
+            var reply = turn.answer.clipped(length)
+            if reply.count > 100 && material.contains(reply) { reply = "Already included in the study record." }
+            else {
+                for link in turn.inlineLinks ?? [] where link.text.hasPrefix("[[") {
+                    reply = reply.replacingOccurrences(of: link.text, with: link.label)
+                }
+            }
+            let exchange = "Learner: \(prompt)\nPrior response (\(turn.status.rawValue)): \(reply.clipped(length))"
+            guard seen.insert(exchange).inserted else { continue }
+            rows.append("[[\(key)]] " + exchange)
+            index.add(previous, at: previous.reference(block: turn.id), key: key)
+            remaining -= exchange.count + key.count + 8
+        }
+        return rows.reversed().joined(separator: "\n\n")
+    }
+}
+
+extension Question {
+    private var normalized: String {
+        text.lowercased().replacingOccurrences(of: "’", with: "'")
+    }
+
+    var readOnly: Bool {
+        normalized.contains(#/\b(?:do not|don't|never) (?:save|edit|modify|change) (?:anything|any files|the workspace)\b|\b(?:read[ -]only|no changes to the workspace)\b/#)
+    }
+
+    var retainDraft: Bool {
+        !readOnly && !normalized.contains(#/\b(?:do not|don't|never) (?:save|file|retain|record)\b|\bno (?:edits|notes|(?:new )?drafts)\b|\b(?:just (?:a |one )?hint|hint only|only a hint)\b/#)
+    }
+}
+
+extension Record {
+    func refers(to excluded: Set<UUID>) -> Bool {
+        guard !excluded.isEmpty else { return false }
+        func blocked(_ ref: Reference) -> Bool { excluded.contains(ref.record) }
+        switch content {
+        case .note(let note):
+            return note.sources.contains(where: blocked) || note.blocks.contains { block in
+                block.citations.contains(where: blocked) ||
+                    (block.inlineLinks ?? []).flatMap(\.targets).contains(where: blocked)
+            }
+        case .conversation(let chat): return chat.turns.contains { $0.intersects(excluded) }
+        case .annotation(let mark): return blocked(mark.passage)
+        case .relation(let link): return blocked(link.from) || blocked(link.to)
+        case .exercise(let exercise): return exercise.source.map(blocked) == true
+        case .project(let project): return project.basis.map(blocked) == true
+        case .result(let result): return result.input.map(blocked) == true
+        default: return false
+        }
+    }
+}

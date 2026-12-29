@@ -94,6 +94,54 @@ final class WorkspaceAgentTests: XCTestCase {
         XCTAssertEqual(try library.get(hidden.id).revision, hidden.revision)
     }
 
+    func testRelatedWorkspaceExcerptsAreBoundedDistinctAndOptional() throws {
+        let goal = try library.save(Record(title: "Current project", content: .goal(Goal(notation: "T means a transformation"))))
+        let local = try library.save(Record(title: "Incidence geometry", content: .note(Note()), goals: [goal.id]))
+        let unrelated = try library.save(Record(title: "Other course", content: .note(Note())))
+        var matches = [UUID]()
+        for index in 0..<7 {
+            matches.append(try library.save(Record(title: "Incidence geometry \(index)", content: .note(Note()))).id)
+        }
+        let state = try library.read()
+        var request = ContextRequest(goal: goal.id, question: "Explain incidence geometry")
+        let scoped = try request.assemble(in: library, state: state)
+        XCTAssertEqual(Set(scoped.excerpts.map(\.id)), [local.id, goal.id])
+        request.fullWorkspace = true
+        request.excluded.insert(matches[6])
+        let full = try request.assemble(in: library, state: state)
+        XCTAssertEqual(full.excerpts.first?.id, goal.id)
+        XCTAssertEqual(full.excerpts.dropFirst().first?.id, local.id)
+        XCTAssertEqual(full.excerpts.filter { matches.contains($0.id) }.count, 3)
+        XCTAssertFalse(full.text.contains("Other course"))
+        XCTAssertFalse(full.revisions.keys.contains(unrelated.id))
+        XCTAssertFalse(full.revisions.keys.contains(matches[6]))
+        XCTAssertTrue(full.text.contains("Keep local meanings distinct"))
+    }
+
+    func testDiscussionOmitsExcludedEvidenceAndReusesOneExchange() async throws {
+        let hidden = try library.save(Record(title: "Omitted", content: .note(Note())))
+        let secret = Turn(mode: .discuss, question: "Hidden question", answer: "HiddenReply", passage: hidden.ref, status: .finished)
+        let visible = Turn(mode: .discuss, question: "Why?", answer: "One explanation.", status: .finished)
+        var earlier = visible
+        earlier.id = UUID()
+        let chat = try library.save(Record(title: "Old discussion", content: .conversation(Dialogue(turns: [secret, earlier, visible]))))
+        let derived = try library.save(Record(title: "Draft", content: .note(Note(blocks: [Block(text: "HiddenReply", citations: [hidden.ref])]))))
+        let request = ContextRequest(chat: chat.id, excluded: [hidden.id], question: "HiddenReply", fullWorkspace: true)
+        let manifest = try request.assemble(in: library, state: library.read())
+        var index = CitationIndex()
+        let history = manifest.discussion(chat, index: &index)
+        XCTAssertFalse(history.contains("HiddenReply"))
+        XCTAssertFalse(manifest.text.contains("HiddenReply"))
+        XCTAssertEqual(history.components(separatedBy: "One explanation.").count, 2)
+        XCTAssertEqual(index.links(in: "[[H1]]")?.first?.resolved?.block, visible.id)
+        let tools = try toolset(request)
+        for id in [derived.id, chat.id] {
+            let reply = try await call(tools, "read_passage", ["record": id.uuidString])
+            XCTAssertFalse(reply.success)
+            XCTAssertFalse(reply.text.contains("HiddenReply"))
+        }
+    }
+
     func testOneExchangeDoesNotAuthorizeOtherTurnsInSearch() async throws {
         let first = Turn(mode: .discuss, question: "First", answer: "LineCount chosen", status: .finished)
         let next = Turn(mode: .discuss, question: "Later", answer: "LineCount other", status: .finished)

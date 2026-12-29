@@ -182,7 +182,8 @@ extension CommandService {
             try Set((args.option(name) ?? "").split(separator: ",").map { try args.id(String($0)) })
         }
         var request = try ContextRequest(goal: goal, chat: chat, additional: ids("include"), excluded: ids("exclude"),
-                                         question: args.option("question")?.trimmed ?? "")
+                                         question: args.option("question")?.trimmed ?? "",
+                                         fullWorkspace: args.values.contains("--full") || (!args.values.contains("--scoped") && AgentOptions.defaultAccess == .full))
         guard request.additional.isDisjoint(with: request.excluded),
               request.additional.allSatisfy({ id in
                   guard let value = state.current[id] else { return false }

@@ -9,6 +9,7 @@ struct ContextRequest: Hashable, Sendable {
     var excluded = Set<UUID>()
     var companions: [Reference] = []
     var question = ""
+    var fullWorkspace = false
 
     func excludes(_ id: UUID) -> Bool {
         excluded.contains(id)
@@ -18,6 +19,12 @@ struct ContextRequest: Hashable, Sendable {
         guard excluded.isDisjoint(with: additional), selection.map({ !excludes($0.record) }) ?? true,
               chat.map({ !excludes($0) }) ?? true else {
             throw Problem.message("Remove the excluded attachment or start a different conversation.")
+        }
+        if !excluded.isEmpty {
+            let required = additional.union(([selection].compactMap { $0 } + companions).map(\.record))
+            guard !required.contains(where: { state.current[$0]?.record.refers(to: excluded) == true && state.current[$0]?.kind != .conversation }) else {
+                throw Problem.message("A selected item includes excluded material. Remove it or change the exclusions.")
+            }
         }
         var material = state
         var selected = selection
@@ -31,6 +38,7 @@ struct ContextRequest: Hashable, Sendable {
                       turn.status == .finished || turn.status == .stale, !turn.answer.isEmpty else {
                     throw Problem.message("Select one answered question from a different chat.")
                 }
+                guard !turn.intersects(excluded) else { throw Problem.message("The selected reply includes excluded material.") }
                 selectedReply = true
                 ref = item.reference(block: block, quote: turn.discussionExcerpt)
             }
@@ -115,7 +123,8 @@ struct ContextRequest: Hashable, Sendable {
         var manifest = ContextManifest(workspace: library.id, goal: goal, selection: selected, selectedReply: selectedReply ? true : nil, passages: passages,
                                        companions: attached.isEmpty ? nil : attached, excluded: excluded.isEmpty ? nil : excluded)
         let used = passages.reduce(0) { $0 + $1.text.count + 180 }
-        material.assemble(&manifest, request: self, limit: limit - used)
+        let budget = question.isEmpty || !fullWorkspace ? limit : min(limit, question.count > 450 ? 22_000 : 15_000)
+        material.assemble(&manifest, request: self, limit: max(budget - used, min(4_000, limit - used)))
         let ids = Set(manifest.revisions.keys).union(passages.map(\.reference.record))
             .union((manifest.citations ?? []).filter { $0.status != "Excluded" }.map(\.reference.record))
         manifest.headsAtLaunch = Dictionary(uniqueKeysWithValues: ids.map { ($0, state.current[$0]?.revision ?? "") })

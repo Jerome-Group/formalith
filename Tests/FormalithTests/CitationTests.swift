@@ -34,6 +34,21 @@ final class CitationTests: XCTestCase {
         XCTAssertNil(index.links(in: "A different example."))
     }
 
+    func testLegacySourceRequiresAnObservedUniqueHeading() throws {
+        let item = save("An old chapter", .source(Source(pages: 2, units: [.init(title: "Introduction", first: 1, last: 1),
+                                                                        .init(title: "Counting", first: 2, last: 2)])))
+        let page = item.reference(page: 2)
+        var index = CitationIndex()
+        index.add(item, at: page, key: "R1")
+        XCTAssertEqual(index.links(in: "[[R1:p2:s4]]")?.first?.targets, [])
+        index.add(item, at: page, key: "R1", passage: "3. Examples\n4. Counting\nA proof.")
+        let links = try XCTUnwrap(index.links(in: "*An old chapter*, p. 2, §4. [[R1:p2:s4]]"))
+        XCTAssertEqual(links.count, 2)
+        XCTAssertTrue(links.allSatisfy { $0.resolved == item.reference(page: 2, quote: "4. Counting") })
+        index.add(item, at: page, key: "R1", passage: "4. Similar\n4. Counting\nA different heading.")
+        XCTAssertEqual(index.links(in: "[[R1:p2:s4]]")?.first?.targets, [])
+    }
+
     func testBlockRevisionNeverFollowsAnUnrelatedReplacement() throws {
         let theorem = Block(role: .theorem, text: "x = x")
         let proof = Block(role: .proof, text: "By reflexivity.")
