@@ -94,18 +94,9 @@ struct SourceDetails: View {
         guard picker.runModal() == .OK, let url = picker.url else { return }
         desk.perform("Attach source", record: item.id) { library in
             let existing = try library.get(item.id)
-            let data = try await Task.detached { try Catalog.importFile(url, into: library.vault) }.value
-            guard let value = data.first?.content.source, let digest = value.original, var next = existing.record.content.source else { return }
-            next.filename = value.filename
-            if digest != next.original { next.transcriptions = nil }
-            next.original = digest
-            next.pages = value.pages
-            next.units = value.units
-            next.catalogEvidence = (next.catalogEvidence ?? []) + (value.catalogEvidence ?? [])
-            next.provenance = value.provenance
-            next.origin = .supplied
-            var updated = existing.record
-            updated.content = .source(next)
+            let updated = try await Task.detached { try existing.record.attachingOriginal(url, in: library) }.value
+            guard updated != existing.record else { desk.tell("This exact copy is already attached."); return }
+            try Task.checkCancellation()
             try desk.flush()
             let saved = try library.save(updated, base: existing.revision, author: "Attached copy")
             desk.accept(saved)

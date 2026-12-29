@@ -123,7 +123,7 @@ struct CitationPanel: View {
                             VStack(alignment: .leading) {
                                 Text(source.title).fontWeight(.medium).lineLimit(2)
                                 Text(source.record.content.source?.citation ?? "").foregroundStyle(.secondary).lineLimit(2)
-                                if let existing = project.citations.first(where: { $0.source.record == source.id }) {
+                                ForEach(project.citations.filter { $0.source.record == source.id }) { existing in
                                     Text(existing.key + (existing.pinned == true ? " · Pinned" : " · Already cited")).font(.caption.monospaced())
                                     if existing.source.revision != source.revision { ReferenceButton(ref: existing.source) }
                                     Button(existing.pinned == true ? "Resume automatic updates" : "Pin bibliography entry") {
@@ -147,34 +147,18 @@ struct CitationPanel: View {
 
     private func insert(_ source: Saved) {
         do {
-            guard (session.path as NSString).pathExtension.lowercased() == "tex",
-                  let editor = session.cursor.text, session.showing != .preview,
+            guard let editor = session.cursor.text, session.showing != .preview,
                   editor.string == project.files[session.path]?.text else {
                 throw Problem.message("Place the cursor in a TeX source file first.")
             }
-            let captured = editor.selectedRange()
-            let original = editor.string
-            guard NSMaxRange(captured) <= original.utf16.count else { throw Problem.message("Place the cursor again.") }
             var next = project
-            let key = try next.cite(source)
-            guard let changed = next.files[session.path]?.text else { return }
-            let prefix = (original as NSString).substring(to: captured.location)
-            var position = captured.location
-            if !changed.hasPrefix(prefix) {
-                let suffix = (original as NSString).substring(from: captured.location)
-                guard changed.hasSuffix(suffix) else { throw Problem.message("Place the cursor inside the document body.") }
-                position = changed.utf16.count - suffix.utf16.count
-            }
-            let insertion = "\\cite{\(key)}"
-            let range = NSRange(location: position, length: captured.length)
-            guard NSMaxRange(range) <= changed.utf16.count else { throw Problem.message("The selection changed.") }
-            next.files[session.path] = .text((changed as NSString).replacingCharacters(in: range, with: insertion))
+            let cursor = try next.insertCitation(source, in: session.path, range: editor.selectedRange()).cursor
             project = next
             try desk.flush()
             dismiss()
             DispatchQueue.main.async {
-                if position + insertion.utf16.count <= editor.string.utf16.count {
-                    editor.setSelectedRange(NSRange(location: position + insertion.utf16.count, length: 0))
+                if cursor <= editor.string.utf16.count {
+                    editor.setSelectedRange(NSRange(location: cursor, length: 0))
                 }
             }
         } catch { issue = error.localizedDescription }

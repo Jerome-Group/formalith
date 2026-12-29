@@ -13,6 +13,7 @@ actor WorkspaceTools {
     var createdProjects = Set<UUID>()
     private var calls = Set<String>()
     private var approvedDiscoveries: [UUID: Record] = [:]
+    private var acquisitions = 0
     private var live = true
     private(set) var changes: [UUID: String] = [:]
     private(set) var actions: [String] = []
@@ -63,8 +64,8 @@ actor WorkspaceTools {
                   "title": "Revised title", "before": "Another step UUID to move this one before", "why": why], optional: ["stage", "title", "before"]),
             tool("find_literature", "Look up public Crossref or arXiv metadata. Send only bibliographic terms. Returns up to five references.",
                  ["query": "Public search terms", "catalog": "arxiv or crossref"]),
-            tool("keep_source", "Add a useful source returned by find_literature to the current goal as metadata.",
-                 ["record": "Exact discovery UUID", "why": why]),
+            tool("keep_source", "Save one result from find_literature in this goal. Metadata only by default. Request a PDF for reading when available and relevant. Open access does not establish a reuse licence.",
+                 ["record": "Exact discovery UUID", "pdf": "yes to request an advertised open-access PDF, up to two per turn", "why": why], optional: ["pdf"]),
             tool("create_project", "Create a new editable project from the selected question. Supply complete entry file contents. For Lean include a named declaration and its closed target type.",
                  ["language": "Lean, Python, SageMath, Notebook or LaTeX", "title": "Specific project title", "text": "Entry file, raw JSON for Notebook", "declaration": "Lean name", "target": "Exact Lean type", "why": why], optional: ["declaration", "target"]),
             tool("add_file", "Add a new text file without replacing any existing path.",
@@ -209,11 +210,23 @@ actor WorkspaceTools {
         case "find_literature":
             let records = try await Catalog.discover(value("query"), via: arguments["catalog"].string == "arxiv" ? .arxiv : .crossref, limit: 5)
             for record in records { approvedDiscoveries[record.id] = record }
-            return records.map { "\($0.title) · \($0.id)\n\($0.text.clipped(850))" }.joined(separator: "\n\n")
+            return records.map { record in
+                let source = record.content.source
+                let access = source?.rights == .openAccess && source?.openPDF != nil ? " · PDF available" : ""
+                return "\(record.title) · \(record.id)\(access)\n\(source?.url ?? "")\n\(record.text.clipped(850))"
+            }.joined(separator: "\n\n")
         case "keep_source":
             guard var record = try approvedDiscoveries[id()] else { throw Problem.message("Use a result from this turn’s literature search.") }
             record.goals = goals
-            return try await submit(record, reason: reason, role: "literature")
+            if arguments["pdf"].string == "yes" {
+                guard acquisitions < 2 else { throw Problem.message("This turn has already requested two PDF downloads.") }
+                acquisitions += 1
+                record = try await Catalog.downloadPDF(for: record, into: library.vault)
+            }
+            let response = try await submit(record, reason: reason, role: "literature")
+            approvedDiscoveries[record.id] = nil
+            guard let source = record.content.source, source.original != nil else { return response }
+            return "\(response) · \(source.pages) PDF pages · Licence: \(source.licence.nonempty ?? "unknown")"
         case "calculate":
             let output = try await Runner(library).calculate(value("expression"), goal: context.goal)
             return try await result(output)

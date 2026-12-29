@@ -26,6 +26,9 @@ enum CLI {
     replace ID --base HASH --from JSON | restore ID --base HASH --revision HASH
     receipt OPERATION_ID | context GOAL_ID [--question TEXT] | search QUERY [--literal] [--goal ID]
     import FILE [--goal ID] [--root FILE] [--type TYPE] | discover QUERY [--arxiv]
+    discover QUERY [--arxiv] --keep DOI_OR_URL [--goal ID] [--pdf]
+    material SOURCE --base HASH (--attach FILE | --doi | --pdf)
+    cite MANUSCRIPT --base HASH --source ID --revision HASH [--file NAME --offset UTF16]
     working list PROJECT | working create PROJECT --base HASH
     working compare|apply PROJECT --base HASH --copy ID
       To apply, include --snapshot HASH from compare and optional --choices '{"main.tex":"incoming","notes.md":"local"}'
@@ -98,14 +101,14 @@ enum CLI {
                 return await CommandService(library: library, instance: UUID(), owner: "reader").handle(request)
             }
             let reads = ["show", "versions", "diff", "list", "context", "reviews", "margins", "readings", "validate", "storage", "receipt", "history", "discover", "models", "trace"]
-            if reads.contains(request.command) {
+            if reads.contains(request.command) && !(request.command == "discover" && arguments.contains("--keep")) {
                 return await CommandService(library: library, instance: UUID(), owner: "reader").handle(request)
             }
             guard let lease = try Writer(library: library) else { return try Writer.forward(request, to: library) }
             defer { withExtendedLifetime(lease) {} }
             _ = try library.reconcile()
             let service = CommandService(library: library, instance: lease.instance)
-            guard ["run", "calculate", "fix-build", "ask", "lean-goals", "backup", "import", "suggest", "transcribe", "exchange", "working", "merge"].contains(request.command) else {
+            guard ["run", "calculate", "fix-build", "ask", "lean-goals", "backup", "import", "suggest", "transcribe", "exchange", "working", "discover", "material", "merge"].contains(request.command) else {
                 return await service.handle(request)
             }
             let job = CommandJob(service, request)

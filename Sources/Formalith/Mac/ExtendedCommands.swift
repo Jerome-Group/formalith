@@ -33,9 +33,8 @@ extension CommandService {
         case "models":
             let client = ProviderClient(codexExecutable: Device.codex)
             return try await .success(client.models(for: AgentOptions.load().route))
-        case "discover":
-            let provider: Catalog.Provider = args.values.contains("--arxiv") ? .arxiv : .crossref
-            return try await .success(Catalog.discover(args.argument(1), via: provider))
+        case "discover", "material", "cite":
+            return try await literature(request, args: args, state: state)
         case "import":
             let url = try args.url(args.argument(1))
             let requested = args.option("type").flatMap { type in Source.Kind.allCases.first { $0.rawValue.lowercased() == type.lowercased() } }

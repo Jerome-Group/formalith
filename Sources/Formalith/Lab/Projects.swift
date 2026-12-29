@@ -19,10 +19,35 @@ extension Project {
         try validate()
     }
 
-    mutating func cite(_ item: Saved) throws -> String {
+    mutating func insertCitation(_ source: Saved, in file: String, range: NSRange, id: UUID = UUID()) throws -> (key: String, cursor: Int) {
+        guard ["tex", "ltx"].contains((file as NSString).pathExtension.lowercased()),
+              var original = files[file]?.text, range.location >= 0, range.location <= original.utf16.count,
+              range.length >= 0, range.length <= original.utf16.count - range.location,
+              let start = String.Index(String.Index(utf16Offset: range.location, in: original), within: original),
+              let end = String.Index(String.Index(utf16Offset: NSMaxRange(range), in: original), within: original) else {
+            throw Problem.message("Choose a cursor position in the current TeX source.")
+        }
+        var draft = self
+        let bookmark = UUID().uuidString
+        original.replaceSubrange(start..<end, with: bookmark)
+        draft.files[file] = .text(original)
+        let key = try draft.cite(source, id: id)
+        guard var changed = draft.files[file]?.text, let anchor = changed.range(of: bookmark) else {
+            throw Problem.message("Place the cursor inside the document body.")
+        }
+        let insertion = "\\cite{\(key)}"
+        let cursor = changed[..<anchor.lowerBound].utf16.count + insertion.utf16.count
+        changed.replaceSubrange(anchor, with: insertion)
+        draft.files[file] = .text(changed)
+        try draft.validate()
+        self = draft
+        return (key, cursor)
+    }
+
+    mutating func cite(_ item: Saved, id: UUID = UUID()) throws -> String {
         guard language == .manuscript, let source = item.record.content.source,
               var main = files[root]?.text else { throw Problem.message("Choose a source and a LaTeX project.") }
-        if let existing = citations.first(where: { $0.source.record == item.id && ($0.current.revision == item.revision || $0.source.revision == item.revision) }) {
+        if let existing = citations.first(where: { $0.current == item.ref }) {
             return existing.key
         }
         let mainURL = root as NSString
@@ -62,7 +87,7 @@ extension Project {
         text += source.bibtex(title: item.title, key: key)
         files[path] = .text(text)
         files[root] = .text(main)
-        citations.append(Citation(source: item.ref, key: key))
+        citations.append(Citation(id: id, source: item.ref, key: key))
         try validate()
         return key
     }

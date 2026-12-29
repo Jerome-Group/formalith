@@ -3,6 +3,26 @@ import XCTest
 @testable import Formalith
 
 final class BibliographyTests: XCTestCase {
+    func testBiblatexPreambleAndReferencesFollowAnExactUnicodeSelection() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let library = try Library(folder, create: true)
+        let paper = try library.save(Record(title: "An argument", content: .source(Source(authors: "A. Author"))))
+        var project = Project.starter(.manuscript)
+        let raw = #"\usepackage{biblatex}\begin{document}𝑉 in [here].\end{document}"#
+        project.files[project.root] = .text(raw)
+        let bad = (raw as NSString).range(of: "𝑉").location + 1
+        XCTAssertThrowsError(try project.insertCitation(paper, in: project.root, range: NSRange(location: bad, length: 0)))
+        XCTAssertEqual(project.files[project.root]?.text, raw)
+        let saved = try project.insertCitation(paper, in: project.root, range: (raw as NSString).range(of: "[here]"))
+        let tex = try XCTUnwrap(project.files[project.root]?.text)
+        XCTAssertTrue(tex.contains(#"\addbibresource{references.bib}"#))
+        XCTAssertTrue(tex.contains(#"\printbibliography"#))
+        XCTAssertTrue((tex as NSString).substring(to: saved.cursor).hasSuffix("𝑉 in \\cite{\(saved.key)}"))
+        XCTAssertEqual(try project.cite(paper), saved.key)
+        XCTAssertEqual(project.citations.count, 1)
+    }
+
     func testMetadataRefreshKeepsTheCitedVersionAndHoldsNewEditionsAndManualEdits() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
