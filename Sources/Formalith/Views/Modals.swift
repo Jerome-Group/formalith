@@ -154,14 +154,21 @@ struct SearchPanel: View {
     @State private var status = ""
     @State private var literal = false
     @State private var scoped = false
+    @State private var retry = 0
+    @State private var request: UUID?
+    @State private var failed = false
+    @State private var displayedKey: [String] = []
     @FocusState private var focus: Bool
 
     private var entries: [Saved] { desk.state.active.filter { !scoped || $0.record.belongs(to: desk.goal) } }
     private var matches: [Saved] {
-        Array(entries.filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) ||
-            $0.record.tags.contains(where: { $0.localizedCaseInsensitiveContains(query) }) }.prefix(10))
+        Array(entries.filter { $0.matchesMetadata(query) }.prefix(10))
     }
-    private var key: String { "\(query)|\(literal)|\(scoped)" }
+    private var key: [String] {
+        [query, String(literal), String(scoped), String(retry), String(desk.state.pending.count), String(desk.state.conflicts.count)]
+            + entries.map { $0.revision + (desk.dirty.contains($0.id) ? "*" : "") }
+    }
+    private var shown: SearchResults? { displayedKey == key ? results : nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -170,24 +177,28 @@ struct SearchPanel: View {
                 TextField("Search titles, text, symbols and passages", text: $query).textFieldStyle(.plain).font(.title3)
                     .focused($focus).onSubmit {
                         if let match = matches.first { open(match) }
-                        else if let first = results?.passages.first { open(first) }
+                        else if let first = shown?.passages.first { open(first) }
                     }
                 Glyph("Close", "xmark.circle.fill") { desk.panel = nil }.keyboardShortcut(.cancelAction)
             }
             HStack {
-                Toggle("Exact symbols", isOn: $literal)
+                Toggle("Exact symbols", isOn: $literal).help("Scan up to 16 MiB of text and 128 MiB of originals for six seconds.")
                 if desk.goal != nil { Toggle("Current goal", isOn: $scoped) }
                 Spacer()
                 Text(status).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                if failed && !literal {
+                    Button("Retry") { failed = false; retry += 1 }
+                    Button("Literal scan") { literal = true }
+                }
             }
             Divider()
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 4) {
                     if !matches.isEmpty {
-                        Text(query.isEmpty ? "Recent" : "Titles and tags").subhead()
+                        Text(query.isEmpty ? "Recent" : "Titles, files and tags").subhead()
                         ForEach(matches) { item in EntryRow(item: item, detail: item.kind.label, action: { open(item) }) }
                     }
-                    if let results {
+                    if let results = shown {
                         SectionTitle(results.engine, results.passages.count).padding(.top, 8)
                         ForEach(Array(results.passages.enumerated()), id: \.offset) { _, row in
                             Button { open(row) } label: {
@@ -199,7 +210,7 @@ struct SearchPanel: View {
                             Divider()
                         }
                         if !results.unavailable.isEmpty {
-                            DisclosureGroup("Unindexed material · \(results.unavailable.count)") {
+                            DisclosureGroup("Incomplete coverage · \(results.unavailable.count)") {
                                 Text(results.unavailable.joined(separator: "\n")).font(.caption).foregroundStyle(.secondary)
                             }
                         }
@@ -207,24 +218,59 @@ struct SearchPanel: View {
                 }
             }.frame(height: 414)
         }.sheetSurface(665).onAppear { focus = true }
-            .task(id: key) {
-                results = nil
-                status = ""
-                guard let library = desk.library, let text = query.nonempty else { return }
-                let snapshot = entries
-                let exact = literal
-                do {
-                    try await Task.sleep(for: .milliseconds(230))
-                    status = "Looking through passages…"
-                    let task = Task.detached(priority: .userInitiated) {
-                        try PassageSearch.run(text, library: library, entries: snapshot, literal: exact)
-                    }
-                    let response = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
-                    try Task.checkCancellation()
-                    results = response
-                    status = "\(response.count) passages checked"
-                } catch { if !Task.isCancelled { status = error.localizedDescription } }
+            .task(id: key) { await search(key) }
+            .onDisappear { request = nil }
+    }
+
+    @MainActor private func search(_ requestedKey: [String]) async {
+        let ticket = UUID()
+        request = ticket
+        defer { if request == ticket { request = nil } }
+        results = nil
+        status = ""
+        guard let library = desk.library, let text = query.nonempty else { return }
+        if failed && !literal { status = "Passage search unavailable"; return }
+        let snapshot = entries.filter { !desk.dirty.contains($0.id) }
+        let pending = desk.state.pending.count + desk.state.conflicts.count + entries.count - snapshot.count
+        let exact = literal
+        do {
+            try await Task.sleep(for: .milliseconds(230))
+            status = exact ? "Scanning saved text…" : "Starting passage search…"
+            let onProgress: @Sendable (String) -> Void = { message in
+                Task { @MainActor in
+                    if request == ticket { status = results == nil ? message : "Updating index · Partial results" }
+                }
             }
+            let onPartial: @Sendable (SearchResults) -> Void = { earlier in
+                Task { @MainActor in
+                    guard request == ticket, requestedKey == key else { return }
+                    results = earlier
+                    displayedKey = requestedKey
+                    status = "Updating index · Partial results"
+                }
+            }
+            let task = Task.detached(priority: .userInitiated) {
+                try PassageSearch.run(text, library: library, entries: snapshot, literal: exact,
+                                      pending: pending, progress: onProgress, partial: onPartial)
+            }
+            desk.jobs.append(Job(id: ticket, label: "Search", record: nil, cancel: { task.cancel() }))
+            defer { desk.jobs.removeAll { $0.id == ticket } }
+            let response = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
+            try Task.checkCancellation()
+            guard request == ticket, requestedKey == key else { return }
+            results = response
+            displayedKey = requestedKey
+            if let message = response.message {
+                failed = !exact
+                status = message
+            } else if response.coverage != .complete {
+                status = "Partial · \(response.count) passages checked"
+            } else if matches.isEmpty, response.passages.isEmpty {
+                status = "No matches · \(response.count) passages checked"
+            } else { status = "\(response.count) passages checked" }
+        } catch {
+            if !Task.isCancelled && request == ticket { status = error.localizedDescription; failed = !exact }
+        }
     }
 
     func open(_ item: Saved) { desk.panel = nil; desk.visit(.item(item.id)) }

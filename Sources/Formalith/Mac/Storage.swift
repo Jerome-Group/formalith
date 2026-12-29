@@ -44,6 +44,22 @@ struct SearchCache {
         return try locked(exclusive: false) { try action(root) }
     }
 
+    static func build<T>(in folder: URL, action: () throws -> T) throws -> T {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let fd = open(folder.path, O_RDONLY | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC)
+        guard fd >= 0 else { throw Problem.message("Cannot open the search cache.") }
+        defer { close(fd) }
+        let start = Date()
+        while flock(fd, LOCK_EX | LOCK_NB) != 0 {
+            try Task.checkCancellation()
+            guard errno == EWOULDBLOCK, Date().timeIntervalSince(start) < 95 else {
+                throw Problem.message("Another index build is still running.")
+            }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        return try action()
+    }
+
     func size() throws -> Int64 {
         guard manager.fileExists(atPath: root.path) else { return 0 }
         return try locked(exclusive: false) {
@@ -74,7 +90,7 @@ struct SearchCache {
                 let entries = try manager.contentsOfDirectory(at: path, includingPropertiesForKeys: [.contentModificationDateKey])
                 let ranked = try entries.compactMap { url -> (URL, Date)? in
                     let name = url.lastPathComponent
-                    if name.hasPrefix(".invalid-") { return (url, .distantPast) }
+                    if name.hasPrefix(".invalid-") || name.hasPrefix(".building-") { return (url, .distantPast) }
                     guard name.count == 64, name.allSatisfy(\.isHexDigit) else { return nil }
                     return (url, try url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate ?? .distantPast)
                 }.sorted { $0.1 > $1.1 }

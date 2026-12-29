@@ -124,9 +124,13 @@ public final class Vault: @unchecked Sendable {
     }
 
     public func data(_ digest: String) throws -> Data {
+        try readAsset(digest, limit: nil)
+    }
+
+    public func readAsset(_ digest: String, limit: Int?) throws -> Data {
         try checkIdentity()
         let url = try files.object(digest)
-        guard let data = try files.read(url) else { throw VaultError.missingAsset(digest) }
+        guard let data = try files.read(url, limit: limit) else { throw VaultError.missingAsset(digest) }
         guard VaultFiles.digest(data) == digest else { throw VaultError.corruptFile(url.path) }
         return data
     }

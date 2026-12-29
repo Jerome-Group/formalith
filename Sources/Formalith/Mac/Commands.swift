@@ -188,7 +188,7 @@ struct CommandService: Sendable {
         case "search":
             let query = try args.argument(1)
             return try .success(PassageSearch.run(query, library: library, entries: state.active.filter { $0.record.belongs(to: goal) },
-                                                  literal: request.arguments.contains("--literal")))
+                                                  literal: request.arguments.contains("--literal"), pending: state.pending.count + state.conflicts.count))
         case "annotate":
             let source = try item()
             let page = Int(try args.required("page")) ?? 0

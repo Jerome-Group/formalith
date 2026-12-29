@@ -364,15 +364,16 @@ final class Desk: ObservableObject {
                 guard let self, !self.quitting, self.library === library else { throw CancellationError() }
                 try self.flush()
             })
-            if ["doctor", "observe", "validate", "receipt", "list", "show", "history", "context", "search", "models"].contains(request.command) {
+            if ["doctor", "observe", "validate", "receipt", "list", "show", "history", "context", "models"].contains(request.command) {
                 return await service.handle(request)
             }
-            try flush()
+            if request.command != "search" { try flush() }
             guard !jobs.contains(where: { $0.id == request.operation }) else { throw Problem.message("This operation is already running.") }
             let worker = Task { await service.handle(request) }
             jobs.append(Job(id: request.operation, label: "CLI · " + request.command, record: nil, cancel: { worker.cancel() }))
             defer { jobs.removeAll { $0.id == request.operation } }
             let result = await worker.value
+            if request.command == "search" { return result }
             do { try flush() } catch { saveError = error.localizedDescription }
             await refresh()
             return result

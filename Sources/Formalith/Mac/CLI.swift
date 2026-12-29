@@ -66,14 +66,14 @@ enum CLI {
             let library = try Library(url, create: arguments.first == "init" && expected == nil)
             let request = Invocation(library: library, operation: operation, arguments: arguments, instance: expected)
             if expected != nil { return try Writer.forward(request, to: library) }
-            if ["observe", "doctor", "jobs", "cancel", "select"].contains(request.command) {
+            if ["observe", "doctor", "jobs", "cancel", "select", "search"].contains(request.command) {
                 if let reply = try? Writer.forward(request, to: library) { return reply }
                 if ["jobs", "cancel", "select"].contains(request.command) {
                     throw Problem.message("No active writer for this workspace. Open the app or start a job.")
                 }
                 return await CommandService(library: library, instance: UUID(), owner: "reader").handle(request)
             }
-            let reads = ["show", "list", "context", "validate", "storage", "receipt", "history", "search", "discover", "models", "trace"]
+            let reads = ["show", "list", "context", "validate", "storage", "receipt", "history", "discover", "models", "trace"]
             if reads.contains(request.command) {
                 return await CommandService(library: library, instance: UUID(), owner: "reader").handle(request)
             }

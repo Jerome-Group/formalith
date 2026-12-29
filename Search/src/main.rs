@@ -23,6 +23,12 @@ struct Passage<'a> {
     text: std::borrow::Cow<'a, str>,
 }
 
+#[derive(Deserialize)]
+struct Batch<'a> {
+    #[serde(borrow)]
+    passages: Vec<Passage<'a>>,
+}
+
 #[derive(Serialize)]
 struct Hit {
     position: u64,
@@ -45,7 +51,8 @@ fn schema() -> Schema {
 }
 
 fn build(folder: &Path, bytes: &[u8]) -> Result<u64> {
-    let records: Vec<Passage> = serde_json::from_slice(bytes)?;
+    let records = serde_json::from_slice::<Batch>(bytes)?.passages;
+    let generation = format!("{:x}", Sha256::digest(bytes));
     let fields = schema();
     let title = fields.get_field("title")?;
     let text = fields.get_field("body")?;
@@ -59,20 +66,36 @@ fn build(folder: &Path, bytes: &[u8]) -> Result<u64> {
             text => row.text.as_ref()
         ))?;
     }
-    writer.commit()?;
+    let mut commit = writer.prepare_commit()?;
+    commit.set_payload(&generation);
+    commit.commit()?;
     writer.wait_merging_threads()?;
-    let count = index.reader()?.searcher().num_docs();
+    let count = verified(folder, &generation)?
+        .reader()?
+        .searcher()
+        .num_docs();
     if count != records.len() as u64 {
         return Err("incomplete index".into());
     }
+    fs::write(folder.join("input.json"), bytes)?;
     Ok(count)
 }
 
-fn query(folder: &Path, input: &str) -> Result<(u64, Vec<Hit>)> {
+fn verified(folder: &Path, generation: &str) -> Result<Index> {
     let index = Index::open_in_dir(folder)?;
     if index.schema() != schema() {
         return Err("incompatible schema".into());
     }
+    if index.load_metas()?.payload.as_deref() != Some(generation)
+        || !index.validate_checksum()?.is_empty()
+    {
+        return Err("stale or damaged passage index".into());
+    }
+    Ok(index)
+}
+
+fn query(folder: &Path, generation: &str, input: &str) -> Result<(u64, Vec<Hit>)> {
+    let index = verified(folder, generation)?;
     let searcher = index.reader()?.searcher();
     let fields = index.schema();
     let title = fields.get_field("title")?;
@@ -127,13 +150,17 @@ fn run() -> Result<Response> {
             let count = build(stage.path(), &bytes)?;
             if let Err(err) = fs::rename(stage.path(), &folder)
                 && (!folder.is_dir()
-                    || Index::open_in_dir(&folder)?.reader()?.searcher().num_docs() != count)
+                    || verified(&folder, &generation)?
+                        .reader()?
+                        .searcher()
+                        .num_docs()
+                        != count)
             {
                 return Err(err.into());
             }
             (count, vec![])
         }
-        "query" => query(&folder, std::str::from_utf8(&bytes)?)?,
+        "query" => query(&folder, &generation, std::str::from_utf8(&bytes)?)?,
         _ => return Err("expected index or query".into()),
     };
     Ok(Response {
@@ -148,7 +175,8 @@ fn main() {
         Ok(reply) => println!("{}", serde_json::to_string(&reply).unwrap()),
         Err(err) => {
             eprintln!("{err}");
-            std::process::exit(1);
+            let syntax = err.is::<tantivy::query::QueryParserError>();
+            std::process::exit(if syntax { 64 } else { 1 });
         }
     }
 }
@@ -160,12 +188,14 @@ mod tests {
     #[test]
     fn returns_input_ordinals_for_exact_passages() -> Result<()> {
         let temp = tempfile::tempdir()?;
-        let source = br#"[{"title":"Groups","text":"a normal subgroup"},{"title":"Rings","text":"normal forms"},{"title":"Lectures","text":"a subgroup need not be normal"}]"#;
+        let source = br#"{"passages":[{"title":"Groups","text":"a normal subgroup"},{"title":"Rings","text":"normal forms"},{"title":"Lectures","text":"a subgroup need not be normal"}]}"#;
+        let hash = format!("{:x}", Sha256::digest(source));
         assert_eq!(build(temp.path(), source)?, 3);
-        let (_, hits) = query(temp.path(), "\"normal subgroup\"")?;
+        let (_, hits) = query(temp.path(), &hash, "\"normal subgroup\"")?;
+        assert!(query(temp.path(), "retired", "normal").is_err());
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].position, 0);
-        assert_eq!(query(temp.path(), "subgroup normal")?.1.len(), 2);
+        assert_eq!(query(temp.path(), &hash, "subgroup normal")?.1.len(), 2);
         Ok(())
     }
 }
