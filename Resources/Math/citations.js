@@ -39,7 +39,11 @@ function linkCitations(root, links, follow) {
       button.type = "button";
       button.className = "citation";
       button.title = selected.label;
-      button.textContent = key ? selected.label : selected.text;
+      button.textContent = key ? (selected.shortLabel || selected.label) : selected.text;
+      if (key && selected.shortLabel) {
+        const status = selected.status ? " · " + selected.status : "";
+        button.setAttribute("aria-label", selected.label + status);
+      }
       if (selected.status) {
         button.classList.add("review");
         button.textContent += " · " + selected.status;

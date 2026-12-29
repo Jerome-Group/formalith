@@ -55,7 +55,7 @@ markdown.renderer.rules.formalith_math = function (tokens, index) {
 };
 
 window.formalithRender = function (parts, size, anchor) {
-    const sections = parts.map(part => {
+    const sections = parts.map((part, index) => {
         const section = document.createElement("section");
         section.className = "entry";
         if (part.id) section.id = part.id;
@@ -82,6 +82,9 @@ window.formalithRender = function (parts, size, anchor) {
                 : markdown.render(part.text);
             section.append(prose);
         }
+        linkCitations(section, part.links, text => {
+            window.webkit?.messageHandlers.citation?.postMessage({index, text});
+        });
         return section;
     });
     target.replaceChildren(...sections);

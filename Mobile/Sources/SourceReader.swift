@@ -286,6 +286,12 @@ private struct PDFPane: UIViewRepresentable {
             highlight.interiorColor = UIColor.systemTeal.withAlphaComponent(0.15)
             page.addAnnotation(highlight)
             view.go(to: rect, on: page)
+        } else if let quote = anchor.quote.nonempty, let text = page.string {
+            let range = (text as NSString).range(of: quote, options: .caseInsensitive)
+            if range.location != NSNotFound, let match = page.selection(for: range) {
+                view.setCurrentSelection(match, animate: false)
+                view.go(to: match)
+            }
         }
     }
 

@@ -13,6 +13,7 @@ fi
 
 mkdir -p "$target/fonts"
 cp "$SRCROOT/Resources/reader.html" "$SRCROOT/Resources/reader.js" "$target/"
+cp "$SRCROOT/../Resources/Math/citations.js" "$target/"
 cp "$katex/katex.min.js" "$katex/katex.min.css" "$target/"
 for font in "$katex"/fonts/*.woff2; do
     cp "$font" "$target/fonts/"

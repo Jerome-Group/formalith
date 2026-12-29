@@ -7,6 +7,39 @@ struct MathPart: Encodable, Equatable {
     var role = Block.Role.paragraph.rawValue
     var label: String?
     var id: String?
+    var links: [Citation] = []
+
+    struct Citation: Encodable, Equatable {
+        let text: String
+        let label: String
+        let shortLabel: String?
+        let status: String
+        let target: InlineLink
+
+        enum CodingKeys: String, CodingKey { case text, label, shortLabel, status }
+    }
+
+    func linking(_ references: [InlineLink]?, in state: LibraryState) -> MathPart {
+        guard let references, !references.isEmpty else { return self }
+        var part = self
+        part.text = references.displayText(text)
+        let named = Set(references.compactMap { link -> String? in
+            guard let ref = link.resolved, link.text == ref.sourceTitle, text.contains(link.text) else { return nil }
+            return ref.revision
+        })
+        part.links = references.map { link in
+            let status = link.status(in: state)
+            let label = link.displayLabel(in: state)
+            var short: String?
+            if let ref = link.resolved, named.contains(ref.revision), ref.page != nil,
+               let start = label.range(of: ref.locator)?.lowerBound {
+                short = String(label[start...])
+            }
+            return Citation(text: link.text, label: label, shortLabel: short,
+                            status: status == .current ? "" : status.rawValue, target: link)
+        }
+        return part
+    }
 
     init(_ text: String, role: Block.Role = .paragraph, label: String? = nil, id: UUID? = nil) {
         self.text = text
@@ -29,21 +62,24 @@ struct MathSelection: Equatable {
 struct MathText: View {
     let parts: [MathPart]
     var anchor: UUID?
+    var open: ((InlineLink) -> Void)?
     var select: ((MathSelection?) -> Void)?
     @State private var height: CGFloat = 26
     @State private var failed = false
     @ScaledMetric(relativeTo: .body) private var size = 18.0
 
     init(_ text: String) { self.parts = [MathPart(text)] }
-    init(parts: [MathPart], anchor: UUID? = nil, select: ((MathSelection?) -> Void)? = nil) {
+    init(parts: [MathPart], anchor: UUID? = nil, open: ((InlineLink) -> Void)? = nil,
+         select: ((MathSelection?) -> Void)? = nil) {
         self.parts = parts
         self.anchor = anchor
+        self.open = open
         self.select = select
     }
 
     var body: some View {
         if !failed, Bundle.main.url(forResource: "reader", withExtension: "html", subdirectory: "Math") != nil {
-            MathWeb(parts: parts, size: size, anchor: anchor, select: select, height: $height, failed: $failed)
+            MathWeb(parts: parts, size: size, anchor: anchor, open: open, select: select, height: $height, failed: $failed)
                 .frame(maxWidth: .infinity)
                 .frame(height: max(height, 20))
         } else {
@@ -56,6 +92,7 @@ private struct MathWeb: UIViewRepresentable {
     var parts: [MathPart]
     let size: Double
     let anchor: UUID?
+    let open: ((InlineLink) -> Void)?
     let select: ((MathSelection?) -> Void)?
     @Binding var height: CGFloat
     @Binding var failed: Bool
@@ -67,6 +104,7 @@ private struct MathWeb: UIViewRepresentable {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.userContentController.add(coordinator, name: "size")
+        configuration.userContentController.add(coordinator, name: "citation")
         if select != nil { configuration.userContentController.add(coordinator, name: "passage") }
         let web = WKWebView(frame: .zero, configuration: configuration)
         web.navigationDelegate = coordinator
@@ -85,6 +123,7 @@ private struct MathWeb: UIViewRepresentable {
         coordinator.height = $height
         coordinator.failed = $failed
         coordinator.select = select
+        coordinator.open = open
         if coordinator.parts != parts || coordinator.size != size || coordinator.anchor != anchor {
             coordinator.parts = parts
             coordinator.size = size
@@ -156,11 +195,13 @@ private struct MathWeb: UIViewRepresentable {
     static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
         uiView.configuration.userContentController.removeScriptMessageHandler(forName: "size")
         uiView.configuration.userContentController.removeScriptMessageHandler(forName: "passage")
+        uiView.configuration.userContentController.removeScriptMessageHandler(forName: "citation")
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
         var height: Binding<CGFloat>?
         var failed: Binding<Bool>?
+        var open: ((InlineLink) -> Void)?
         var select: ((MathSelection?) -> Void)?
         var parts: [MathPart] = []
         var size: Double = 18
@@ -206,6 +247,14 @@ private struct MathWeb: UIViewRepresentable {
 
         func userContentController(_ userContentController: WKUserContentController,
                                    didReceive message: WKScriptMessage) {
+            guard message.frameInfo.isMainFrame else { return }
+            if message.name == "citation" {
+                guard let body = message.body as? [String: Any], let index = body["index"] as? Int,
+                      parts.indices.contains(index), let text = body["text"] as? String,
+                      let citation = parts[index].links.first(where: { $0.text == text }) else { return }
+                open?(citation.target)
+                return
+            }
             if message.name == "passage", let body = message.body as? [String: String] {
                 let selected: MathSelection? = if let raw = body["block"], let block = UUID(uuidString: raw),
                                                    let quote = body["quote"]?.nonempty { MathSelection(block: block, quote: quote) }

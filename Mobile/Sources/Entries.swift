@@ -13,7 +13,7 @@ struct RecordRoute: View {
         Group {
             if let reference {
                 if let archived {
-                    EntryDetail(saved: archived, anchor: reference,
+                    EntryDetail(saved: archived, anchor: archived.readingAnchor(reference),
                                 isHistory: archived.revision != workspace.state.current[id]?.revision, edit: edit)
                 } else if detail.isEmpty {
                     ProgressView("Opening passage")
@@ -33,8 +33,14 @@ struct RecordRoute: View {
             guard let reference else { return }
             archived = nil
             detail = ""
-            do { archived = try await workspace.disk.exact(reference) }
-            catch { detail = error.localizedDescription }
+            do {
+                let item = try await workspace.disk.exact(reference)
+                guard item.contains(reference) else {
+                    detail = "The cited location is missing from its saved version."
+                    return
+                }
+                archived = item
+            } catch { detail = error.localizedDescription }
         }
     }
 }
@@ -81,6 +87,10 @@ struct EntryDetail: View {
     @State private var historyVisible = false
     @State private var annotation: PassageDraft?
     @State private var selection: MathSelection?
+    @State private var citation: InlineLink?
+    @State private var expanded = false
+
+    private var focus: UUID? { expanded ? nil : anchor?.block }
 
     var body: some View {
         Group {
@@ -89,6 +99,11 @@ struct EntryDetail: View {
             } else {
                 Page {
                     entryHeader
+                    if focus != nil {
+                        Button("Show full " + saved.kind.label.lowercased(), systemImage: "rectangle.expand.vertical") {
+                            expanded = true
+                        }
+                    }
                     entryBody
                     let links = workspace.state.links(for: saved.id)
                     if !links.isEmpty {
@@ -133,6 +148,24 @@ struct EntryDetail: View {
                 } label: { Label("Record actions", systemImage: "ellipsis.circle") }
             }
         }
+        .navigationDestination(item: $citation) { link in
+            if let target = link.resolved {
+                RecordRoute(id: target.record, reference: target, edit: edit)
+            } else if link.targets.isEmpty {
+                ContentUnavailableView("Citation unavailable", systemImage: "link",
+                                       description: Text(link.label))
+            } else {
+                Page {
+                    SectionTitle("Choose edition or passage")
+                    ForEach(link.targets, id: \.self) { ref in
+                        NavigationLink(value: Destination.record(ref.record, ref)) {
+                            let title = workspace.state.current[ref.record]?.caption(for: ref)
+                            Label(title ?? ref.sourceTitle ?? link.label, systemImage: "link")
+                        }
+                    }
+                }
+            }
+        }
         .sheet(item: $annotation) { AnnotationEditor(draft: $0).environment(workspace) }
         .sheet(isPresented: $historyVisible) {
             NavigationStack {
@@ -142,7 +175,7 @@ struct EntryDetail: View {
                             NavigationLink(value: version) {
                                 VStack(alignment: .leading) {
                                     Text(version.date.formatted(date: .abbreviated, time: .shortened))
-                                    Subtitle(version.author + " · " + version.revision.shortDigest)
+                                    Subtitle(version.author)
                                 }
                             }
                         }
@@ -169,23 +202,24 @@ struct EntryDetail: View {
     private var entryBody: some View {
         switch saved.record.content {
         case .note(let note):
-            let blocks = note.blocks.filter { $0.text.nonempty != nil }
+            let blocks = note.blocks.filter { $0.text.nonempty != nil && (focus == nil || focus == $0.id) }
             if blocks.isEmpty { Subtitle("This note is empty. Use Edit to add a section.") }
             else {
                 Panel {
-                    MathText(parts: blocks.map(MathPart.init), anchor: anchor?.block) { selected in
+                    let parts = blocks.map { MathPart($0).linking($0.inlineLinks, in: workspace.state) }
+                    MathText(parts: parts, anchor: anchor?.block, open: { citation = $0 }) { selected in
                         if selection != selected { selection = selected }
                     }
                 }
             }
-            let sources = note.sources + note.blocks.flatMap(\.citations)
+            let sources = citedPassages(note.sources + blocks.flatMap(\.citations))
             if !sources.isEmpty {
                 SectionTitle("Cited passages")
                 Panel {
                     ForEach(Array(sources.enumerated()), id: \.offset) { _, source in ReferenceLink(reference: source) }
                 }
             }
-            let premises = note.blocks.flatMap(\.premises)
+            let premises = blocks.flatMap(\.premises)
             if !premises.isEmpty {
                 SectionTitle("Premises")
                 Panel {
@@ -196,7 +230,7 @@ struct EntryDetail: View {
                 }
             }
         case .goal(let goal):
-            GoalReader(saved: saved, goal: goal, edit: edit)
+            GoalReader(saved: saved, goal: goal, focus: focus, edit: edit)
         case .source(let source):
             SourceMetadata(source: source)
             if let digest = source.original, !source.filename.isEmpty {
@@ -207,7 +241,7 @@ struct EntryDetail: View {
         case .result(let run):
             ResultReader(result: run)
         case .conversation(let chat):
-            ConversationReader(chat: chat)
+            ConversationReader(chat: chat, focus: focus, open: { citation = $0 })
         case .subject(let subject):
             if let code = subject.code.nonempty { Subtitle("MSC " + code) }
             if subject.overview.nonempty != nil { Panel { MathText(subject.overview) } }
@@ -249,7 +283,7 @@ struct EntryDetail: View {
                 }
             }
             if exercise.solution.nonempty != nil { DisclosureGroup("Solution") { MathText(exercise.solution) } }
-            ForEach(exercise.attempts) { attempt in
+            ForEach(exercise.attempts.filter { focus == nil || focus == $0.id }) { attempt in
                 Panel {
                     Subtitle(attempt.date.formatted(date: .abbreviated, time: .shortened))
                     Subtitle((attempt.support ?? .unspecified).label)
@@ -267,6 +301,11 @@ struct EntryDetail: View {
                 if let target = proposal.target { ReferenceLink(reference: target) }
             }
         }
+    }
+
+    private func citedPassages(_ values: [Reference]) -> [Reference] {
+        var seen = Set<Reference>()
+        return values.filter { seen.insert($0).inserted }
     }
 
     private func entryLink(_ item: Saved) -> some View {
@@ -334,6 +373,7 @@ struct GoalReader: View {
     @Environment(MobileWorkspace.self) private var workspace
     let saved: Saved
     let goal: Goal
+    let focus: UUID?
     let edit: (RecordDraft) -> Void
 
     var body: some View {
@@ -350,7 +390,7 @@ struct GoalReader: View {
             SectionTitle("Learning path")
             Panel {
                 if let guidance = goal.guidance.nonempty { MathText(guidance) }
-                ForEach(goal.path) { milestone in
+                ForEach(goal.path.filter { focus == nil || focus == $0.id }) { milestone in
                     LabeledContent(milestone.title, value: milestone.stage.rawValue)
                     if let reason = milestone.reason.nonempty { Subtitle(reason) }
                     if let source = milestone.source { ReferenceLink(reference: source) }
@@ -389,20 +429,28 @@ struct GoalReader: View {
 }
 
 struct ConversationReader: View {
+    @Environment(MobileWorkspace.self) private var workspace
     let chat: Dialogue
+    let focus: UUID?
+    let open: (InlineLink) -> Void
 
     var body: some View {
         Subtitle("Saved conversation · " + chat.mode.rawValue)
+        if let origin = chat.origin {
+            Subtitle("Exploring from")
+            ReferenceLink(reference: origin)
+        }
         if chat.turns.isEmpty {
             Subtitle("Add a question using Edit, or merge a workspace copy from your desktop.")
         }
-        ForEach(chat.turns) { turn in
+        ForEach(chat.turns.filter { focus == nil || focus == $0.id }) { turn in
             Panel {
                 Subtitle(turn.date.formatted(date: .abbreviated, time: .shortened) + " · " + turn.mode.rawValue)
                 MathText(turn.question)
                 if let answer = turn.answer.nonempty {
                     Divider()
-                    MathText(answer)
+                    let part = MathPart(answer).linking(turn.inlineLinks, in: workspace.state)
+                    MathText(parts: [part], open: open)
                 } else {
                     Subtitle(turn.provider.isEmpty ? "Saved question" : turn.status.rawValue.capitalized)
                 }

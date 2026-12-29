@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="katex.min.css">
 <script src="markdown-it.min.js"></script>
 <script src="katex.min.js"></script>
+<script src="citations.js" defer></script>
 <script src="reader.js" defer></script>
 <style>
 :root { color-scheme: light dark; }
@@ -25,12 +26,22 @@ code { font-family: ui-monospace, monospace; font-size: .83em; }
 pre { padding: .7em; border-radius: .4em; background: #edeae0; white-space: pre-wrap; }
 .entry { scroll-margin-top: 12px; margin: 0 0 1.15em; }
 .entry:last-child { margin-bottom: 0; }
-.entry:target { border-inline-start: 3px solid #3e888b; padding-inline-start: .7em; }
+.citation {
+  color: #09676a; background: transparent; font: inherit; line-height: 1.32;
+  border: 0; border-bottom: 1px dotted; padding: 0 0 .08em; max-width: 100%;
+  text-align: inherit; word-wrap: anywhere; vertical-align: baseline;
+}
+.citation.review { color: #935004; }
+.citation:active { background: #3e888b26; }
+table { border-collapse: collapse; display: block; overflow-x: auto; }
+th, td { padding: .25em .5em; border: 1px solid #3e888b55; }
+.entry[aria-current] { padding-inline-start: .7em; border-inline-start: 3px solid #3e888b; padding-inline-start: .7em; }
 .entry-label { display: block; margin-bottom: .25em; font: 600 .66em system-ui; letter-spacing: .02em; }
 .katex-display { overflow-x: auto; overflow-y: hidden; padding: .2em 0; margin: .45em 0; }
 @media (prefers-color-scheme: dark) {
   body { color: #e9f0ef; }
-  a { color: #90d4cf; }
+  a, .citation { color: #90d4cf; }
+  .citation.review { color: #ffbd83; }
   pre { background: #22363b; }
 }
 </style>
