@@ -208,6 +208,16 @@ final class WorkspaceAgentTests: XCTestCase {
         XCTAssertFalse(plan.outline(includeReferences: false).contains(first.id.uuidString))
     }
 
+    func testUnsourcedNumberedStepsAreNotReferencesToAnImaginaryPDF() async throws {
+        let tools = try toolset()
+        let setup = try await call(tools, "organize_study", ["goal": "Lines", "steps": "1 | Count vectors\n2 | Divide into lines",
+                                                              "objective": "Learn to count", "why": "Plan"])
+        XCTAssertTrue(setup.success, setup.text)
+        let plan = try XCTUnwrap(library.read().records(.goal).first?.record.content.goal)
+        XCTAssertEqual(plan.path.map(\.title), ["Count vectors", "Divide into lines"])
+        XCTAssertTrue(plan.path.allSatisfy { $0.source == nil })
+    }
+
     func testReviewedPlanCanFileTheInitiatingChatOnlyAtItsReviewedRevision() throws {
         let turnID = UUID()
         let plan = Record(title: "Panel counts", content: .goal(Goal()))
@@ -248,6 +258,11 @@ final class WorkspaceAgentTests: XCTestCase {
         XCTAssertFalse(extra.success)
         XCTAssertTrue(try library.read().records(.subject).isEmpty)
         XCTAssertTrue(try library.read().records(.note).isEmpty)
+        q.text = "Create one Python project. No execution, notes or other changes."
+        XCTAssertTrue(q.allowsTool("create_project"))
+        XCTAssertFalse(q.allowsTool("save_note"))
+        XCTAssertFalse(q.allowsTool("run_project"))
+        XCTAssertFalse(q.retainDraft)
         q.text = "Save a definition under the subject Algebra. Do not change anything else."
         XCTAssertTrue(q.allowsTool("save_note"))
         XCTAssertFalse(q.retainDraft)
