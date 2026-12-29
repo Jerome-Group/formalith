@@ -1,46 +1,89 @@
 #!/usr/bin/env python3
-"""Drive a disposable workspace using the installed Formalith executable."""
+"""Exercise the shipping CLI and its optional desktop writer on disposable research."""
 import argparse
 import json
 import pathlib
 import subprocess
 import tempfile
+import time
+import uuid
 
 
 def run():
     parser = argparse.ArgumentParser()
     parser.add_argument("executable", type=pathlib.Path)
     parser.add_argument("--evidence", type=pathlib.Path, required=True)
+    parser.add_argument("--desktop", action="store_true")
     parser.add_argument("--control", action="store_true")
     args = parser.parse_args()
     args.evidence.mkdir(parents=True, exist_ok=True)
-    executable = args.executable.resolve(strict=True)
-    with tempfile.TemporaryDirectory(prefix="formalith-drive-") as temp:
+    executable = args.executable.absolute()
+    paper = executable.resolve(strict=True).parents[1] / "Resources/Examples/Cosets.pdf"
+    if not __debug__ or not paper.is_file():
+        parser.error("Use normal Python and the CLI from a packaged app.")
+    with (args.evidence / "actions.jsonl").open("x") as log, tempfile.TemporaryDirectory(prefix="formalith-") as temp:
         root = pathlib.Path(temp) / "Local mathematics"
+        instance = []
 
         def invoke(*command, expect=0):
-            result = subprocess.run([executable, "--workspace", root, *command],
+            params = [*instance, *command]
+            result = subprocess.run([executable, "--workspace", root, *params],
                                     capture_output=True, text=True, timeout=60)
-            record = dict(command=command, status=result.returncode, stdout=result.stdout,
-                          stderr=result.stderr)
-            with (args.evidence / "actions.jsonl").open("a") as f:
-                print(json.dumps(record), file=f)
+            record = dict(command=list(map(str, params)), status=result.returncode,
+                          stdout=result.stdout, stderr=result.stderr)
+            print(json.dumps(record), file=log, flush=True)
             if result.returncode != expect:
                 raise RuntimeError(record)
             return json.loads(result.stdout or result.stderr)
 
         created = invoke("init")
-        assert invoke("doctor")["workspace"] == created["workspace"]
-        goal = invoke("new", "goal", "Quotient groups")
-        note = invoke("new", "note", "Multiply cosets", "--goal", goal["id"])
-        first = invoke("edit", note["id"], "--base", note["revision"], "--text", "Assume H is normal.")
-        invoke("edit", note["id"], "--base", note["revision"], "--text", "Expired proposal", expect=1)
+        app = None
+        try:
+            if args.desktop:
+                app = subprocess.Popen([executable, "--gui", root])
+                deadline = time.monotonic() + 30
+                while True:
+                    if app.poll() is not None or time.monotonic() > deadline:
+                        raise RuntimeError("Desktop writer did not become ready")
+                    state = invoke("observe")
+                    if state["owner"] == "desktop" and state["windowVisible"]:
+                        instance = ["--instance", state["instance"]]
+                        break
+                    time.sleep(0.25)
+            doctor = invoke("doctor")
+            assert doctor["workspace"] == created["workspace"] and doctor["records"] == 0
+            assert not doctor["pending"] and not doctor["conflicts"]
+            goal = invoke("new", "goal", "Quotient groups")
+            group = ["--goal", goal["id"]]
+            source = invoke("import", paper, *group)[0]
+            passage = ["--source", source["id"], "--page", "2"]
+            assert invoke("search", "normality", *group)["passages"]
+            note = invoke("new", "note", "Multiply cosets", *group, *passage)
+            assert "Normality is exactly" in str(invoke("context", goal["id"], *passage)["passages"])
+            if instance:
+                invoke("select", note["id"])
+                assert invoke("observe")["selection"] == note["id"]
+            edit = ["edit", note["id"], "--base", note["revision"], "--text"]
+            key = str(uuid.uuid4())
+            change = ["--operation", key, *edit, "Assume H is normal."]
+            first = invoke(*change)
+            assert "changed" in invoke(*edit, "Expired proposal", expect=1)["error"]
+            assert "different request" in invoke(*change[:-1], "Second payload", expect=1)["error"]
+            assert invoke(*change)["revision"] == first["revision"]
+            assert invoke("receipt", key)["revision"] == first["revision"]
+            assert not invoke("doctor")["jobs"]
+        finally:
+            if app and app.poll() is None:
+                app.terminate()
+                app.wait(timeout=15)
+        instance = []
         actual = invoke("show", note["id"])
         assert actual["revision"] == first["revision"]
+        assert len(invoke("history", note["id"])) == 2
+        assert invoke("validate")["status"] == "complete"
         expected = "Expired proposal" if args.control else "Assume H is normal."
         assert actual["text"] == expected, (actual["text"], expected)
-        assert len(invoke("history", note["id"])) == 2
-    print("Reopened the workspace and preserved the later edit.")
+    print("Verified reading context, stale edits, receipt replay and persisted history on", doctor["revision"])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,26 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if [[ -z "${TLA2TOOLS:-}" ]]; then echo 'Point TLA2TOOLS to tla2tools.jar.' >&2; exit 2; fi
+jar="$(cd "$(dirname "$TLA2TOOLS")" && pwd)/$(basename "$TLA2TOOLS")"
+out="$(mktemp -d)"
+trap 'rm -rf "$out"' EXIT
+cp Verification/GuardedSave.{tla,cfg} "$out"
+check() (
+    cd "$out"
+    sed "s/\"None\"/\"$1\"/" GuardedSave.cfg >"$1.cfg"
+    result=0
+    java -XX:+UseParallelGC -cp "$jar" tlc2.TLC -workers 1 -config "$1.cfg" GuardedSave.tla >"$1.log" 2>&1 || result=$?
+    if [[ "$1" == None && "$result" == 0 ]] && grep -q 'No error has been found' "$1.log"; then
+        grep 'distinct states found' "$1.log"
+    elif [[ "$1" != None && "$result" != 0 ]] && grep -qF "Invariant $2 is violated" "$1.log"; then
+        echo "$1 correctly breaks $2"
+    else
+        cat "$1.log"
+        exit 1
+    fi
+)
+check None
+check SkipBase NoLostWork
+check RepeatWrite SingleReceipt
+swift test --filter VaultTests

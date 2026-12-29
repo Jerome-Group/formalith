@@ -1,0 +1,21 @@
+---
+name: verify
+description: Build, launch and inspect the actual Formalith app, CLI and mobile companion. Select additional journeys by product change.
+---
+
+Start with the [feature map](../../../Verification/Journeys.md). Use disposable sources and an empty, local evidence folder. The app and every command use the same workspace.
+
+~~~sh
+bin/build release
+app="$PWD/dist/Formalith.app/Contents/MacOS/Formalith"
+evidence="$(mktemp -d)"
+bin/verify "$app" --desktop --evidence "$evidence/desktop"
+bin/verify "$app" --evidence "$evidence/headless"
+bin/verify "$app" --evidence "$evidence/control" --control
+~~~
+
+The first two runs must succeed. The control must reach the last comparison and fail with the saved assumption and the requested expired proposal. Inspect actions.jsonl for the actual build, workspace ID, desktop instance, selection, errors, receipt and reopening after the child exits. The runner removes its private workspace and leaves receipts behind. It never needs a provider. Repeat with the installed executable after an update.
+
+For interaction checks, use a temporary directory and start the packaged executable with `--workspace "$folder" init`, then `--gui "$folder"`. Address the visible writer by the instance UUID returned by `doctor`. Pass `--instance UUID` before the command. Use `select` for a record or anchor, `observe` for layout, `jobs` and `cancel ID` for running work. Inspect the actual window for rendering and focus. Quit this instance only. Reopen the same folder to inspect saved effects.
+
+On surprises, check doctor, selected tool paths, receipts, missing assets and conflicts first. Separate a missing dependency, stale driver expectation and product defect. Keep trace logs private. For live requests use synthetic inputs, the selected account and its authorized billing route. Record the actual response and trace separately from the preview. Update the map and affected checks when entry points change.
