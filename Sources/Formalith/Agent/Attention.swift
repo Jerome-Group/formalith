@@ -12,6 +12,8 @@ struct ContextAttention {
 
     struct Match {
         var score = 0
+        var matched = false
+        var strong = false
         var reasons: [String] = []
         var block: UUID?
         var unit: UUID?
@@ -70,6 +72,8 @@ struct ContextAttention {
             matched.formUnion(termsIn(project.proofTarget ?? ""))
         default: break
         }
+        result.matched = anchored || !matched.isEmpty
+        result.strong = anchored || !header.isEmpty || matched.count > 1
         if anchored {
             result.score += 30
             result.reasons.append("Same passage")
@@ -103,5 +107,5 @@ struct ContextAttention {
         return words.filter { (3...50).contains($0.count) }.map { String($0) }
     }
 
-    private static let common = Set("the and but this that with for from are where which does what why how when used show explain could would please can you using help answer first step about point our have into not these give just there then here start understand need proof example".split(separator: " ").map(String.init))
+    private static let common = Set("the and but this that with for from are where which does what why how when used show explain could would please can you using help answer first step about point our have into not these give just there then here start understand need proof example each either before after short paragraph draft drafts current cite full exact reading second tell same words edits".split(separator: " ").map(String.init))
 }

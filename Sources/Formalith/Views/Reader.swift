@@ -22,7 +22,7 @@ struct ReaderPage: View {
     @FocusState private var searching: Bool
     private var positionKey: String { desk.viewKey("page." + item.id.uuidString, goalID: desk.goal) }
     private var bookmarkKey: String { positionKey + ".passage" }
-    private var unit: SourceUnit? { source.units.last { reader.page >= $0.first && reader.page <= $0.last } }
+    private var unit: SourceUnit? { source.uniqueUnit(on: reader.page, preferred: desk.location.anchor?.unit) }
     private var marks: [Reference] {
         guard showMarks else { return [] }
         return desk.state.records(.annotation).compactMap { saved in
@@ -43,7 +43,7 @@ struct ReaderPage: View {
                 HStack(spacing: 0) {
                     if outline { unitList.frame(width: 175); Divider() }
                     ZStack(alignment: .top) {
-                        PDFSurface(reader: reader)
+                        PDFSurface(reader: reader, passageAction: act)
                             .onChange(of: readingFit, initial: true) { _, mode in reader.choose(mode) }
                             .onChange(of: marks, initial: true) { _, values in reader.updateMarks(values) }
                         if reader.document == nil && reader.error == nil { ProgressView().padding() }
@@ -60,17 +60,16 @@ struct ReaderPage: View {
                     HStack {
                         Label("Cited region · p. \(ref.page ?? reader.page)", systemImage: "viewfinder").foregroundStyle(Color.jade)
                         Spacer()
-                        Button("Reveal") { reader.show(ref) }
-                        Glyph("Clear cited region", "xmark") { reader.clearHighlight() }
+                        Button("Reveal") { reader.show(item.readingAnchor(ref)) }
+                        Glyph("Clear highlight", "xmark") { reader.clearHighlight() }
                     }.font(.callout).padding(.horizontal, 10).frame(height: 34).background(Color.chalk)
                 }
             } else if let loadedText {
                 PaperScroll {
                     Text(item.title).serif(26)
-                    MathPaper(loadedText, size: 15, reading: true) { _, quote in
-                        let ref = item.reference(page: 1, quote: quote)
-                        desk.clip = ref
-                        reader.selection = PageSelection(page: 1, quote: quote)
+                    MathPaper(loadedText, size: 15, reading: true) { _, quote, action in
+                        reader.selection = quote.isEmpty ? nil : PageSelection(page: 1, quote: quote)
+                        if let action { act(action) }
                     }
                 }
                 if reader.selection != nil { selectionBar }
@@ -78,32 +77,35 @@ struct ReaderPage: View {
         }
         .sheet(item: $transcript) { target in TranscriptionPanel(target: target) }
         .task(id: source.original) { await load() }
-        .onReceive(desk.focusSource) { ref in if ref.record == item.id { reader.show(ref) } }
-        .onChange(of: desk.location.anchor) { _, ref in if let ref, ref.record == item.id { reader.show(ref) } }
+        .onReceive(desk.focusSource) { ref in if ref.record == item.id { reader.show(item.readingAnchor(ref)) } }
+        .onChange(of: desk.location.anchor) { _, ref in if let ref, ref.record == item.id { reader.show(item.readingAnchor(ref)) } }
         .onChange(of: reader.focusedPassage) { _, ref in
             guard var bookmark = ref else { UserDefaults.standard.removeObject(forKey: bookmarkKey); return }
             bookmark.quote = ""
             bookmark.sourceTitle = nil
             if let data = try? Codec.encode(bookmark) { UserDefaults.standard.set(data, forKey: bookmarkKey) }
         }
-        .onChange(of: reader.page) { _, page in UserDefaults.standard.set(page, forKey: positionKey) }
-        .onChange(of: reader.selection) { _, pick in
-            if let pick, pick.image == nil { desk.clip = item.reference(page: pick.page, unit: unit?.id, quote: pick.quote, region: pick.region) }
+        .onChange(of: reader.page) { _, page in
+            UserDefaults.standard.set(page, forKey: positionKey)
+            desk.readingPages[item.id] = page
         }
     }
 
     private var tools: some View {
         HStack(spacing: 2) {
-            Glyph("Chapters and units", "list.bullet", active: outline) { outline.toggle() }
+            Glyph("Outline", "list.bullet", active: outline) { outline.toggle() }
             PDFControls(reader: reader)
+            if let printed = source.printedPages?[String(reader.page)] {
+                Text("Printed \(printed)").font(.caption).foregroundStyle(.secondary).help("Printed page")
+            }
             Divider().frame(height: 16).padding(.horizontal, 3)
             if space.width < 485 {
                 Menu {
                     ForEach(ReaderTool.allCases, id: \.self) { mode in
                         Button(mode.rawValue, systemImage: mode.symbol) { change(mode) }
                     }
-                } label: { Image(systemName: reader.tool.symbol) }
-                    .fixedSize().menuStyle(.borderlessButton).help("Selection tool")
+                } label: { MenuGlyph("Selection tool", reader.tool.symbol) }
+                    .fixedSize().menuStyle(.borderlessButton).help("Selection tool").accessibilityLabel("Selection tool")
             } else {
                 ForEach(ReaderTool.allCases, id: \.self) { mode in
                     Glyph(mode.rawValue, mode.symbol, active: reader.tool == mode) { change(mode) }
@@ -113,7 +115,7 @@ struct ReaderPage: View {
             if source.transcription(reader.page) != nil && space.width >= 550 {
                 Glyph("Read transcription", "text.viewfinder", active: true) { openText() }
             }
-            Glyph("Find on pages", "magnifyingglass", active: find) { find.toggle(); searching = find }.keyboardShortcut("f")
+            Glyph("Find text", "magnifyingglass", active: find) { find.toggle(); searching = find }.keyboardShortcut("f")
             Menu {
                 Button("Ask about this page") { capturePage(ask: true) }
                 Button("Copy page reference") { capturePage() }
@@ -133,9 +135,9 @@ struct ReaderPage: View {
                 Toggle("Show annotations", isOn: $showMarks)
                 Toggle("Include settled annotations", isOn: $showSettled).disabled(!showMarks)
                 Button("Source details") { desk.inspector = .details; desk.inspect = true }
-            } label: { Image(systemName: "ellipsis.circle").frame(width: 22) }
+            } label: { MenuGlyph("Page actions", "ellipsis.circle").frame(width: 22) }
                 .fixedSize().menuStyle(.borderlessButton).menuIndicator(.hidden)
-                .accessibilityLabel("Page actions").help("Page actions and other readings")
+                .accessibilityLabel("Page actions").help("Page actions")
                 .popover(isPresented: $addingUnit) { unitEditor }
         }.padding(.horizontal, 8).frame(height: 38).background(Color.margin.opacity(0.65))
     }
@@ -154,18 +156,18 @@ struct ReaderPage: View {
                     Image(nsImage: preview).resizable().scaledToFit().frame(maxWidth: 82, maxHeight: 45)
                 }
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Page \(pick.page)" + (pick.image == nil ? "" : " · Region")).subhead()
+                    Text(source.pageLabel(pick.page) + (pick.image == nil ? "" : " · Region")).subhead()
                     Text(pick.quote.nonempty ?? "Image selection").font(.callout).lineLimit(2)
                 }
             }
             Spacer()
-            Glyph("Keep as a reference", "paperclip") { useSelection { _ in desk.tell("Reference available in notes and links") } }
-            Glyph("Write a linked note", "note.text.badge.plus") {
-                useSelection { desk.noteFromReading($0, title: item.title) }
+            Button("Ask") { act(.ask) }.keyboardShortcut("j", modifiers: [.command, .shift])
+            PassageActions(perform: act) {
+                reader.selection = nil
+                reader.clearHighlight()
+                reader.view?.clearSelection()
+                reader.tool = .text
             }
-            Button("Annotate") { useSelection { desk.panel = .annotation($0) } }
-            Button("Ask") { useSelection { desk.askAbout($0) } }.buttonStyle(.borderedProminent).keyboardShortcut("j", modifiers: [.command, .shift])
-            Glyph("Clear selection", "xmark") { reader.selection = nil; reader.clearHighlight(); reader.view?.clearSelection(); reader.tool = .text }
         }.padding(.horizontal, 10).padding(.vertical, 9).background(Color.chalk)
     }
 
@@ -189,7 +191,7 @@ struct ReaderPage: View {
                 }
                 if source.units.isEmpty { Text("Define page ranges for chapters, sections or lectures.").font(.caption).foregroundStyle(.secondary) }
                 ForEach(source.units) { value in
-                    Button { reader.go(value.first) } label: {
+                    Button { desk.follow(item.reference(page: value.first, unit: value.id)) } label: {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(value.title).fontWeight(.medium).multilineTextAlignment(.leading)
                             Text(value.label).font(.caption).foregroundStyle(.secondary)
@@ -269,6 +271,10 @@ struct ReaderPage: View {
         }
     }
 
+    private func act(_ intent: PassageAction) {
+        useSelection { desk.perform(intent, on: $0) }
+    }
+
     private func useSelection(_ action: (Reference) -> Void) {
         desk.attempt {
             guard let value = reader.selection else { return }
@@ -278,9 +284,8 @@ struct ReaderPage: View {
             guard saved.record.content.source?.original == source.original else { throw Problem.message("The document changed. Select the passage again.") }
             var region = value.region
             if let bytes = value.image { region?.snapshot = try lib.vault.put(bytes) }
-            let unit = source.units.last { $0.first <= value.page && value.page <= $0.last }
+            let unit = source.uniqueUnit(on: value.page, preferred: desk.location.anchor?.unit)
             let ref = saved.reference(page: value.page, unit: unit?.id, quote: value.quote, region: region)
-            desk.clip = ref
             action(ref)
         }
     }
@@ -326,7 +331,8 @@ struct ReaderPage: View {
                     .flatMap { try? Codec.decode(Reference.self, $0) }
                     .flatMap { $0.record == item.id && $0.page == start ? item.readingLocation(for: $0) : nil }
                 let anchor = desk.location.anchor.flatMap { item.readingLocation(for: $0) } ?? stored
-                reader.load(data, page: start, anchor: anchor)
+                desk.readingPages[item.id] = anchor?.page ?? max(1, start)
+                reader.load(data, page: start, anchor: anchor.map(item.readingAnchor))
                 reader.updateMarks(marks)
             } else if ["txt","md","tex","csv","org","rst"].contains((source.filename as NSString).pathExtension.lowercased()) {
                 loadedText = String(data: data, encoding: .utf8)

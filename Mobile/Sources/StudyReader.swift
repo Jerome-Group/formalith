@@ -1,0 +1,248 @@
+import SwiftUI
+import WebKit
+
+struct StudyArticle: Equatable, Encodable {
+    let heading: String?
+    let subtitle: String?
+    let record: UUID
+    let revision: String
+
+    var placeKey: String { "studyPlace." + record.uuidString }
+}
+
+@MainActor @Observable
+final class ReadingOutline {
+    struct Item: Identifiable, Equatable {
+        let id: String
+        let title: String
+        let caption: String?
+        let nested: Bool
+    }
+
+    var items: [Item] = []
+    var active = ""
+    @ObservationIgnored weak var web: WKWebView?
+
+    func receive(_ body: Any, article: StudyArticle) {
+        if let values = body as? [[String: String]] {
+            items = values.compactMap { entry in
+                guard let id = entry["id"], let title = entry["title"] else { return nil }
+                return Item(id: id, title: title, caption: entry["caption"], nested: entry["nested"] == "yes")
+            }
+        } else if let place = body as? [String: Any], let id = place["id"] as? String,
+                  let fraction = place["fraction"] as? Double, (0...1).contains(fraction),
+                  items.contains(where: { $0.id == id }) {
+            if active != id { active = id }
+            UserDefaults.standard.set(["revision": article.revision, "id": id, "fraction": fraction], forKey: article.placeKey)
+        }
+    }
+
+    func excerpt() async -> String {
+        let text = try? await web?.callAsyncJavaScript("return visibleExcerpt()", contentWorld: .page)
+        return text as? String ?? ""
+    }
+
+    func jump(_ item: Item) {
+        active = item.id
+        web?.callAsyncJavaScript("goToSection(id, 0)", arguments: ["id": item.id], in: nil, in: .page, completionHandler: nil)
+    }
+}
+
+struct StudyReader: View {
+    @Environment(MobileWorkspace.self) private var workspace
+    let outline: ReadingOutline
+    @State private var showSheet = false
+    @State private var showSide = true
+    @Environment(\.horizontalSizeClass) private var width
+    let saved: Saved
+    let anchor: Reference?
+    let isHistory: Bool
+    let open: (InlineLink) -> Void
+    let select: (MathSelection?) -> Void
+
+    private var article: StudyArticle {
+        let title: String? = saved.kind == .conversation ? nil : saved.title
+        let version = isHistory ? "Saved version · " + saved.date.formatted(date: .abbreviated, time: .shortened) : nil
+        let summary = saved.kind == .conversation ? workspace.usage?.group(saved.id)?.totals.summary : nil
+        let caption = summary.map { "Chat · " + $0 }
+        return StudyArticle(heading: title, subtitle: version ?? caption, record: saved.id, revision: saved.revision)
+    }
+
+    private var parts: [MathPart] {
+        switch saved.record.content {
+        case .note(let note):
+            let blocks = note.blocks.filter { $0.text.nonempty != nil || $0.id == anchor?.block }
+            if blocks.isEmpty { return [MathPart("This note is empty. Use Edit to add a section.")] }
+            return blocks.map { MathPart($0).linking($0.inlineLinks, in: workspace.state) }
+        case .conversation(let chat):
+            if chat.turns.isEmpty { return [MathPart("Use Edit to save a question, or merge a copy from your Mac.")] }
+            return chat.turns.enumerated().map { index, turn in
+                var part = MathPart(turn.answer, label: "Question \(index + 1)", id: turn.id)
+                part.question = turn.question
+                if let entry = turn.recordedUsage {
+                    let value = UsageTotals(entry)
+                    part.usage = value.summary + " · " + value.splitLabel
+                }
+                part.stamp = turn.mode.rawValue + " · " + turn.date.formatted(date: .abbreviated, time: .shortened)
+                if turn.status != .finished || turn.answer.nonempty == nil {
+                    part.status = turn.provider.isEmpty && turn.answer.nonempty == nil ? "Saved question" : turn.status.rawValue.capitalized
+                }
+                return part.linking(turn.inlineLinks, changes: turn.changes, in: workspace.state)
+            }
+        default: return []
+        }
+    }
+
+    var body: some View {
+        GeometryReader { frame in
+            let wide = frame.size.width >= 1080
+            HStack(spacing: 0) {
+                if wide && showSide && outline.items.count > 1 {
+                    sections(showTitle: true)
+                        .frame(width: min(324, frame.size.width * 0.25))
+                        .background(Theme.paper)
+                    Divider()
+                }
+                MathText(parts: parts, anchor: anchor?.block, article: article, outline: outline, open: open, select: select)
+                    .background(Theme.card)
+            }
+            .toolbar {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if outline.items.count > 1 {
+                        Button("Contents", systemImage: "list.bullet") {
+                            if wide { showSide.toggle() } else { showSheet = true }
+                        }
+                    }
+                    if width != .compact {
+                        Menu { ReadingSizeControls() } label: {
+                            Label("Reading options", systemImage: "textformat.size")
+                        }
+                    }
+                    NavigationLink(value: Destination.related(saved)) {
+                        Label("Sources and connections", systemImage: "link")
+                    }
+                }
+            }
+        }
+        .sheet(isPresented: $showSheet) {
+            NavigationStack {
+                sections(showTitle: false)
+                    .background(Theme.paper)
+                    .navigationTitle("Contents")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showSheet = false } } }
+            }
+            .presentationDetents([.medium, .large])
+        }
+    }
+
+    private func sections(showTitle: Bool) -> some View {
+        ScrollViewReader { scroll in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 3) {
+                    if showTitle {
+                        Text("Contents").font(.system(.title2, design: .serif, weight: .semibold))
+                            .padding(.horizontal, 12).padding(.bottom, 12)
+                    }
+                    ForEach(outline.items) { item in
+                        let active = item.id == outline.active
+                        Button {
+                            outline.jump(item)
+                            showSheet = false
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                if let caption = item.caption {
+                                    Text(caption).font(.caption.weight(.semibold)).foregroundStyle(Theme.accent)
+                                }
+                                Text(item.title)
+                                    .font(item.nested ? .footnote : .subheadline.weight(.medium))
+                                    .lineLimit(item.nested ? 3 : 2)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .foregroundStyle(active ? Theme.accent : Theme.ink)
+                            .padding(.leading, item.nested ? 24 : 12).padding(.trailing, 12)
+                            .padding(.vertical, item.nested ? 8 : 11)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .background(active ? Theme.mist : Color.clear, in: RoundedRectangle(cornerRadius: 10))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(active ? .isSelected : [])
+                        .id(item.id)
+                    }
+                }
+                .padding(.horizontal, 12).padding(.vertical, 18)
+            }
+            .foregroundStyle(Theme.ink)
+            .onAppear { scroll.scrollTo(outline.active, anchor: .center) }
+            .onChange(of: outline.active) { _, id in scroll.scrollTo(id) }
+        }
+    }
+}
+
+struct StudyLinks: View {
+    @Environment(MobileWorkspace.self) private var workspace
+    let saved: Saved
+
+    var body: some View {
+        Page(maxWidth: 760) {
+            NavigationLink(value: Destination.map(saved.ref, saved.record.goals.first)) {
+                Label("Show map", systemImage: Shelf.map.icon)
+                    .frame(minHeight: 44)
+            }
+            if let tags = saved.record.tags.joined(separator: " · ").nonempty { Subtitle(tags) }
+            switch saved.record.content {
+            case .note(let note):
+                let sources = distinct(note.sources + note.blocks.flatMap(\.citations))
+                if !sources.isEmpty {
+                    SectionTitle("Cited passages")
+                    references(sources)
+                }
+                let premises = note.blocks.flatMap(\.premises)
+                if !premises.isEmpty {
+                    SectionTitle("Premises")
+                    ForEach(premises) { premise in
+                        Panel { ReferenceLink(reference: premise.current); Subtitle(premise.reason) }
+                    }
+                }
+            case .conversation(let chat):
+                if let origin = chat.origin {
+                    SectionTitle("Exploring from")
+                    ReferenceLink(reference: origin)
+                }
+                ForEach(Array(chat.turns.enumerated()), id: \.element.id) { index, turn in
+                    let passages = distinct([turn.passage, turn.annotation].compactMap { $0 } + (turn.companions ?? []))
+                    if !passages.isEmpty || !turn.context.isEmpty {
+                        Panel {
+                            SectionTitle("Question \(index + 1)")
+                            Subtitle(turn.question.clipped(160))
+                            references(passages)
+                            if !turn.context.isEmpty {
+                                DisclosureGroup("Saved context") { references(distinct(turn.context)) }
+                            }
+                        }
+                    }
+                }
+            default: EmptyView()
+            }
+            let related = workspace.state.links(for: saved.id)
+            if !related.isEmpty {
+                SectionTitle("Connections")
+                ForEach(related) { item in
+                    NavigationLink(value: Destination.record(item.id)) { EntryRow(saved: item) }.buttonStyle(.plain)
+                }
+            }
+        }
+        .navigationTitle("Sources and connections")
+        .toolbar { JumpButton(title: "Links") }
+    }
+
+    private func references(_ values: [Reference]) -> some View {
+        ForEach(values, id: \.self) { reference in ReferenceLink(reference: reference) }
+    }
+
+    private func distinct(_ values: [Reference]) -> [Reference] {
+        var seen = Set<Reference>()
+        return values.filter { seen.insert($0).inserted }
+    }
+}

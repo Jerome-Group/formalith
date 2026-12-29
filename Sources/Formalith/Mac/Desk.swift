@@ -5,8 +5,15 @@ import SwiftUI
 @MainActor
 final class Desk: ObservableObject {
     static let shared = Desk()
+    @Published var nearbyHost: NearbyHost?
     @Published var library: Library?
-    @Published var state = LibraryState()
+    @Published var state = LibraryState() {
+        didSet { updateUsage() }
+    }
+    @Published private(set) var usage: UsageReport?
+    private var usageTask: Task<Void, Never>?
+    private var usageObserver: AnyCancellable?
+    private var localReceipts: [UsageEntry]?
     @Published var navigation = NavigationSet() {
         didSet {
             if let library, navigation != oldValue, let data = try? Codec.encode(navigation) {
@@ -29,8 +36,16 @@ final class Desk: ObservableObject {
     @Published var panel: Panel?
     @Published var focusMessage = false
 
+    var starting: Bool { location.screen == .home && state.current.isEmpty }
+
+    func begin(_ kind: Kind) {
+        if kind == .conversation { newChat(expanded: true) }
+        else { panel = .create(kind) }
+    }
+
     func focusAgent() {
-        if selected?.kind != .conversation { inspect = true; inspector = .chat }
+        if !starting, selected?.kind != .conversation { inspect = true }
+        inspector = .chat
         focusMessage = true
     }
     @Published var notice: Notice?
@@ -49,21 +64,49 @@ final class Desk: ObservableObject {
         didSet { if let ref = replyingTo, !extraContext.contains(ref.record) { replyingTo = nil } }
     }
     @Published var excludedContext: Set<UUID> = []
+    @Published var readingPages = [UUID: Int]()
+
+    var openMaterial: Reference? {
+        guard access == .full, attachment == nil, extraContext.isEmpty, retryOf == nil, let item = selected,
+              !item.record.archived, !excludedContext.contains(item.id), !item.record.refers(to: excludedContext) else { return nil }
+        let anchor = location.anchor.flatMap { $0.record == item.id ? $0 : nil }
+        switch item.record.content {
+        case .source(let source):
+            guard source.pages > 0 else { return item.ref }
+            let page = min(max(1, readingPages[item.id] ?? anchor?.page ?? 1), source.pages)
+            return item.reference(page: page, unit: source.uniqueUnit(on: page, preferred: anchor?.unit)?.id)
+        case .note(let note):
+            let block = note.blocks.first { $0.id == activeBlock } ?? note.blocks.first { $0.id == anchor?.block }
+            return item.reference(block: block?.id)
+        case .project(let project):
+            return item.reference(file: anchor?.file ?? project.root, line: anchor?.line)
+        case .exercise, .result, .annotation: return item.ref
+        default: return nil
+        }
+    }
+
     var nextContext: ContextRequest {
-        ContextRequest(goal: goal, selection: attachment, chat: activeChat,
-                       additional: extraContext, excluded: excludedContext, companions: readAlong, question: composer.trimmed)
+        ContextRequest(goal: modelGoal, selection: attachment ?? openMaterial, chat: activeChat,
+                       additional: extraContext, excluded: excludedContext, companions: readAlong, question: composer.trimmed,
+                       fullWorkspace: access == .full)
     }
     var visibleReadings: [Reference] {
         let request = nextContext
         return readAlong.filter { !request.excludes($0.record) }
     }
     @Published var composer = ""
+    weak var transcript: ChatScroll.Probe?
+    var chatPositions: [UUID: ChatPosition] = [:]
+    var predictionCadence = PredictionCadence()
+    var retryOf: UUID?
     @Published var mode: TutorMode = .discuss
     @Published var additions: [Addition] = []
     var decisions: [UUID: CheckedContinuation<Bool, Never>] = [:]
-    @Published var access: AgentOptions.Access = .scoped
+    @Published var access = AgentOptions.defaultAccess
+    @Published var literature = false
     @Published var streaming: [UUID: String] = [:]
     @Published var activity: [UUID: String] = [:]
+    @Published var answering: [UUID: AnswerClock] = [:]
     @Published var jobs: [Job] = []
     @Published var installation: UUID?
     @Published var installationMessage = ""
@@ -74,6 +117,8 @@ final class Desk: ObservableObject {
     @Published var lastSync: Date?
     @Published var trust: Set<String> = []
     @Published var activeBlock: UUID?
+    @Published var highlight: Reference?
+    @Published var passagePrompt: PassagePrompt?
     @Published var clip: Reference?
     @Published var showWelcome = false
     var quitting = false
@@ -99,8 +144,10 @@ final class Desk: ObservableObject {
         return value
     }
     var writer: Writer?
-    var backStack: [Location] = []
-    var forwardStack: [Location] = []
+    var visibleMap: MapSnapshot?
+    var mapViews = [String: MapCamera]()
+    var backStack: [Visit] = []
+    var forwardStack: [Visit] = []
     private var timer: Task<Void, Never>?
     private var autosave: Task<Void, Never>?
     private var noticeTimer: Task<Void, Never>?
@@ -117,9 +164,37 @@ final class Desk: ObservableObject {
         return library
     }
 
+    private func updateUsage() {
+        usageTask?.cancel()
+        guard let id = library?.id else { usage = nil; return }
+        usageTask = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+            guard let self else { return }
+            let saved = state
+            let cached = localReceipts
+            do {
+                let (local, report) = try await Task.detached(priority: .utility) {
+                    let local = try cached ?? UsageJournal(id).read()
+                    return (local, UsageReport(state: saved, local: local))
+                }.value
+                guard !Task.isCancelled, library?.id == id else { return }
+                localReceipts = local
+                usage = report
+            } catch {
+                if !Task.isCancelled { usage = nil }
+            }
+        }
+    }
+
     func start() {
         guard initial else { return }
         initial = false
+        usageObserver = NotificationCenter.default.publisher(for: UsageJournal.changed).receive(on: RunLoop.main)
+            .sink { [weak self] notice in
+                guard let self, let workspace = self.library?.id, notice.object as? URL == UsageJournal(workspace).folder else { return }
+                self.localReceipts = nil
+                self.updateUsage()
+            }
         if let index = CommandLine.arguments.firstIndex(of: "--gui") {
             if CommandLine.arguments.indices.contains(index + 1) { open(URL(fileURLWithPath: CommandLine.arguments[index + 1])) }
         } else if let recent = Device.option("recentWorkspace") {
@@ -172,26 +247,36 @@ final class Desk: ObservableObject {
                 timer?.cancel()
                 saveArrangement()
                 writer = lease
+                stopNearby()
                 library = lib
+                usage = nil
+                localReceipts = nil
                 state = snapshot
                 announceCitations(snapshot, earlier: [])
                 announceEditions(snapshot.records(.source), onOpen: true)
                 epoch += 1
                 location = Location()
                 tabs = []
+                mapViews = [:]
                 backStack = []
                 forwardStack = []
                 panel = nil
                 composer = ""
                 attachment = nil
                 clip = nil
+                highlight = nil
+                passagePrompt = nil
                 extraContext = []
                 excludedContext = []
                 activeBlock = nil
+                readingPages = [:]
                 unsent = [:]
+                chatPositions = [:]
+                retryOf = nil
                 activeChat = nil
                 mode = .discuss
-                access = .scoped
+                access = AgentOptions.defaultAccess
+                literature = false
                 navigation = NavigationSet.load(workspace: lib.id)
                 loadArrangement(nil)
                 trust = []
@@ -419,6 +504,11 @@ final class Desk: ObservableObject {
             case "views":
                 return try .success(navigationCommand(args))
             case "select":
+                if request.arguments == ["select", "--map"] {
+                    visit(.map(nil))
+                    try await changeWindow("show")
+                    return try .success(["map": "workspace"])
+                }
                 let ref = try select(args)
                 try await changeWindow("show")
                 return try .success(["selection": ref.record.uuidString, "anchor": ref.locator])
@@ -432,7 +522,7 @@ final class Desk: ObservableObject {
             default: break
             }
             let service = CommandService(library: library, instance: writer.instance, owner: "desktop",
-                                         selection: location.screen.record, layout: display, fullScreen: fullScreen, windowVisible: windowVisible, jobs: jobs.map { $0.id.uuidString }, prepare: { [weak self] in
+                                         selection: location.screen.record, map: visibleMap, transcript: transcript?.snapshot, layout: display, fullScreen: fullScreen, windowVisible: windowVisible, jobs: jobs.map { $0.id.uuidString }, prepare: { [weak self] in
                 guard let self, !self.quitting, self.library === library else { throw CancellationError() }
                 try self.flush()
             })

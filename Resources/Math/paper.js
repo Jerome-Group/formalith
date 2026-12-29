@@ -61,13 +61,16 @@ function render(sections, size, reading, current) {
   const existing = new Map(Array.from(paper.children, item => [item.dataset.id || "", item]));
   const previous = paper.querySelector(".current")?.dataset.id;
   let target;
-  sections.forEach(({key, source}, index) => {
+  sections.forEach(({key, source, links}, index) => {
     const item = existing.get(key) || document.createElement("section");
     if (key) item.dataset.id = key;
     existing.delete(key);
-    if (item.source !== source) {
+    const signature = JSON.stringify(links);
+    if (item.source !== source || item.signature !== signature) {
+      item.signature = signature;
       item.source = source;
       try { item.innerHTML = md.render(source); } catch (_) { item.textContent = source; }
+      linkCitations(item, links, text => bridge("citation", { id: key, text }));
       for (const math of item.querySelectorAll(".katex")) math.title = "Option-click to copy LaTeX";
     }
     item.classList.toggle("current", !!key && current === key);
@@ -99,9 +102,25 @@ paper.addEventListener("click", event => {
   const id = event.target.closest("section")?.dataset.id;
   if (id && !window.getSelection()?.toString()) bridge(event.detail > 1 ? "edit" : "select", id);
 });
-paper.addEventListener("mouseup", () => {
+function selectedPassage() {
   const selection = window.getSelection();
-  const quote = selection?.toString().trim();
-  const id = selection?.anchorNode?.parentElement?.closest("section")?.dataset.id;
-  if (quote) bridge("quote", { id: id || "", quote });
+  if (!selection?.rangeCount || selection.isCollapsed) return {id: "", quote: ""};
+  const start = selection.anchorNode?.parentElement?.closest("section");
+  const end = selection.focusNode?.parentElement?.closest("section");
+  const range = selection.getRangeAt(0);
+  const text = range.cloneContents();
+  for (const node of text.querySelectorAll(".katex")) {
+    const formula = node.querySelector("annotation")?.textContent;
+    if (formula) node.replaceWith("$" + formula + "$");
+    else node.querySelector(".katex-mathml")?.remove();
+  }
+  for (const p of text.querySelectorAll("p,li,br,div,h1,h2,h3,tr")) p.after("\n");
+  const quote = (text.textContent || selection.toString()).trim();
+  return {id: start === end ? start?.dataset.id || "" : "", quote};
+}
+paper.addEventListener("mouseup", event => {
+  if (window.canSelectPassage && event.button === 0) bridge("quote", selectedPassage());
+});
+document.addEventListener("keyup", () => {
+  if (window.canSelectPassage) bridge("quote", selectedPassage());
 });

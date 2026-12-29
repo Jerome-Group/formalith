@@ -1,6 +1,25 @@
 import Foundation
 import SwiftUI
 
+struct AnswerClock {
+    let task: UUID
+    let start = ContinuousClock.now
+    var pause: ContinuousClock.Instant?
+    var waited = 0.0
+
+    mutating func resume() {
+        if let pause { waited += pause.duration(to: .now).inSeconds }
+        pause = nil
+    }
+
+    var label: String {
+        let now = ContinuousClock.now
+        let elapsed = start.duration(to: now).inSeconds
+        let active = max(0, elapsed - waited - (pause?.duration(to: now).inSeconds ?? 0))
+        return "\(Int(elapsed))s elapsed · \(Int(active))s active" + (pause == nil ? "" : " · Approval")
+    }
+}
+
 extension Desk {
     func newChat(expanded: Bool = false) {
         attempt {
@@ -17,18 +36,35 @@ extension Desk {
             guard let chat, chat.record.content.conversation?.turns.contains(turn) == true else {
                 throw Problem.message("Reopen the reply before starting another discussion.")
             }
-            let record = try Record.make(kind: .conversation, title: "New chat", goal: goal)
+            explore(chat.reference(block: turn.id), question: "")
+        }
+    }
+
+    func explore(_ ref: Reference, question: String, mode: TutorMode = .discuss) {
+        attempt {
+            try flush()
+            let source = try store().dereference(ref)
+            guard source.contains(ref), !excludedContext.contains(ref.record), !source.record.refers(to: excludedContext) else {
+                throw Problem.message("This passage is unavailable or excluded. Choose the passage again.")
+            }
+            let scope = access, exclusions = excludedContext
+            var record = try Record.make(kind: .conversation, title: "Explore · " + source.title.clipped(55), goal: goal)
+            record.content = .conversation(Dialogue(origin: ref, mode: mode))
             let created = try add(record, navigate: false)
-            chooseChat(created, expanded: selected?.kind == .conversation)
-            askAbout(chat.reference(block: turn.id), mode: .discuss)
+            visit(.item(created.id), goal: goal)
+            access = scope
+            excludedContext = exclusions
+            askAbout(ref, question, mode: mode)
         }
     }
 
     func chooseChat(_ item: Saved, expanded: Bool) {
-        switchChat(item.id, in: goal)
-        inspect = true
-        inspector = .chat
         if expanded { visit(.item(item.id)) }
+        else {
+            switchChat(item.id, in: goal)
+            inspect = true
+            inspector = .chat
+        }
         focusAgent()
     }
 
@@ -47,24 +83,29 @@ extension Desk {
         guard let text = (override ?? composer).nonempty else { return }
         attempt {
             try flush()
-            if chat == nil || chat?.record.belongs(to: goal) != true {
-                let new = try Record.make(kind: .conversation, title: "New chat", goal: goal)
-                activeChat = try add(new, navigate: false).id
-            }
+            let material = nextContext.selection
+            let idToOpen = try modelChat()
+            if location.screen == .home { visit(.item(idToOpen), goal: goal) }
             guard let chat, activity[chat.id] == nil else { throw Problem.message("Wait for this response, or start a separate conversation.") }
             var options = AgentOptions.load()
+            options.applyModels(workspace: try store().id, chat: chat.id, project: modelProject, goal: modelGoal)
             options.access = access
-            let question = Question(chat: chat.id, goal: goal, text: text, mode: mode, selection: attachment,
+            options.literature = literature
+            let question = Question(chat: chat.id, goal: goal ?? chat.record.goals.first, text: text, mode: mode, selection: material,
                                     additional: extraContext, excluded: excludedContext, annotate: annotate,
                                     replyingTo: annotate ? replyingTo : nil,
-                                    companions: visibleReadings, options: options)
+                                    companions: visibleReadings, options: options,
+                                    retryOf: chat.record.content.conversation?.turns.first { $0.id == retryOf && $0.question == text }?.id)
+            retryOf = nil
             let id = chat.id
             composer = ""
             extraContext = []
             excludedContext = []
             attachment = nil
-            access = .scoped
+            access = AgentOptions.defaultAccess
+            literature = false
             activity[id] = "Preparing context…"
+            answering[id] = AnswerClock(task: question.id)
             streaming[id] = ""
             let stream = StreamBuffer()
             let hooks = AgentHooks(progress: { message in
@@ -83,9 +124,22 @@ extension Desk {
             perform("Agent · " + text.clipped(48), record: id, finish: { [self] in
                 streaming[id] = nil
                 activity[id] = nil
+                answering[id] = nil
+                AccountModels.shared.refresh(force: true)
                 for request in additions where request.task == question.id { decide(request, allow: false) }
             }) { [self] library in
                 let answer = try await Session(library: library, hooks: hooks).ask(question)
+                if activeChat == id, goal == nil, let created = answer.conversation.record.goals.first,
+                   composer.isEmpty, attachment == nil, extraContext.isEmpty, excludedContext.isEmpty {
+                    if location.screen == .home || location.screen == .item(id) {
+                        visit(.item(created))
+                        chooseChat(answer.conversation, expanded: false)
+                    } else if let material, selected?.id == material.record,
+                              selected?.record.goals.contains(created) == true {
+                        visit(location.screen, goal: created, anchor: location.anchor)
+                        chooseChat(answer.conversation, expanded: false)
+                    }
+                }
                 if answer.conversation.id != id { tell("Response saved in \(answer.conversation.title)") }
                 if answer.turn.status == .failed { tell("Agent stopped · \(answer.turn.trace)") }
                 if answer.turn.status == .stale { tell("Context changed during this response") }
@@ -97,6 +151,7 @@ extension Desk {
         await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 guard !Task.isCancelled else { continuation.resume(returning: false); return }
+                if let id = answering.first(where: { $0.value.task == addition.task })?.key { answering[id]?.pause = .now }
                 additions.append(addition)
                 decisions[addition.id] = continuation
             }
@@ -106,6 +161,7 @@ extension Desk {
     }
 
     func decide(_ addition: Addition, allow: Bool) {
+        if let id = answering.first(where: { $0.value.task == addition.task })?.key { answering[id]?.resume() }
         additions.removeAll { $0.id == addition.id }
         decisions.removeValue(forKey: addition.id)?.resume(returning: allow)
     }

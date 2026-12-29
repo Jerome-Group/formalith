@@ -24,6 +24,7 @@ enum CLI {
     diff ID --from HASH [--to HASH] [--file NAME | --structured]
     versions ID | resolve ID --heads HASH,HASH (--text TEXT | --from JSON)
     replace ID --base HASH --from JSON | restore ID --base HASH --revision HASH
+    locate TEXT [--goal ID]
     receipt OPERATION_ID | context GOAL_ID [--question TEXT] | search QUERY [--literal] [--goal ID]
     import FILE [--goal ID] [--root FILE] [--type TYPE] | discover QUERY [--arxiv]
     discover QUERY [--arxiv] --keep DOI_OR_URL [--goal ID] [--pdf]
@@ -39,6 +40,7 @@ enum CLI {
       from compare. Push also requires --files JSON_ARRAY_OF_REVIEWED_PATHS.
     export ID NEW_DIRECTORY [--format original|json|bib|ris|pdf|reviewPDF|overleaf|bundle]
     Bundles include all inputs by default. Select files with --inputs JSON_ARRAY
+    predict DRAFT [--chat ID] [--mode MODE] [--goal ID] [--refine] [--model NAME] [--effort LEVEL]
     suggest ID --base HASH --offset UTF16 [--file NAME | --block ID] [--model NAME] [--effort LEVEL]
     transcribe SOURCE_ID --base HASH --page N [--through LAST | --text TEXT | --remove]
     annotate SOURCE_ID --page N [--quote TEXT] [--rect X,Y,WIDTH,HEIGHT] --text IDEA [--goal ID]
@@ -52,15 +54,15 @@ enum CLI {
     attempt EXERCISE_ID --base HASH [--text WORK] [--support independent|guided|solution|unspecified]
     Link a new note, project or exercise to --source ID [--revision HASH] [--block ID | --page N]
     On PDFs, --rect X,Y,WIDTH,HEIGHT uses points from the top left. --quote TEXT checks an exact passage.
-    lean-goals ID --base HASH --line N --column N [--file NAME] | ask CHAT_ID QUESTION [--source ID --page N]
-    ask options: --mode MODE [--annotate | --reply-to ANNOTATION --base HASH] --review --full --goal ID
-    ask and context: --step ID or --source ID [--revision HASH] [--unit ID --page N | --file NAME | --block ID]
+    lean-goals ID --base HASH --line N --column N [--file NAME] | ask CHAT_ID|new QUESTION [--source ID --page N]
+    ask options: [--model NAME] [--effort LEVEL] --mode MODE [--retry-of TURN] [--annotate | --reply-to ANNOTATION --base HASH] --review [--full | --scoped] [--literature] --goal ID
+    ask and context: --step ID or --source ID [--revision HASH] [--unit ID --page N | --printed LABEL | --file NAME | --block ID]
                      --include ID,ID --exclude ID,ID
     For one exchange in a fresh chat use --source CHAT_ID --block TURN_ID [--revision HASH]
-    trace CHAT_ID TURN_ID | review PROPOSAL_ID accept|decline --base HASH
+    trace CHAT_ID TURN_ID | review PROPOSAL_ID accept|decline --base HASH [--file-chat ID --chat-base HASH]
     window show|close|fullscreen|normal|fit | window WIDTH HEIGHT
-    select ID [--block ID | --file NAME --line N | --page N | --unit ID] [--bookmark]
-    views [VIEW_ID] | jobs | cancel JOB_ID | models
+    select ID [--block ID | --file NAME --line N | --page N | --unit ID] [--bookmark] [--map] | select --map
+    usage [--record ID] | views [VIEW_ID] | jobs | cancel JOB_ID | models [--account]
 
     Keep the operation ID for retry or receipt lookup. Both run and lean-goals execute the
     selected code on this Mac. Inspect the saved result state and diagnostics.
@@ -101,7 +103,7 @@ enum CLI {
                 }
                 return await CommandService(library: library, instance: UUID(), owner: "reader").handle(request)
             }
-            let reads = ["show", "versions", "diff", "list", "context", "reviews", "margins", "readings", "editions", "validate", "storage", "receipt", "history", "discover", "models", "trace"]
+            let reads = ["show", "versions", "diff", "list", "locate", "context", "reviews", "margins", "readings", "editions", "validate", "storage", "receipt", "history", "discover", "models", "usage", "trace"]
             if reads.contains(request.command) && !(request.command == "discover" && arguments.contains("--keep")) {
                 return await CommandService(library: library, instance: UUID(), owner: "reader").handle(request)
             }
@@ -109,7 +111,7 @@ enum CLI {
             defer { withExtendedLifetime(lease) {} }
             _ = try library.reconcile()
             let service = CommandService(library: library, instance: lease.instance)
-            guard ["run", "calculate", "fix-build", "ask", "lean-goals", "backup", "import", "suggest", "transcribe", "exchange", "working", "discover", "material", "merge"].contains(request.command) else {
+            guard ["run", "calculate", "fix-build", "ask", "lean-goals", "backup", "import", "suggest", "predict", "transcribe", "exchange", "working", "discover", "material", "merge"].contains(request.command) else {
                 return await service.handle(request)
             }
             let job = CommandJob(service, request)

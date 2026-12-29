@@ -2,13 +2,14 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum Shelf: String, CaseIterable, Identifiable {
-    case overview = "Overview", library = "Library", goals = "Goals", notes = "Notes"
+    case overview = "Overview", map = "Map", library = "Library", goals = "Goals", notes = "Notes"
     case projects = "Projects", conversations = "Conversations", results = "Results", workspace = "Workspace"
 
     var id: Self { self }
     var icon: String {
         switch self {
         case .overview: "square.grid.2x2"
+        case .map: "point.3.connected.trianglepath.dotted"
         case .library: "books.vertical"
         case .goals: "scope"
         case .notes: "note.text"
@@ -21,7 +22,7 @@ enum Shelf: String, CaseIterable, Identifiable {
 
     var kinds: [Kind] {
         switch self {
-        case .overview, .workspace: []
+        case .overview, .map, .workspace: []
         case .library: [.source, .subject]
         case .goals: [.goal]
         case .notes: [.note, .annotation, .exercise, .relation]
@@ -82,10 +83,10 @@ struct Page<Content: View>: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 26) { content }
+            VStack(alignment: .leading, spacing: 20) { content }
                 .frame(maxWidth: maxWidth, alignment: .leading)
-                .padding(.horizontal, 22)
-                .padding(.vertical, 24)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 16)
                 .frame(maxWidth: .infinity)
         }
         .background(Theme.paper.ignoresSafeArea())
@@ -99,7 +100,7 @@ struct Panel<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 13) { content }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(17)
+            .padding(14)
             .background(Theme.card, in: RoundedRectangle(cornerRadius: 15))
             .overlay { RoundedRectangle(cornerRadius: 15).strokeBorder(Theme.border, lineWidth: 1).allowsHitTesting(false) }
     }
@@ -111,7 +112,7 @@ struct SectionTitle: View {
     init(_ title: String) { self.title = title }
 
     var body: some View {
-        Text(title).font(.title2.weight(.semibold)).fontDesign(.serif)
+        Text(title).font(.title3.weight(.semibold)).fontDesign(.serif)
             .foregroundStyle(Theme.ink).accessibilityAddTraits(.isHeader)
     }
 }
@@ -140,6 +141,26 @@ enum Destination: Hashable {
     case record(UUID, Reference? = nil)
     case snapshot(Saved, Reference? = nil)
     case shelf(Shelf)
+    case map(Reference?, UUID?)
+    case choices(InlineLink)
+    case related(Saved)
+    case history(UUID)
+    case edges(root: Reference?, goal: UUID?, query: String, tentative: Bool, all: Bool)
+}
+
+@MainActor @Observable
+final class ReadingPath {
+    var pages = [Destination]()
+    var showNavigator = false
+    var excerpt: ReadingExcerpt?
+
+    func follow(_ link: InlineLink, in state: LibraryState) {
+        guard let target = link.resolved else { pages.append(.choices(link)); return }
+        let liveExercise = state.current[target.record]?.kind == .exercise &&
+            state.current[target.record]?.ref == target &&
+            state.conflicts[target.record] == nil && state.waiting[target.record] == nil
+        pages.append(.record(target.record, liveExercise ? nil : target))
+    }
 }
 
 struct RecordDraft: Identifiable {
@@ -168,7 +189,9 @@ struct Workbench: View {
     @Environment(\.scenePhase) private var phase
     @State private var shelf: Shelf? = .overview
     @State private var column: NavigationSplitViewColumn = .detail
-    @State private var path: [Destination] = []
+    @State private var columns: NavigationSplitViewVisibility = .automatic
+    @State private var browsingColumns: NavigationSplitViewVisibility?
+    @State private var path = ReadingPath()
     @State private var draft: RecordDraft?
     @State private var createWorkspace = false
     @State private var name = ""
@@ -177,7 +200,7 @@ struct Workbench: View {
 
     var body: some View {
         @Bindable var workspace = workspace
-        NavigationSplitView(preferredCompactColumn: $column) {
+        NavigationSplitView(columnVisibility: $columns, preferredCompactColumn: $column) {
             List(selection: $shelf) {
                 Section {
                     ForEach(Shelf.allCases.filter { $0 != .workspace }) { shelf in
@@ -196,7 +219,7 @@ struct Workbench: View {
             .navigationTitle("Formalith")
             .navigationSplitViewColumnWidth(min: 210, ideal: 240, max: 280)
         } detail: {
-            NavigationStack(path: $path) {
+            NavigationStack(path: $path.pages) {
                 Group {
                     if workspace.folder == nil {
                         Welcome(newWorkspace: { createWorkspace = true })
@@ -210,17 +233,44 @@ struct Workbench: View {
                         RecordRoute(id: id, reference: reference, edit: { draft = $0 })
                     case .snapshot(let saved, let reference):
                         EntryDetail(saved: saved, anchor: reference, isHistory: true, edit: { _ in })
+                    case .map(let ref, let goal):
+                        MobileMap(root: ref, goal: goal)
+                    case .choices(let link):
+                        CitationChoices(link: link)
+                    case .history(let id):
+                        HistoryPage(id: id)
+                    case .related(let saved):
+                        StudyLinks(saved: saved)
+                    case .edges(let root, let goal, let query, let tentative, let all):
+                        MapConnections(graph: MapGraph(state: workspace.state, root: root?.record, anchor: root,
+                                                       goal: goal, query: query, tentative: tentative, all: all))
                     case .shelf(let shelf):
                         ShelfPage(shelf: shelf, create: beginRecord, newWorkspace: { createWorkspace = true })
                     }
                 }
             }
         }
-        .onChange(of: shelf) { _, _ in path.removeAll() }
+        .environment(path)
+        .onChange(of: path.pages) { _, destinations in
+            let reading = destinations.contains { route in
+                switch route {
+                case .shelf: false
+                default: true
+                }
+            }
+            if reading, browsingColumns == nil {
+                browsingColumns = columns
+                columns = .detailOnly
+            } else if !reading, let browsingColumns {
+                columns = browsingColumns
+                self.browsingColumns = nil
+            }
+        }
+        .onChange(of: shelf) { _, _ in path.pages.removeAll() }
         .onChange(of: workspace.folder?.id) { _, _ in
             shelf = .overview
             column = .detail
-            path.removeAll()
+            path.pages.removeAll()
         }
         .onChange(of: phase) { _, value in
             if value == .active, workspace.folder != nil, !workspace.busy {
@@ -237,6 +287,19 @@ struct Workbench: View {
             switch response {
             case .success(let url): workspace.perform(transferAction, url: url)
             case .failure(let error): workspace.alert = error.localizedDescription
+            }
+        }
+        .sheet(item: $path.excerpt) { AskOnMac(excerpt: $0) }
+        .sheet(isPresented: $path.showNavigator) {
+            JumpList { destination in
+                path.showNavigator = false
+                if case .shelf(let target) = destination, target == .overview || path.pages.isEmpty {
+                    shelf = target
+                    column = .detail
+                    path.pages.removeAll()
+                } else if path.pages.last != destination {
+                    path.pages.append(destination)
+                }
             }
         }
         .sheet(item: $draft) { EditRecord(draft: $0).environment(workspace) }

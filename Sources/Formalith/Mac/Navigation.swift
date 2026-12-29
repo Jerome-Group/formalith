@@ -116,6 +116,8 @@ enum Inspector: String, CaseIterable, Codable {
 }
 
 enum Panel: Identifiable {
+    case usage(UUID?, request: UUID? = nil), nearby
+    case citation(InlineLink)
     case switcher(SwitcherScope)
     case edition(Saved, Source.EditionLink)
     case exchange(Saved?), request(Turn, AgentTrace)
@@ -133,6 +135,12 @@ struct Location: Hashable {
     var screen: Screen = .home
     var goal: UUID?
     var anchor: Reference?
+}
+
+struct Visit {
+    var destination: Location
+    var chat: UUID?
+    var inspector: Inspector
 }
 
 struct Job: Identifiable {
@@ -154,13 +162,38 @@ extension LibraryState {
     var reviewCount: Int { reviewSteps.count + proposals.count + conflicts.count + pending.count + citationReviews.count + pageReviews.count }
     func name(_ id: UUID?) -> String { id.flatMap { current[$0]?.title } ?? "All work" }
     func caption(_ ref: Reference) -> String {
+        if let saved = current[ref.record], saved.revision == ref.revision { return saved.caption(for: ref) }
         let name = ref.sourceTitle ?? current[ref.record]?.title ?? "Unavailable"
-        return [name, ref.locator.nonempty, ref.revision == current[ref.record]?.revision ? nil : ref.revision.shortDigest]
+        return [name, ref.locator.nonempty, available(ref) ? "Earlier version" : "Unavailable"]
             .compactMap { $0 }.joined(separator: " · ")
     }
 }
 
 extension Desk {
+    var attentionScreen: Screen {
+        if case .map = location.screen { return location.screen }
+        guard let selected, ![.proposal, .relation].contains(selected.kind), !selected.record.archived else { return .map(goal) }
+        return .map(selected.id)
+    }
+
+    private var here: Visit {
+        var destination = location
+        if let item = selected, let source = item.record.content.source, source.isPDF,
+           let page = readingPages[item.id], destination.anchor?.page != page {
+            destination.anchor = item.reference(page: page, unit: source.uniqueUnit(on: page)?.id)
+        }
+        return Visit(destination: destination, chat: activeChat, inspector: inspector)
+    }
+
+    private func restore(_ visit: Visit) {
+        navigate(visit.destination)
+        if visit.chat == nil || visit.chat.flatMap({ state.current[$0] })?.record.archived == false {
+            switchChat(visit.chat, in: goal)
+        }
+        inspector = visit.inspector
+        saveArrangement()
+    }
+
     func visit(_ screen: Screen, goal explicit: UUID? = nil, anchor: Reference? = nil) {
         var next = Location(screen: screen, goal: explicit ?? goal, anchor: anchor)
         if let id = screen.record, let item = state.current[id] {
@@ -169,8 +202,16 @@ extension Desk {
             else if explicit == nil && (!item.record.belongs(to: next.goal) || next.goal == nil) { next.goal = item.record.goals.first }
         }
         if screen == .home { next.goal = nil }
+        if case .map(let root) = screen {
+            let item = root.flatMap { state.current[$0] }
+            if item?.kind == .goal { next.goal = root }
+            else if item?.kind == .subject || root == nil { next.goal = nil }
+            else if next.goal == nil || item?.record.belongs(to: next.goal) != true {
+                next.goal = item?.record.goals.first
+            }
+        }
         if location != next {
-            backStack.append(location)
+            backStack.append(here)
             if backStack.count > 160 { backStack.removeFirst() }
             forwardStack.removeAll()
         }
@@ -179,14 +220,14 @@ extension Desk {
 
     func back() {
         guard let target = backStack.popLast() else { return }
-        forwardStack.append(location)
-        navigate(target)
+        forwardStack.append(here)
+        restore(target)
     }
 
     func forward() {
         guard let target = forwardStack.popLast() else { return }
-        backStack.append(location)
-        navigate(target)
+        backStack.append(here)
+        restore(target)
     }
 
     func close(_ screen: Screen) {
@@ -198,9 +239,13 @@ extension Desk {
     }
 
     private func navigate(_ next: Location) {
+        if next != location { highlight = nil }
         if next.goal != goal {
             saveArrangement()
             loadArrangement(next.goal)
+        }
+        if let ref = next.anchor, ref.record == next.screen.record, let page = ref.page {
+            readingPages[ref.record] = page
         }
         location = next
         if let id = next.screen.record, let item = state.current[id] {
@@ -217,11 +262,32 @@ extension Desk {
         remember()
     }
 
+    func openCitation(_ link: InlineLink) {
+        switch link.status(in: state) {
+        case .current:
+            if let target = link.resolved { follow(target) }
+        case .earlier:
+            guard let target = link.resolved else { return }
+            if let latest = state.readingLocation(target), latest.unit == target.unit,
+               let cited = try? store().dereference(target), cited.contains(target),
+               let source = cited.record.content.source, source == state.current[target.record]?.record.content.source {
+                follow(latest)
+            } else { follow(target) }
+        case .missing, .ambiguous: panel = .citation(link)
+        }
+    }
+
     func follow(_ ref: Reference, in goal: UUID? = nil) {
         if state.current[ref.record]?.revision == ref.revision {
             panel = nil
-            if ref.page != nil, sideDocument?.id == ref.record || location.screen.record == ref.record,
-               state.current[ref.record]?.record.content.source?.isPDF == true {
+            if ref.page != nil, sideDocument?.id == ref.record {
+                focusSource.send(ref)
+            } else if let page = ref.page, location.screen.record == ref.record, location.anchor == ref {
+                if readingPages[ref.record] != page {
+                    backStack.append(here)
+                    forwardStack.removeAll()
+                    readingPages[ref.record] = page
+                }
                 focusSource.send(ref)
             } else {
                 visit(.item(ref.record), goal: goal, anchor: ref)
@@ -229,6 +295,7 @@ extension Desk {
         } else {
             attempt {
                 let old = try store().dereference(ref)
+                guard old.contains(ref) else { throw Problem.message("This position is missing in the cited version.") }
                 panel = .previous(old, ref)
             }
         }

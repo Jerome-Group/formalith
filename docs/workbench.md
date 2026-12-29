@@ -34,12 +34,20 @@ A source PDF opens as one page on the 1728 pt laptop layout. On a 2560 pt displa
 
 ## Work through a difficult passage
 
-1. Create a goal and enter the target, notation and open questions. Add a subject if you want a second way to find it. Use the attention map to set importance for this goal. That setting also affects the order in which material enters a request.
+1. Choose **Ask**. Try “Use the chapter I have open. Create a goal and a plan in the author's order. Explain the first definition with a numerical example and save one exercise.” You can also create a goal by hand. Add notation and open questions when they matter.
 2. Import a paper, lecture notes or a book. Check the edition, pages and section boundaries. Put the relevant readings in your path. Group a lecture with a textbook section to use both in one sitting.
-3. Select a line in the reader, or draw around a diagram or a scanned formula. Save an idea or ask a question. On a scan, you can also transcribe a page on the Mac and correct the text while keeping the original image.
+3. Select text or draw around a diagram. Open the selection menu. Use **Why?** and **Ask here** for a short answer, choose an existing chat to prepare a question, or choose **Linked chat** to branch. Keep the answer as an annotation if useful. Selecting by itself leaves your draft alone.
 4. Choose **Teach** to follow the author's order. Try “Why do we introduce this object?” or “Show me where the second equality uses normality.” Choose **Hint** to leave the next step to you. A margin answer keeps the question and a link to the exchange. Reopen a settled question to continue it.
 5. Collect the useful passages, exchanges and computations in a study note. Keep a shared definition in a concept note. When another problem uses the same letter differently, attach that interpretation to the other goal.
 6. Revise the next reading when you discover a gap. Keep earlier work and mark what is still unclear. Exercises record attempts and the help you used. Reading a solution and reproducing it independently are different events.
+
+Follow a citation in the reply to its original edition, page, block or declaration. On a scan, transcribe a page and correct the text while keeping the original image. When the printed page differs from the PDF index, check both. Two sections can share a page. A choice of destinations means Formalith needs your help identifying the passage. An earlier version stays available when the current text changes.
+
+## Explore the attention map
+
+Open **Attention map** from the workspace, a goal or a document. Select a node to explore its neighbours. Use **Open** to read the work, the trail to move up and ⌘[ to return. Inspect the connection to see its reason. A tentative link suggests a possible connection. A required premise can trigger review when it changes. Raising importance for a goal also raises the item's priority when assembling context.
+
+Drag a node to place it and the background to pan. Use zoom, fit or **Reset positions** to change the view. Positions stay on this device. The arrow keys move focus, Return explores, ⌘Return opens, P toggles a pin and Escape returns focus to the centre.
 
 ## Check a claim after an assumption changes
 
@@ -57,11 +65,21 @@ When a source changes edition, review the cited pages alongside their originals.
 
 ## Direct the agent
 
-Each request starts scoped. Open **Context** to inspect the passages, additions and omissions. You can add one record or start a fresh conversation with a single earlier exchange. A new conversation carries the goal's working context and waits for a new task. **Full access** expands that request to the workspace. Running code needs separate care because it can use the permissions of your Mac account.
+Use one message for a combined request such as “Teach this and formalize the statement in Lean.” The mode is a preference. Return or ⌘Return sends and ⇧Return adds a line. Scroll up to read while an answer arrives. Pausing follow lets generation continue. **Stop** cancels work. Elapsed time includes waits for your approval. Active time excludes them.
 
-Authorized edits and study drafts save automatically. **Settings → Agent** has separate review options for edits and guided drafts. Conflict assistance starts off. An outdated proposal cannot replace a later edit. Use history to inspect or reverse a change against the version you are reviewing.
+**Full access** is the initial default for the open workspace. The current material and goal have priority. Open **Context** to inspect the passages and exclusions. You can attach one record or bring a single exchange into a fresh chat. Choose **Scoped** for a single request or set the device default in **Settings → Agent**. The next request returns to that default. Public literature lookup requires a separate choice. Running code needs permission and can use your Mac account's file and network access.
 
-After a reply, inspect **Run**, **Context**, **Actions** and **Requests** to distinguish the chosen model, the material prepared, the actions taken and the requests recorded. Keep complete receipts private. They can include selected text and images. Inline suggestions send a short excerpt and require explicit insertion. Automatic requests also require opting in for that document.
+Authorized edits and study drafts save automatically. **Settings → Agent** has separate review options for edits and guided drafts. Follow **Review** under a reply. Accept the parent subject or plan first. For a new plan you can file the starting chat with it. **Accepted** opens the saved revision. An outdated proposal cannot replace a later edit. Use history to inspect or reverse a change.
+
+## Models, suggestions and cost
+
+In **Settings → Agent**, refresh the model list or reset your choices. Codex starts with gpt-6.2-sol at medium effort when available. Use the model and effort menus in chat. A chat choice overrides the project, then goal, then device default. Reset a choice to inherit again. Inspect **Run**, **Context**, **Actions** and **Requests** after a reply to check what ran. Keep receipts private. They can include selected text and images.
+
+Chat completions and next steps start locally. Accept one to prepare your draft. Optional Codex refinement sends the draft, mode and up to two titles after a pause. It uses Luna low by default and skips hint prompts. For a writing suggestion, use ⌥⌘Return in an editor. It sends a short excerpt, uses Sol low by default on Codex and requires explicit insertion. Automatic editor suggestions require opting in for the document. Using an API key for writing or explicitly running `predict --refine` with the API selected can incur charges.
+
+Click a token count or open **Usage**. Check the chat, project, goal, subfield, subject or workspace. The same request can belong to several groups. A workspace counts it once. A reply includes model rounds surrounding tools. Cached reads and writes are part of input, and reasoning is part of output. A partial total can omit unreported tokens. Device records such as background suggestions can make a Mac total higher than a mobile copy.
+
+The US dollar figure estimates the [standard API equivalent](https://developers.openai.com/api/docs/pricing) at the date shown. It assumes 30-minute cache writes and prices a total with no split as uncached input. Unknown rates stay unpriced. Totals use unrounded values. A positive estimate below one cent displays as **< US$0.01**. Check your account for actual charges. Chat shows the remaining Codex allowance and reset time when reported.
 
 ## Compute, formalize and write
 
@@ -76,6 +94,8 @@ After a reply, inspect **Run**, **Context**, **Actions** and **Requests** to dis
 Create the workspace in Google Drive for desktop and keep its whole folder available offline on each Mac. On the second Mac, choose **Open Workspace** and select the same folder containing `workspace.json`. Tools, credentials, layout preferences and the disposable search index belong to each device.
 
 During a partial transfer, Formalith can open the last complete revision. **Review → Check folder** shows missing files and unresolved versions. Independent changes merge automatically. On an overlap, compare both versions and save a resolution. Keep private backups separate from exports. Even a backup for one goal can include linked records and older conversations.
+
+Conflict assistance is off by default. Enabling it in **Settings → Agent** lets you send the conflicting text and title for help. Ask without directions to review a draft. Clear directions can apply a resolution immediately when edit review is off. If a meaning is ambiguous, answer the question first. Compare again if another version arrives.
 
 On [iPhone or iPad](../Mobile/README.md), import a complete copy from Files. Merge and export explicitly when moving between devices.
 

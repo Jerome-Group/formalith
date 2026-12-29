@@ -1,5 +1,4 @@
 import Foundation
-import PDFKit
 import SwiftUI
 import Vault
 
@@ -62,6 +61,7 @@ enum Transfer: String, Identifiable {
 struct WorkspaceSession: Sendable {
     let folder: WorkspaceFolder
     let state: LibraryState
+    let usage: UsageReport
 }
 
 actor MobileDisk {
@@ -139,11 +139,11 @@ actor MobileDisk {
         case .source:
             let current = try requireLibrary()
             return try coordinated(url) { file in
-                let data = try Data(contentsOf: file)
-                guard let pdf = PDFDocument(data: data), pdf.pageCount > 0, !pdf.isLocked else {
-                    throw Problem.message("Choose an unlocked PDF with at least one page.")
+                guard file.pathExtension.lowercased() == "pdf",
+                      let record = try Catalog.importFile(file, into: current.vault).first else {
+                    throw Problem.message("Choose a PDF file.")
                 }
-                try savePDF(data, name: file.lastPathComponent, pages: pdf.pageCount, in: current)
+                try current.save(record)
                 return try activate(current)
             }
         }
@@ -210,13 +210,6 @@ actor MobileDisk {
         }
     }
 
-    func savePDF(_ data: Data, name: String, pages: Int, in library: Library) throws {
-        let title = URL(fileURLWithPath: name).deletingPathExtension().lastPathComponent
-        let digest = try library.vault.put(data)
-        let source = Source(filename: name, original: digest, provenance: "Imported from Files", pages: pages)
-        try library.save(Record(title: title.nonempty ?? "Untitled PDF", content: .source(source)))
-    }
-
     private func folder(for library: Library) -> WorkspaceFolder {
         let name = try? String(contentsOf: library.root.appendingPathComponent("name.txt"), encoding: .utf8)
         return WorkspaceFolder(id: library.id, name: name?.nonempty ?? "Workspace " + library.id.uuidString.prefix(8))
@@ -225,7 +218,7 @@ actor MobileDisk {
     private func activate(_ opened: Library, state: LibraryState? = nil) throws -> WorkspaceSession {
         let state = try state ?? opened.reconcile()
         library = opened
-        return WorkspaceSession(folder: folder(for: opened), state: state)
+        return WorkspaceSession(folder: folder(for: opened), state: state, usage: UsageReport(state: state, local: []))
     }
 
     private func requireLibrary() throws -> Library {
@@ -272,12 +265,42 @@ final class MobileWorkspace {
     var folder: WorkspaceFolder?
     var folders: [WorkspaceFolder] = []
     var state = LibraryState()
+    var usage: UsageReport?
     var busy = false
     var alert: String?
     var notice: String?
     var transfer: Transfer?
+    var nearbySession: NearbySession?
     private let preferences: UserDefaults
+    private(set) var recent: [UUID] = []
     private var started = false
+
+    private var recentKey: String { "opened." + (folder?.id.uuidString ?? "") }
+
+    func opened(_ item: Saved) {
+        guard folder != nil, state.current[item.id]?.revision == item.revision, !item.record.archived,
+              recent.first != item.id else { return }
+        recent = [item.id] + recent.filter { $0 != item.id }.prefix(7)
+        preferences.set(recent.map(\.uuidString), forKey: recentKey)
+    }
+
+    var continuing: [Saved] {
+        var candidates = recent.compactMap { state.current[$0] }.filter { !$0.record.archived }
+        let live = state.active.filter { item in
+            if let chat = item.record.content.conversation { return !chat.turns.isEmpty }
+            return [.goal, .source, .note, .exercise, .manuscript, .lean, .python, .sage, .notebook].contains(item.kind)
+        }
+        let distinct = [Kind.conversation, .goal, .source, .exercise, .note]
+        candidates += distinct.compactMap { kind in live.first { $0.kind == kind } }
+        candidates += live
+        var seen = Set<UUID>()
+        var items: [Saved] = []
+        for item in candidates where seen.insert(item.id).inserted {
+            items.append(item)
+            if items.count == 5 { break }
+        }
+        return items
+    }
     private let fixture: Bool
     private let verify: Bool
 
@@ -341,8 +364,12 @@ final class MobileWorkspace {
     }
 
     func accept(_ session: WorkspaceSession) {
+        let changed = folder != session.folder
+        if changed { nearbySession = nil }
         folder = session.folder
+        if changed { recent = preferences.stringArray(forKey: recentKey)?.compactMap(UUID.init(uuidString:)) ?? [] }
         state = session.state
+        usage = session.usage
         preferences.set(session.folder.id.uuidString, forKey: "activeWorkspace")
     }
 

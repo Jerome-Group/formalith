@@ -5,6 +5,7 @@ import Engines
 struct Preferences: View {
     @EnvironmentObject var desk: Desk
     @State private var category = "Agent"
+    @AppStorage("agent.access") private var access = AgentOptions.Access.full.rawValue
     @AppStorage("agent.review") private var review = false
     @AppStorage("agent.drafts") private var drafts = false
     @AppStorage("agent.merge") private var merge = false
@@ -45,14 +46,20 @@ struct Preferences: View {
     private var agent: some View {
         Group {
             ProviderSettings()
+            if desk.library != nil {
+                Button("Connect iPhone or iPad…") { desk.panel = .nearby }
+            }
             Divider()
             SectionTitle("Changes and permissions")
             Toggle("Review every suggested edit before applying", isOn: $review)
             Toggle("Review guided study drafts before filing", isOn: $drafts).disabled(review)
             Toggle("Offer agent assistance for unresolved sync conflicts", isOn: $merge)
-            Text("Conflict assistance sends the versions you select when you ask for a merge. Your edit review policy applies. Without review, a successful merge becomes the current version automatically.")
+            Text("Asking sends the conflicting text and title. Without directions you get a draft for review. With directions, a clear merge saves automatically unless edit review is on.")
                 .font(.callout).foregroundStyle(.secondary)
-            Text("Every task starts scoped. Opt in to full workspace access in the composer for a single request. No workspace setting grants access to outside folders or an unrestricted command prompt.")
+            Picker("Default workspace access", selection: $access) {
+                ForEach(AgentOptions.Access.allCases, id: \.self) { Text($0.rawValue).tag($0.rawValue) }
+            }.onChange(of: access) { _, value in desk.access = AgentOptions.Access(rawValue: value) ?? .scoped }
+            Text("Full access covers this workspace only. Scoped access asks before expanding the current context. Exclusions and review choices always apply. Running code needs permission. Enable public literature search separately for each request.")
                 .font(.callout).foregroundStyle(.secondary)
             LabeledText("Instructions for every agent on this Mac", $instructions, "Teaching preferences, notation or working style", lines: 3)
         }
@@ -157,10 +164,12 @@ private struct ProviderSettings: View {
     @AppStorage("agent.apiSuggestions") private var apiSuggestions = ""
     @AppStorage("agent.suggestionEffort") private var suggestionEffort = "low"
     @AppStorage("agent.effort") private var effort = ""
+    @AppStorage("editor.model") private var writing = ""
+    @AppStorage("editor.effort") private var writingEffort = "low"
     @State private var secret = ""
     @State private var status = ""
-    @State private var loading = false
-    @State private var models: [ProviderModel] = []
+    @ObservedObject private var account = AccountModels.shared
+    @AppStorage("composer.preview") private var predictions = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -181,75 +190,72 @@ private struct ProviderSettings: View {
                 Text("Uses your Codex CLI login and available models. If sign-in fails or your usage runs out, Formalith stops without switching to a paid key.")
                     .font(.callout).foregroundStyle(.secondary)
             }
+            let route = AgentOptions.load().route
+            let models = route == account.route ? account.catalog?.models ?? [] : []
+            let main = ModelPick(model: (api ? apiModel : model).nonempty, effort: api ? nil : effort.nonempty)
+            let preview = ModelPick(model: api ? apiSuggestions.nonempty ?? apiModel.nonempty : suggestions.nonempty ?? "gpt-6-luna",
+                                    effort: api ? nil : suggestionEffort.nonempty)
             HStack {
-                LabeledText("Main model", api ? $apiModel : $model, api ? "Model ID" : "Account default")
-                if !models.isEmpty {
-                    Menu("Choose") {
-                        ForEach(models, id: \.id) { entry in Button(entry.displayName) {
-                            if api { apiModel = entry.id } else { model = entry.id; effort = "" }
-                        } }
-                    }.fixedSize()
+                Text("Main").frame(width: 95, alignment: .leading)
+                ModelControls(label: "Main", choice: main.effective(in: models, route: route), models: models) { pick in
+                    if api { apiModel = pick.model ?? "" }
+                    else { model = pick.model ?? ""; effort = pick.effort ?? "" }
                 }
-            }
-            if !api {
-                let advertised = models.first { $0.id == model || (model.isEmpty && $0.isDefault) }
-                Picker("Reasoning effort", selection: $effort) {
-                    Text("Model default").tag("")
-                    ForEach(advertised?.efforts ?? ["low", "medium", "high", "xhigh"], id: \.self) { Text($0) }
-                }
+                Button("Reset") {
+                    if api { apiModel = "" } else { model = ""; effort = "" }
+                }.accessibilityLabel("Reset main")
             }
             HStack {
-                LabeledText("Suggestion model", api ? $apiSuggestions : $suggestions, "Use main model")
-                if !models.isEmpty {
-                    Menu("Choose") {
-                        ForEach(models, id: \.id) { entry in
-                            Button(entry.displayName) {
-                                if api { apiSuggestions = entry.id }
-                                else { suggestions = entry.id; suggestionEffort = entry.efforts.first ?? "" }
-                            }
-                        }
-                    }.fixedSize()
+                Text(api ? "Suggestions" : "Chat drafts").frame(width: 95, alignment: .leading)
+                ModelControls(label: "Suggestion", choice: preview.effective(in: models, route: route), models: models) { pick in
+                    if api { apiSuggestions = pick.model ?? "" }
+                    else { suggestions = pick.model ?? ""; suggestionEffort = pick.effort ?? "" }
                 }
+                Button("Reset") {
+                    if api { apiSuggestions = "" } else { suggestions = ""; suggestionEffort = "low" }
+                }.accessibilityLabel("Reset suggestions")
             }
-            if !api {
-                let picked = suggestions.isEmpty ? model : suggestions
-                let entry = models.first { $0.id == picked || (picked.isEmpty && $0.isDefault) }
-                Picker("Suggestion effort", selection: $suggestionEffort) {
-                    Text("Model default").tag("")
-                    ForEach(entry?.efforts ?? ["low", "medium", "high", "xhigh"], id: \.self) { Text($0) }
+            if api {
+                Text("API suggestions inherit the main API model until you choose one. This endpoint does not advertise reasoning levels.")
+                DisclosureGroup("Enter API model IDs") {
+                    LabeledText("Main", $apiModel, "Model ID")
+                    LabeledText("Suggestions", $apiSuggestions, "Use main model")
                 }
+            } else {
+                HStack {
+                    Text("Writing").frame(width: 95, alignment: .leading)
+                    let pick = ModelPick(model: writing.nonempty ?? "gpt-6.2-sol", effort: writingEffort.nonempty)
+                    ModelControls(label: "Writing", choice: pick.effective(in: models, route: route), models: models) {
+                        writing = $0.model ?? ""
+                        writingEffort = $0.effort ?? ""
+                    }
+                    Button("Reset") { writing = ""; writingEffort = "low" }.accessibilityLabel("Reset writing")
+                }
+                Text("Main resets to gpt-6.2-sol at medium when available, otherwise your Codex default. Chat choices override project, goal and device choices. Draft refinements use Luna low by default. Editor insertions use Sol low.")
+                Toggle("Refine draft suggestions with Codex after a pause", isOn: $predictions)
+                Text("By default, chat suggestions stay on this Mac. Refinement sends the draft, mode and up to two relevant titles. Hint requests stay local until you send them. Suggestions never run tools.")
             }
-            Text("Suggestions use a short excerpt from this file or note section, without chat history or tools. A 15-second timeout limits the wait. Insert each suggestion explicitly.")
-                .font(.callout).foregroundStyle(.secondary)
             HStack {
-                Button("Check account and list models") { load() }.disabled(loading)
-                if loading { ProgressView().controlSize(.small) }
+                Button("Refresh models") { account.refresh(force: true) }
+                Button("Usage") { desk.panel = .usage(nil) }
+                if account.loading { ProgressView().controlSize(.small) }
+                else if !models.isEmpty { Text("\(models.count) models available").foregroundStyle(.secondary) }
             }
+            if let failure = account.failure { Text(failure).foregroundStyle(Color.rust).textSelection(.enabled) }
             if !status.isEmpty { Text(status).font(.callout).foregroundStyle(.secondary).textSelection(.enabled) }
-        }.onChange(of: api) { _, _ in reset() }.onChange(of: address) { _, _ in reset() }
+        }.onAppear { account.refresh() }
+            .onChange(of: api) { _, _ in reset() }.onChange(of: address) { _, _ in reset() }
     }
 
-    private func reset() { secret = ""; models = []; status = "" }
+    private func reset() { secret = ""; status = ""; account.refresh(force: true, settling: true) }
     private func updateKey(remove: Bool) {
         desk.attempt {
             guard case .openAICompatible(let endpoint) = AgentOptions.load().route else { return }
             if remove { try ProviderKeychain().remove(for: endpoint) }
             else { try ProviderKeychain().save(secret, for: endpoint) }
             secret = ""
+            account.refresh(force: true)
             status = remove ? "Removed the key for this endpoint." : "Saved the key for this endpoint."
-        }
-    }
-    private func load() {
-        loading = true
-        let route = AgentOptions.load().route
-        Task {
-            defer { loading = false }
-            do {
-                let entries = try await ProviderClient(codexExecutable: Device.codex).models(for: route)
-                guard AgentOptions.load().route == route else { return }
-                models = entries
-                status = "\(entries.count) advertised models. Execution is confirmed on each successful turn."
-            } catch { status = error.localizedDescription }
         }
     }
 }

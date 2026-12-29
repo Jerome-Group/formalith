@@ -8,14 +8,44 @@ extension WorkspaceTools {
             throw Problem.message("Choose an available note kind and section role.")
         }
         let sources = [context.selection].compactMap { $0 } + (context.companions ?? [])
-        let block = Block(role: role, text: try arguments.requiredValue("text"), citations: sources, author: "Agent")
-        let note = Note(type: kind, originGoal: context.goal, blocks: [block], sources: sources, draft: true)
-        let record = Record(title: try arguments.requiredValue("title"), content: .note(note), goals: context.goal.map { [$0] } ?? [])
-        return try await describe(publish(record, reason: reason, role: "draft"))
+        var block = Block(role: role, text: try arguments.requiredValue("text"), citations: sources, author: "Agent")
+        block.inlineLinks = citations.bind(&block.text)
+        let note = Note(type: kind, originGoal: goalID, blocks: [block], sources: sources, draft: true)
+        let record = Record(title: try arguments.requiredValue("title"), content: .note(note), goals: goalIDs)
+        return try await saveDraft(record, reason: reason)
+    }
+
+    func bindPremise(_ input: ProviderJSON, reason: String) async throws -> String {
+        let target = try citations.exact(input.requiredValue("step"))
+        var ref = try citations.exact(input.requiredValue("premise"))
+        let item = try await read(target.record, reason: reason)
+        let source = try await read(ref.record, reason: reason)
+        guard let block = target.block, let step = item.record.content.note?.blocks.first(where: { $0.id == block }),
+              item.revision == target.revision, source.revision == ref.revision else {
+            throw Problem.message("Choose a current note section and premise. Read the latest versions first.")
+        }
+        if let part = source.record.content.note?.blocks.first(where: { $0.id == ref.block }) {
+            ref.quote = part.text.clipped(5000)
+        } else if source.record.content.source != nil, ref.page != nil {
+            ref = try library.pin(ref, rectangle: nil, quote: nil)
+        } else {
+            throw Problem.message("Use one exact note section or local source page as the premise.")
+        }
+        guard !step.premises.contains(where: { use in
+            let old = use.current
+            return old.record == ref.record && old.block == ref.block && old.unit == ref.unit && old.page == ref.page
+        }) else {
+            return "Already a premise for this step. " + describe(item)
+        }
+        try await require("Bind premise", item: item, path: block.uuidString, reason: reason, covered: false)
+        let record = try library.read().bindingPremise(to: item, block: block, reference: ref, reason: reason,
+                                                        requirement: input["requirement"].string)
+        let explanation = "Uses \(source.title). " + reason
+        return try await describe(publish(record, target: target, reason: explanation, role: "premise"))
     }
 
     func reviseReading(_ arguments: ProviderJSON) async throws -> String {
-        guard let goal = context.goal else { throw Problem.message("Choose a work goal first.") }
+        guard let goal = goalID else { throw Problem.message("Choose a work goal first.") }
         let reason = try arguments.requiredValue("why")
         let item = try await read(goal, reason: reason)
         let key = try arguments.recordID("step")
@@ -52,6 +82,14 @@ extension WorkspaceTools {
         let id = try arguments.recordID()
         let version = arguments["revision"].string
         let page = arguments["page"].string.flatMap(Int.init) ?? 1
+        if let pinned = home?.reading, pinned.record == id, available(id), let digest = pinned.sourceDigest,
+           version == nil || version == pinned.revision, changes[id] != nil {
+            let original = try library.dereference(pinned)
+            guard original.record.content.source?.original == digest, original.contains(pinned) else {
+                throw Problem.message("The original study edition is unavailable.")
+            }
+            return original
+        }
         if changes[id] == nil {
             let choices = ([context.selection].compactMap { $0 } + (context.companions ?? []).filter { $0.page == page })
                 .filter { $0.record == id && (version == nil || version == $0.revision) }

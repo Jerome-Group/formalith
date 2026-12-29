@@ -15,6 +15,11 @@ h1, h2, h3, h4, h5, h6 { margin: 1.15em 0 .3em; line-height: 1.23; letter-spacin
 h1 { font-size: 1.5em } h2 { font-size: 1.3em } h3 { font-size: 1.1em }
 strong { font-weight: 600 }
 ol, ul { padding-left: 1.55em } li + li { margin-top: .32em }
+button.citation { border: 0; margin: 0; padding: 0; background: none; cursor: pointer; font: inherit; text-align: inherit;
+  display: inline; max-width: 100%; overflow-wrap: anywhere; vertical-align: baseline; color: var(--accent);
+  text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 55%, transparent); text-underline-offset: 2px }
+button.citation:hover, button.citation:focus-visible { background: var(--tint); text-decoration-color: currentColor }
+button.citation.review { color: light-dark(#90441a, #ffb287); text-decoration-style: dotted }
 a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px }
 code { font: .88em/1.45 "SF Mono", Menlo, monospace; color: var(--accent); background: var(--tint); padding: .12em .25em; border-radius: 3px }
 pre { overflow: auto; padding: .72em; background: var(--tint); border-radius: 6px }
@@ -22,7 +27,7 @@ pre code { color: inherit; background: none; padding: 0; font-size: .84em }
 blockquote { border-left: 3px solid var(--rule); padding: .12em .85em; color: var(--muted) }
 hr { border: 0; border-top: 1px solid var(--rule) }
 table { display: block; overflow: auto; border-collapse: collapse; font-size: .96em }
-th,td { border: 1px solid var(--rule); padding: .24em .58em }
+th,td { border: 1px solid var(--rule); padding: .24em .58em; overflow-wrap: normal; hyphens: auto }
 .katex { font-size: 1.09em; overflow-wrap: normal }
 .katex-display { margin: 0; padding: .35em 0; overflow-x: auto; overflow-y: hidden }
 .katex-display > .katex { min-width: max-content; padding: 2px }

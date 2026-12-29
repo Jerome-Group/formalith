@@ -16,6 +16,16 @@ struct GoalPage: View {
     }
 
     var body: some View {
+        ScrollViewReader { reader in
+            page.onChange(of: desk.location.anchor, initial: true) { _, ref in
+                guard ref?.record == item.id, let key = ref?.block, goal.path.contains(where: { $0.id == key }) else { return }
+                section = "Path"
+                DispatchQueue.main.async { reader.scrollTo(key, anchor: .center) }
+            }
+        }
+    }
+
+    private var page: some View {
         PaperScroll {
             HStack {
                 Badge(goal.kind.rawValue)
@@ -30,6 +40,7 @@ struct GoalPage: View {
                 Button { desk.newChat() } label: { Label("New chat", systemImage: "bubble.left") }
             }
             TextField("Goal title", text: desk.binding(item, \.title), axis: .vertical).textFieldStyle(.plain).serif(28)
+            UsageLine(scope: item.id, title: "Goal")
             Picker("Sections", selection: $section) {
                 ForEach(["Overview", "Path", "Context", "Filing"], id: \.self) { Text($0) }
             }.pickerStyle(.segmented).labelsHidden()
@@ -82,11 +93,11 @@ struct GoalPage: View {
             }
             let children = desk.state.records(.goal).filter { $0.record.content.goal?.parent == item.id }
             if !children.isEmpty {
-                SectionTitle("Subgoals", children.count)
+                SectionTitle("Subgoals")
                 ForEach(children) { child in EntryRow(item: child, detail: child.record.text) }
             }
             HStack {
-                SectionTitle("Work in this goal", work.count)
+                SectionTitle("Work in this goal")
                 Spacer()
                 Button("Import…") { desk.chooseImport() }
                 NewMenu(kinds: [.note, .exercise, .manuscript, .lean, .notebook, .python, .sage])
@@ -175,7 +186,7 @@ struct GoalPage: View {
                             Button("Move down") { move(step.id, by: 1) }.disabled(index == goal.path.count - 1)
                             Divider()
                             Button("Remove step") { goal.path.removeAll { $0.id == step.id } }
-                        } label: { Image(systemName: "ellipsis") }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                        } label: { MenuGlyph("Step actions", "ellipsis") }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                     }
                     if editing == step.id {
                         LabeledText("Step", binding(step, \.title))
@@ -215,6 +226,12 @@ struct GoalPage: View {
                         }
                     }
                 }.tableSurface()
+                    .overlay {
+                        if desk.location.anchor?.block == step.id {
+                            RoundedRectangle(cornerRadius: 9).stroke(Color.jade, lineWidth: 1.2)
+                        }
+                    }
+                    .id(step.id)
             }
             HStack {
                 TextField("Add a step", text: $newStep).field().onSubmit { append() }
@@ -299,6 +316,7 @@ struct SubjectPage: View {
                 Button("Add subfield…") { desk.panel = .create(.subject) }
             }
             TextField("Subject", text: desk.binding(item, \.title)).textFieldStyle(.plain).serif(27)
+            UsageLine(scope: item.id, title: subject.parent == nil ? "Subject" : "Subfield")
             LabeledText("Overview", $subject.overview, lines: 2)
             RecordPicker(label: "Parent", entries: desk.state.records(.subject).filter { !desk.state.ancestry($0.id).contains(item.id) }, selection: $subject.parent)
             HStack {
@@ -315,7 +333,7 @@ struct SubjectPage: View {
                 }
             }
             let related = desk.state.active.filter { $0.record.subjects.contains(item.id) || $0.record.content.subject?.parent == item.id }
-            SectionTitle("Filed here", related.count)
+            SectionTitle("Filed here")
             LazyVStack {
                 ForEach(related) { record in EntryRow(item: record, detail: record.kind.label) }
             }

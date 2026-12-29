@@ -114,13 +114,23 @@ extension MobileDisk {
 
         let workspace = try await local.create("Verification")
         let data = await DemoPaper.make()
-        let pdf = root.appendingPathComponent("Paper.pdf")
+        let pdf = root.appendingPathComponent("Chapter 1 notes.pdf")
         try data.write(to: pdf)
         let imported = try await local.transfer(.source, url: pdf)
         guard let paper = imported.state.records(.source).first, case .source(let source) = paper.record.content,
               let original = source.original, source.pages == 2 else { throw Problem.message("Imported PDF was not admitted.") }
+        guard source.type == .lecture, source.units.first?.first == 1, source.units.last?.last == 2,
+              source.catalogEvidence?.contains(where: { $0.fields.contains("units") }) == true else {
+            throw Problem.message("Files lost the lecture type or reading units.")
+        }
         let admittedBytes = try await local.data(original)
         guard admittedBytes == data else { throw Problem.message("Offline PDF bytes changed.") }
+
+        let printed = await PaperPrinter(data: admittedBytes).render(.init(page: 2, width: 360, textHeight: 18, scale: 2))
+        guard let printed, let first = printed.pieces.first,
+              printed.original(at: CGPoint(x: first.box.midX, y: first.box.midY)) == first.source,
+              printed.pieces.allSatisfy({ $0.box.minX >= -0.01 && $0.box.maxX <= 360.01 && $0.box.maxY <= printed.height })
+        else { throw Problem.message("Reading view lost the link from a line to the original page.") }
 
         let captured = try await Self.captureRegion(data, paper: paper)
         let passage = captured.passage
@@ -141,6 +151,15 @@ extension MobileDisk {
         let initial = try await local.save(note, base: nil)
         guard let base = initial.state.current[note.id] else { throw Problem.message("Saved note is unavailable.") }
 
+        let map = MapGraph(state: initial.state, root: base.id)
+        let steps = map.displayed(.inside)
+        let focus = MapGraph(state: initial.state, root: paper.id)
+        guard steps.count == 2, steps.last?.ref.block == secondBlock(note),
+              focus.nodes.contains(where: { $0.item.id == stored.id && $0.connections.contains { $0.end == mark.passage } }) else {
+            throw Problem.message("The map lost the proof step or the annotated passage.")
+        }
+
+        try await Self.checkPractice(in: local)
         var project = try Record.make(kind: .manuscript, title: "Draft")
         if case .project(var value) = project.content {
             value.remarks.append(Project.Remark(file: value.root, line: 1, text: "private review comment"))
@@ -201,13 +220,35 @@ extension MobileDisk {
         }
 
         return [
-            "asset": original, "assetBytes": String(admittedBytes.count), "sourcePages": String(source.pages),
+            "sourceType": source.type.rawValue, "asset": original, "assetBytes": String(admittedBytes.count), "sourcePages": String(source.pages),
             "annotationQuote": passage.quote, "disjointNote": merged.record.text, "disjointTag": merged.record.tags.first ?? "",
             "annotationImageBytes": String(snapshot.count),
             "resolvedTitle": resolved.state.current[note.id]?.record.title ?? "", "historyCount": String(history.count),
             "cleanEntry": cleanSource.components(separatedBy: .newlines)[0],
+            "practiceLink": "Current exercise and earlier version after a hint",
             "negativeControl": "Overlapping title edits surfaced two heads"
         ]
+    }
+
+    @MainActor
+    private static func checkPractice(in disk: MobileDisk) async throws {
+        let path = ReadingPath()
+        var exercise = Exercise(prompt: "Count the lines", hints: ["Count nonzero vectors first."])
+        var record = Record(title: "Lines", content: .exercise(exercise))
+        let start = try await disk.save(record, base: nil)
+        guard let saved = start.state.current[record.id], let hint = exercise.nextHint else {
+            throw Problem.message("Missing exercise or first hint.")
+        }
+        let link = InlineLink(text: "Lines", label: "Exercise", targets: [saved.ref])
+        path.follow(link, in: start.state)
+        exercise.working.showHint(hint)
+        record.content = .exercise(exercise)
+        let updated = try await disk.save(record, base: saved.revision)
+        path.follow(link, in: updated.state)
+        guard path.pages == [.record(saved.id), .record(saved.id, saved.ref)],
+              updated.state.current[saved.id]?.record.content.exercise?.working.hints == [hint] else {
+            throw Problem.message("Opening a previous exercise lost the distinction between work and history.")
+        }
     }
 
     @MainActor

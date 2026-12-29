@@ -49,7 +49,7 @@ extension WorkspaceTools {
             let saved = try await publish(record, target: item.ref, reason: reason, role: "bibliography")
             return describe(saved) + "\nCitation key: " + key
         case "lean_goals", "run_project":
-            let code = project.language == .manuscript ? nil : project.files.keys.sorted().map { name in
+            let code = project.files.keys.sorted().map { name in
                 "\(name)\n" + (project.files[name]?.text ?? "[Binary attachment]")
             }.joined(separator: "\n\n")
             try await require("Run \(project.language.rawValue)", item: item, path: project.root, reason: reason,
@@ -84,13 +84,13 @@ extension WorkspaceTools {
             project.declaration = try input.requiredValue("declaration").trimmed
             project.proofTarget = try input.requiredValue("target").trimmed
         }
-        var record = Record(title: try input.requiredValue("title"), content: .project(project), goals: context.goal.map { [$0] } ?? [])
+        var record = Record(title: try input.requiredValue("title"), content: .project(project), goals: goalIDs)
         if let selection = context.selection {
             record.subjects = try library.dereference(selection).record.subjects
         }
         let covered = [.research, .edit].contains(mode) || (mode == .formalize && kind == .lean)
         if !covered && options.access == .scoped {
-            guard let id = context.selection?.record ?? context.goal else {
+            guard let id = context.selection?.record ?? goalID else {
                 throw Problem.message("Start an editing, research or formalization task to create this project.")
             }
             let source = try await read(id, reason: reason)

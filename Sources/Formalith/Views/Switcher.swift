@@ -73,7 +73,7 @@ struct Switcher: View {
             rows.append(Row(screen.symbol(desk.state), screen.title(desk.state), "View") { desk.visit(screen) })
         }
         for kind in Kind.creatable where kind != .conversation {
-            rows.append(Row(kind.symbol, "New \(kind.label)…", "Create") { desk.panel = .create(kind) })
+            rows.append(Row(kind.symbol, "New \(kind.label)…", "Create") { desk.begin(kind) })
         }
         rows.append(Row("sidebar.left", "Configure navigator") { desk.panel = .navigator })
         rows.append(Row("arrow.up.left.and.arrow.down.right", desk.focusMode ? "Exit focus" : "Focus document", "⇧⌘\\") { desk.focusMode.toggle() })

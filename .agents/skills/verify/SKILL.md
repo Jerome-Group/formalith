@@ -14,7 +14,7 @@ bin/verify "$app" --evidence "$evidence/headless"
 bin/verify "$app" --evidence "$evidence/control" --control
 ~~~
 
-The first two runs must succeed. The control must reach the last comparison and fail with the saved assumption and the requested expired proposal. Inspect actions.jsonl for the actual build, workspace ID, desktop instance, selection, errors, receipt and reopening after the child exits. The runner removes its private workspace and leaves receipts behind. It never needs a provider. Repeat with the installed executable after an update.
+The first two runs must succeed without a provider. The control must reach the last comparison and fail with “Assume only that H is a subgroup.” versus “Expired proposal”. Earlier failures invalidate the control. Inspect `actions.jsonl` for the actual build, workspace ID, citation and map, local prediction, window instance, stale edit, receipt replay, premise review, revision-specific exclusions and reopened history. The runner removes its private workspace. Repeat with the installed executable after an update.
 
 For interaction checks, use a temporary directory and start the packaged executable with `--workspace "$folder" init`, then `--gui "$folder"`. Poll `doctor` for up to 30 seconds until `owner` is `desktop` and `windowVisible` is true. Ignore temporary reader identities during launch. Use the desktop instance UUID for the rest of the drive. Pass `--instance UUID` before the command. Use `select` for a record or anchor, `observe` for layout, `jobs` and `cancel ID` for running work. Inspect the actual window for rendering and focus. Quit this instance only. Reopen the same folder to inspect saved effects.
 

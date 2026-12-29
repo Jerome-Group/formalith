@@ -307,6 +307,13 @@ final class ReaderController: NSObject, ObservableObject, @preconcurrency PDFVie
 
 final class CapturePDF: PDFView {
     weak var reader: ReaderController?
+    var passageAction: ((PassageAction) -> Void)?
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard let pick = reader?.selection, let passageAction else { return super.menu(for: event) }
+        return PassageAction.menu(copy: pick.quote, apply: passageAction)
+    }
+
     private var points: [CGPoint] = []
     private var startPage: PDFPage?
     private let stroke = CAShapeLayer()
@@ -385,6 +392,7 @@ final class CapturePDF: PDFView {
 
 struct PDFSurface: NSViewRepresentable {
     @ObservedObject var reader: ReaderController
+    var passageAction: ((PassageAction) -> Void)?
 
     func makeNSView(context: Context) -> CapturePDF {
         let view = CapturePDF()
@@ -401,13 +409,14 @@ struct PDFSurface: NSViewRepresentable {
     }
 
     func updateNSView(_ view: CapturePDF, context: Context) {
+        view.passageAction = passageAction
         if view.document !== reader.document {
             view.document = reader.document
             DispatchQueue.main.async { reader.layoutReady() }
         }
     }
 
-    static func dismantleNSView(_ view: CapturePDF, coordinator: Void) { view.reader?.disconnect(view) }
+    static func dismantleNSView(_ view: CapturePDF, coordinator: Void) { view.passageAction = nil; view.reader?.disconnect(view) }
 }
 
 struct ReadOnlyPDF: View {

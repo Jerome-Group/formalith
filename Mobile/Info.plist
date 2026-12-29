@@ -2,6 +2,9 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+  <key>NSLocalNetworkUsageDescription</key><string>Send a question and the passage you choose to Formalith on your Mac.</string>
+  <key>NSBonjourServices</key><array><string>_formalith._tcp</string></array>
+  <key>NSCameraUsageDescription</key><string>Scan a pairing code in Formalith on your Mac.</string>
   <key>CFBundleDisplayName</key><string>Formalith</string>
   <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
   <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>

@@ -112,9 +112,12 @@ struct EarlierPanel: View {
                             MathPaper(turn.question)
                             Divider()
                             Text(turn.provider.nonempty ?? "Agent").subhead()
-                            MathPaper(turn.answer, reading: true)
+                            MathPaper(turn.answer, reading: true, links: turn.inlineLinks)
                         }
-                    } else if !json && [.exercise, .note, .annotation].contains(version.kind) {
+                    } else if !json, let blocks = version.record.content.note?.blocks {
+                        MathPaper(sections: blocks.map { PaperSection(key: $0.id, source: $0.markdown, links: $0.inlineLinks) },
+                                  size: 14, current: ref.block)
+                    } else if !json && [.exercise, .annotation].contains(version.kind) {
                         MathPaper(value, reading: true)
                     } else {
                         Text(verbatim: value).textSelection(.enabled).font(.system(size: 12, design: .monospaced))
@@ -157,7 +160,7 @@ private struct ChangeLines: View {
                 } else {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 0) {
-                            ForEach(change.lines.indices, id: \.self) { index in row(change.lines[index]) }
+                            ForEach(change.lines.indices, id: \.self) { index in ChangeLine(line: change.lines[index]) }
                         }
                     }
                 }
@@ -174,7 +177,11 @@ private struct ChangeLines: View {
             }
     }
 
-    private func row(_ line: RevisionDiff.Line) -> some View {
+}
+
+struct ChangeLine: View {
+    let line: RevisionDiff.Line
+    var body: some View {
         let sign = line.before == nil ? "+" : line.after == nil ? "−" : " "
         let color = line.before == nil ? Color.jade : line.after == nil ? Color.rust : Color.clear
         return HStack(alignment: .firstTextBaseline, spacing: 9) {

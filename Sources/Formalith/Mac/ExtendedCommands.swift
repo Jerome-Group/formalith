@@ -13,6 +13,23 @@ extension CommandService {
         case "working": return try working(request, args: args, state: state)
         case "exchange":
             return try await exchange(request, args: args, goal: goal)
+        case "predict":
+            let chat = try args.option("chat").map(args.id)
+            let conversation = chat.flatMap { state.current[$0] }
+            let label = args.option("mode") ?? "Discuss"
+            guard let mode = TutorMode.allCases.first(where: { $0.rawValue.lowercased() == label.lowercased() }),
+                  chat == nil || conversation?.kind == .conversation else { throw Problem.message("Choose a chat and a valid mode.") }
+            var request = try contextRequest(args, state: state, goal: goal ?? conversation?.record.goals.first, chat: chat)
+            request.question = try args.argument(1)
+            let guide = ComposerGuide(workspace: library.id, state: state, request: request, mode: mode)
+            guard args.values.contains("--refine"), guide.canRefine else { return try .success(guide.local) }
+            var settings = AgentOptions.load()
+            settings.overrideSuggestions(model: args.option("model"), effort: args.option("effort"))
+            let result = try await SuggestionCache.shared.refine(guide, options: settings)
+            try await prepare()
+            let fresh = try ComposerGuide(workspace: library.id, state: library.read(), request: request, mode: mode)
+            guard fresh == guide else { throw Problem.message("The context changed. Try again.") }
+            return try .success(result)
         case "suggest":
             let target = try item()
             guard target.revision == (try args.required("base")), let offset = Int(try args.required("offset")) else {
@@ -20,18 +37,25 @@ extension CommandService {
             }
             let file = args.option("file") ?? target.record.content.project?.root
             let query = try InsertionRequest(item: target, file: file, block: args.option("block").map(args.id), offset: offset)
-            var settings = AgentOptions.load()
-            if let model = args.option("model") { settings.suggestionsModel = model }
-            if let effort = args.option("effort") { settings.suggestionEffort = effort }
-            let suggestion = try await query.complete(options: settings)
+            var settings = AgentOptions.load().forWriting()
+            settings.overrideSuggestions(model: args.option("model"), effort: args.option("effort"))
+            let suggestion = try await query.complete(options: settings, workspace: library.id, goal: goal)
             try await prepare()
             guard try library.get(target.id).revision == target.revision else {
                 throw Problem.message("The editor changed. Request a fresh suggestion.")
             }
             return try .success(suggestion)
         case "transcribe": return try await transcribe(request, args: args)
+        case "usage":
+            let report = try UsageReport(state: state, local: UsageJournal(library.id).read())
+            if let id = try args.option("record").map(args.id) ?? goal {
+                guard let group = report.groups.first(where: { $0.id == id }) else { throw Problem.message("No recorded usage for this item.") }
+                return try .success(group)
+            }
+            return try .success(report)
         case "models":
             let client = ProviderClient(codexExecutable: Device.codex)
+            if args.values.contains("--account") { return try await .success(client.catalog(for: AgentOptions.load().route)) }
             return try await .success(client.models(for: AgentOptions.load().route))
         case "editions":
             guard let book = try item().record.content.source else { throw Problem.message("Choose a source.") }
@@ -70,9 +94,14 @@ extension CommandService {
             let files = try Transfer(library: library).export(entry, to: folder, mode: mode, inputs: selection)
             return try .success(["files": files])
         case "ask":
-            let chat = try item()
-            guard chat.kind == .conversation else { throw Problem.message("Select a conversation.") }
-            var context = try contextRequest(args, state: state, goal: goal ?? chat.record.goals.first, chat: chat.id)
+            let fresh = try args.argument(1) == "new"
+            let id = fresh ? request.operation : try args.id(args.argument(1))
+            let chat = state.current[id]
+            guard fresh || chat?.kind == .conversation else { throw Problem.message("Select a conversation or use ask new.") }
+            if fresh, let chat, chat.record.content.conversation?.turns.first?.id != id {
+                throw Problem.message("This operation already identifies another record.")
+            }
+            var context = try contextRequest(args, state: state, goal: goal ?? chat?.record.goals.first, chat: id)
             var reply: Reference?
             if let token = args.option("reply-to") {
                 guard let item = try state.current[args.id(token)], let mark = item.record.content.annotation,
@@ -89,13 +118,22 @@ extension CommandService {
                 throw Problem.message("Unknown conversation mode.")
             }
             var options = AgentOptions.load()
+            let project = context.selection.flatMap { state.current[$0.record] }.flatMap { $0.record.content.project == nil ? nil : $0.id }
+            options.applyModels(workspace: library.id, chat: id, project: project, goal: context.goal,
+                                model: args.option("model"), effort: args.option("effort"))
+            if args.values.contains("--full") && args.values.contains("--scoped") {
+                throw Problem.message("Choose --full or --scoped.")
+            }
             if args.values.contains("--full") { options.access = .full }
+            if args.values.contains("--scoped") { options.access = .scoped }
+            options.literature = args.values.contains("--literature")
             if args.values.contains("--review") { options.reviewChanges = true }
-            let question = try Question(id: request.operation, chat: chat.id, goal: context.goal,
+            let question = try Question(id: request.operation, chat: id, goal: context.goal,
                                         text: args.argument(2), mode: mode, selection: context.selection,
                                         additional: context.additional, excluded: context.excluded,
-                                        annotate: reply != nil || args.values.contains("--annotate"), replyingTo: reply, companions: context.companions, options: options)
-            let answer = try await Session(library: library).ask(question)
+                                        annotate: reply != nil || args.values.contains("--annotate"), replyingTo: reply, companions: context.companions, options: options,
+                                        retryOf: args.option("retry-of").map(args.id))
+            let answer = try await Session(library: library).ask(question, createChat: fresh)
             return try .success(answer.turn)
         case "trace":
             let conversation = try item()
@@ -108,7 +146,15 @@ extension CommandService {
             guard value.revision == (try args.required("base")) else { throw Problem.message("The proposal changed.") }
             let choice = try args.argument(2)
             guard ["accept", "decline"].contains(choice) else { throw Problem.message("Specify accept or decline.") }
-            let applied = try library.review(value, accept: choice == "accept")
+            var fileChat: Reference?
+            if let id = try args.option("file-chat").map(args.id) {
+                guard choice == "accept", let chat = state.current[id],
+                      chat.revision == (try args.required("chat-base")) else {
+                    throw Problem.message("Accept a plan with the current revision of its starting chat.")
+                }
+                fileChat = chat.ref
+            }
+            let applied = try library.review(value, accept: choice == "accept", fileChat: fileChat)
             return try .success(RecordSummary(applied ?? library.get(value.id), full: true))
         default: throw Problem.message("Unknown command. See formalith help.")
         }
@@ -172,7 +218,8 @@ extension CommandService {
             try Set((args.option(name) ?? "").split(separator: ",").map { try args.id(String($0)) })
         }
         var request = try ContextRequest(goal: goal, chat: chat, additional: ids("include"), excluded: ids("exclude"),
-                                         question: args.option("question")?.trimmed ?? "")
+                                         question: args.option("question")?.trimmed ?? "",
+                                         fullWorkspace: args.values.contains("--full") || (!args.values.contains("--scoped") && AgentOptions.defaultAccess == .full))
         guard request.additional.isDisjoint(with: request.excluded),
               request.additional.allSatisfy({ id in
                   guard let value = state.current[id] else { return false }
@@ -199,7 +246,14 @@ extension CommandService {
             if let material = source.record.content.source {
                 let unit = try args.option("unit").map(args.id)
                 let first = material.units.first { $0.id == unit }?.first ?? 1
-                let page = Int(args.option("page") ?? String(first)) ?? 0
+                var page = Int(args.option("page") ?? String(first)) ?? 0
+                if let label = args.option("printed") {
+                    let matches = material.positions(printed: label)
+                    guard args.option("page") == nil, matches.count == 1 else {
+                        throw Problem.message("Printed page is missing or ambiguous. Choose one --page by PDF position.")
+                    }
+                    page = matches[0]
+                }
                 request.selection = source.reference(page: page, unit: unit)
             } else {
                 let name = args.option("file")
@@ -207,7 +261,7 @@ extension CommandService {
                 let section = source.record.content.note?.blocks.first { $0.id == block }
                 let attempt = source.record.content.exercise?.attempts.first { $0.id == block }
                 let answer = source.record.content.conversation?.turns.first { $0.id == block }
-                guard block == nil || section != nil || attempt != nil || (answer != nil && ["ask", "context"].contains(args.values.first ?? "")), name.map({ source.record.content.project?.files[$0] != nil }) ?? true else {
+                guard block == nil || section != nil || attempt != nil || (answer != nil && ["ask", "context", "predict"].contains(args.values.first ?? "")), name.map({ source.record.content.project?.files[$0] != nil }) ?? true else {
                     throw Problem.message("Choose an existing file, note block, exercise attempt or chat reply.")
                 }
                 request.selection = source.reference(block: block, file: name, quote: (section?.text ?? attempt?.summary ?? "").clipped(8000))

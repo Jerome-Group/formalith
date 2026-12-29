@@ -12,6 +12,7 @@ struct ShelfPage: View {
         Group {
             switch shelf {
             case .overview: overview
+            case .map: MobileMap(root: nil, goal: nil)
             case .workspace: settings
             default:
                 index
@@ -21,6 +22,7 @@ struct ShelfPage: View {
         .navigationTitle(shelf.rawValue)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if shelf != .map { JumpButton(title: shelf.rawValue) }
             if !shelf.create.isEmpty || shelf == .overview {
                 ToolbarItem(placement: .primaryAction) { createMenu }
             }
@@ -48,15 +50,17 @@ struct ShelfPage: View {
                 Label("On this device", systemImage: "externaldrive.fill")
                     .font(.footnote.weight(.semibold)).foregroundStyle(Theme.seafoam)
                 Text(workspace.folder?.name ?? "Formalith")
-                    .font(.system(.largeTitle, design: .serif, weight: .regular))
+                    .font(.system(.title, design: .serif, weight: .regular))
                     .foregroundStyle(Theme.cream).accessibilityAddTraits(.isHeader)
-                let goals = workspace.state.records(.goal).count
-                let sources = workspace.state.records(.source).count
-                Text("\(goals) \(goals == 1 ? "goal" : "goals")  ·  \(sources) \(sources == 1 ? "source" : "sources")")
-                    .font(.subheadline).foregroundStyle(Theme.seafoam)
+                NavigationLink(value: Destination.map(nil, nil)) {
+                    Label("Map", systemImage: "point.3.connected.trianglepath.dotted")
+                        .font(.headline).foregroundStyle(Theme.cream)
+                        .padding(.horizontal, 16).frame(minHeight: 44)
+                        .background(.white.opacity(0.12), in: Capsule())
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(24)
+            .padding(18)
             .background(alignment: .trailing) {
                 GeometryReader { proxy in
                     let width = proxy.size.width
@@ -80,8 +84,8 @@ struct ShelfPage: View {
             .clipShape(RoundedRectangle(cornerRadius: 18))
 
             VStack(alignment: .leading, spacing: 12) {
-                SectionTitle("Continue working")
-                let recent = workspace.state.active.filter { [.goal, .source, .note, .manuscript, .lean, .python, .sage, .notebook].contains($0.kind) }
+                SectionTitle("Continue reading")
+                let recent = workspace.continuing
                 if recent.isEmpty {
                     Panel {
                         Text("Start with a paper or a blank note.").font(.body)
@@ -91,20 +95,25 @@ struct ShelfPage: View {
                             .buttonStyle(.bordered)
                     }
                 } else {
-                    rows(Array(recent.prefix(5)))
+                    rows(recent)
                 }
             }
 
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 12)], alignment: .leading, spacing: 12) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 169), spacing: 12)], alignment: .leading, spacing: 12) {
                 ForEach([Shelf.library, .goals, .notes, .projects, .conversations, .results, .workspace]) { entry in
                     NavigationLink(value: Destination.shelf(entry)) {
-                        Panel {
-                            Glyph(name: entry.icon)
-                            Text(entry.rawValue).font(.subheadline.weight(.semibold))
-                        }
+                        Label(entry.rawValue, systemImage: entry.icon)
+                            .font(.subheadline.weight(.medium)).foregroundStyle(Theme.accent)
+                            .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+                            .padding(.horizontal, 12)
+                            .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
                     }
                     .buttonStyle(.plain)
                 }
+            }
+
+            if let usage = workspace.usage, usage.workspace.requests > 0 {
+                CostDisclosure(value: usage.workspace, title: "Workspace")
             }
 
             if !workspace.state.conflicts.isEmpty || !workspace.state.pending.isEmpty || !workspace.state.reviewSteps.isEmpty {
@@ -151,6 +160,10 @@ struct ShelfPage: View {
     private var settings: some View {
         Page {
             VStack(alignment: .leading, spacing: 12) {
+                if let usage = workspace.usage, usage.workspace.requests > 0 {
+                    SectionTitle("Workspace usage")
+                    CostDisclosure(value: usage.workspace)
+                }
                 SectionTitle("On this device")
                 Panel {
                     ForEach(workspace.folders) { folder in
@@ -170,6 +183,9 @@ struct ShelfPage: View {
                 }
             }
             VStack(alignment: .leading, spacing: 12) {
+                if workspace.nearbySession != nil {
+                    Button("Forget Mac pairing code") { workspace.nearbySession = nil }
+                }
                 SectionTitle("Workspace transfer")
                 Panel {
                     ForEach([Transfer.open, .receive, .send]) { action in
@@ -256,8 +272,8 @@ struct EntryRow: View {
         HStack(spacing: 12) {
             Glyph(name: saved.kind.glyph)
             VStack(alignment: .leading, spacing: 4) {
-                Text(saved.title).font(.headline).foregroundStyle(Theme.ink)
-                Text(descriptor).font(.subheadline).foregroundStyle(Theme.secondary).lineLimit(2)
+                Text(saved.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+                Text(descriptor).font(.footnote).foregroundStyle(Theme.secondary).lineLimit(2)
             }
             Spacer()
             Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.secondary)
@@ -276,8 +292,43 @@ struct EntryRow: View {
         case .goal(let goal): return [goal.kind.rawValue, goal.grouping.nonempty].compactMap { $0 }.joined(separator: " · ")
         case .note(let note): return note.type.rawValue + " note"
         case .result(let result): return result.action + " · " + result.state.rawValue.capitalized
-        case .conversation(let chat): return "\(chat.turns.count) saved \(chat.turns.count == 1 ? "turn" : "turns")"
+        case .conversation(let chat):
+            if let turn = chat.turns.last {
+                if chat.turns.count == 1 { return turn.mode.rawValue + " · " + turn.date.formatted(date: .abbreviated, time: .shortened) }
+                return turn.question.clipped(120)
+            }
+            return chat.origin?.quote.nonempty?.clipped(120) ?? "Saved exploration"
         default: return saved.kind.label
         }
     }
+}
+
+struct CostDisclosure: View {
+    let value: UsageTotals
+    var title: String?
+    var saved = true
+
+    var body: some View {
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Input \(count(value.input)) · output \(count(value.output))")
+                Text("Cached \(count(value.cached)) · writes \(count(value.writes)) · reasoning \(count(value.reasoning))")
+                Text("Requests \(value.requests) · tool calls \(value.tools) · retries \(value.retries)")
+                if saved { Text("Saved chats in this copy. Quick answers and background suggestions stay on the Mac.") }
+                Text("Standard API estimates in USD as of \(StandardRates.date). Actual charges unavailable. A dash means the provider gave no count.")
+                if value.estimatedSplits > 0 {
+                    Text("For missing splits the estimate assumes uncached input.")
+                }
+                if value.unpriced > 0 { Text("Some requests have no reported usage or known price.") }
+            }.font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 8)
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text((title.map { $0 + " · " } ?? "") + value.summary).fontWeight(.medium)
+                Text(value.splitLabel).foregroundStyle(.secondary)
+            }.font(.footnote.monospacedDigit())
+        }.tint(Theme.accent)
+    }
+
+    private func count(_ count: Int64?) -> String { count?.formatted() ?? "—" }
 }

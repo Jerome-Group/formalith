@@ -13,7 +13,7 @@ struct RecordRoute: View {
         Group {
             if let reference {
                 if let archived {
-                    EntryDetail(saved: archived, anchor: reference,
+                    EntryDetail(saved: archived, anchor: archived.readingAnchor(reference),
                                 isHistory: archived.revision != workspace.state.current[id]?.revision, edit: edit)
                 } else if detail.isEmpty {
                     ProgressView("Opening passage")
@@ -33,8 +33,14 @@ struct RecordRoute: View {
             guard let reference else { return }
             archived = nil
             detail = ""
-            do { archived = try await workspace.disk.exact(reference) }
-            catch { detail = error.localizedDescription }
+            do {
+                let item = try await workspace.disk.exact(reference)
+                guard item.contains(reference) else {
+                    detail = "The cited location is missing from its saved version."
+                    return
+                }
+                archived = item
+            } catch { detail = error.localizedDescription }
         }
     }
 }
@@ -77,18 +83,31 @@ struct EntryDetail: View {
     let anchor: Reference?
     let isHistory: Bool
     let edit: (RecordDraft) -> Void
-    @State private var versions: [Saved]?
-    @State private var historyVisible = false
+    @Environment(ReadingPath.self) private var path
     @State private var annotation: PassageDraft?
     @State private var selection: MathSelection?
+    @State private var outline = ReadingOutline()
+    @State private var expanded = false
+    @Environment(\.horizontalSizeClass) private var width
+
+    private var focus: UUID? { expanded ? nil : anchor?.block }
 
     var body: some View {
         Group {
             if case .source(let source) = saved.record.content, source.isPDF, let digest = source.original {
                 SourceReader(saved: saved, source: source, digest: digest, anchor: anchor)
+            } else if saved.kind == .note || saved.kind == .conversation {
+                StudyReader(outline: outline, saved: saved, anchor: anchor, isHistory: isHistory,
+                            open: { path.follow($0, in: workspace.state) }) { selection = $0 }
+                    .id(saved.revision)
             } else {
                 Page {
                     entryHeader
+                    if focus != nil {
+                        Button("Show full " + saved.kind.label.lowercased(), systemImage: "rectangle.expand.vertical") {
+                            expanded = true
+                        }
+                    }
                     entryBody
                     let links = workspace.state.links(for: saved.id)
                     if !links.isEmpty {
@@ -101,20 +120,30 @@ struct EntryDetail: View {
                 }
             }
         }
-        .navigationTitle(saved.title)
+        .onAppear { if !isHistory { workspace.opened(saved) } }
+        .navigationTitle(saved.kind == .note || saved.kind == .conversation ? saved.kind.label : saved.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            JumpButton(title: width == .compact ? "Go to" : workspace.folder?.name ?? saved.kind.label)
+            if width != .compact, saved.kind == .conversation || saved.kind == .note {
+                ToolbarItem(placement: .topBarTrailing) { ask }
+            }
             ToolbarItem(placement: .primaryAction) {
                 Menu {
+                    if width == .compact, saved.kind == .conversation || saved.kind == .note { ask }
+                    if width == .compact && (saved.kind == .note || saved.kind == .conversation) {
+                        Section("Reading size") { ReadingSizeControls() }
+                    }
                     if !isHistory && workspace.state.conflicts[saved.id] == nil {
                         Button("Edit", systemImage: "pencil") { edit(RecordDraft(record: saved.record, base: saved.revision)) }
                     }
-                    Button("Revision history", systemImage: "clock.arrow.circlepath") {
-                        historyVisible = true
-                        Task {
-                            do { versions = try await workspace.disk.history(saved.id) }
-                            catch { workspace.alert = error.localizedDescription }
+                    if !isHistory {
+                        NavigationLink(value: Destination.map(anchor ?? saved.ref, saved.record.goals.first)) {
+                            Label("Show map", systemImage: "point.3.connected.trianglepath.dotted")
                         }
+                    }
+                    NavigationLink(value: Destination.history(saved.id)) {
+                        Label("Revision history", systemImage: "clock.arrow.circlepath")
                     }
                     if let selection {
                         Button("Annotate selected text", systemImage: "highlighter") {
@@ -133,26 +162,29 @@ struct EntryDetail: View {
                 } label: { Label("Record actions", systemImage: "ellipsis.circle") }
             }
         }
+        .safeAreaInset(edge: .bottom) {
+            if let selection {
+                HStack(spacing: 25) {
+                    ask
+                    Button("Annotate", systemImage: "highlighter") {
+                        annotation = PassageDraft(passage: saved.reference(block: selection.block, quote: selection.quote))
+                    }
+                }
+                .font(.subheadline.weight(.medium))
+                .frame(maxWidth: .infinity, minHeight: 46).background(.regularMaterial)
+            }
+        }
         .sheet(item: $annotation) { AnnotationEditor(draft: $0).environment(workspace) }
-        .sheet(isPresented: $historyVisible) {
-            NavigationStack {
-                List {
-                    if let versions {
-                        ForEach(versions, id: \.revision) { version in
-                            NavigationLink(value: version) {
-                                VStack(alignment: .leading) {
-                                    Text(version.date.formatted(date: .abbreviated, time: .shortened))
-                                    Subtitle(version.author + " · " + version.revision.shortDigest)
-                                }
-                            }
-                        }
-                    } else { ProgressView("Reading history") }
+    }
+
+    private var ask: some View {
+        Button("Ask on Mac", systemImage: "bubble.left") {
+            if let selection { path.excerpt = ReadingExcerpt(saved, text: selection.quote) }
+            else {
+                Task {
+                    let text = await outline.excerpt()
+                    path.excerpt = ReadingExcerpt(saved, text: text)
                 }
-                .navigationDestination(for: Saved.self) { version in
-                    EntryDetail(saved: version, anchor: nil, isHistory: true, edit: { _ in })
-                }
-                .navigationTitle("Revision history")
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { historyVisible = false } } }
             }
         }
     }
@@ -160,7 +192,10 @@ struct EntryDetail: View {
     private var entryHeader: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label(saved.kind.label, systemImage: saved.kind.glyph).font(.subheadline.weight(.medium)).foregroundStyle(Theme.accent)
-            Text(saved.title).font(.system(.largeTitle, design: .serif)).accessibilityAddTraits(.isHeader)
+            Text(saved.title).font(.system(.title2, design: .serif)).accessibilityAddTraits(.isHeader)
+            if !isHistory, let group = workspace.usage?.group(saved.id) {
+                CostDisclosure(value: group.totals)
+            }
             if isHistory { Subtitle("Saved version · " + saved.date.formatted(date: .abbreviated, time: .shortened)) }
         }
     }
@@ -168,35 +203,9 @@ struct EntryDetail: View {
     @ViewBuilder
     private var entryBody: some View {
         switch saved.record.content {
-        case .note(let note):
-            let blocks = note.blocks.filter { $0.text.nonempty != nil }
-            if blocks.isEmpty { Subtitle("This note is empty. Use Edit to add a section.") }
-            else {
-                Panel {
-                    MathText(parts: blocks.map(MathPart.init), anchor: anchor?.block) { selected in
-                        if selection != selected { selection = selected }
-                    }
-                }
-            }
-            let sources = note.sources + note.blocks.flatMap(\.citations)
-            if !sources.isEmpty {
-                SectionTitle("Cited passages")
-                Panel {
-                    ForEach(Array(sources.enumerated()), id: \.offset) { _, source in ReferenceLink(reference: source) }
-                }
-            }
-            let premises = note.blocks.flatMap(\.premises)
-            if !premises.isEmpty {
-                SectionTitle("Premises")
-                Panel {
-                    ForEach(premises) { premise in
-                        ReferenceLink(reference: premise.current)
-                        Subtitle(premise.reason)
-                    }
-                }
-            }
+        case .note, .conversation: EmptyView()
         case .goal(let goal):
-            GoalReader(saved: saved, goal: goal, edit: edit)
+            GoalReader(saved: saved, goal: goal, focus: focus, edit: edit)
         case .source(let source):
             SourceMetadata(source: source)
             if let digest = source.original, !source.filename.isEmpty {
@@ -206,8 +215,6 @@ struct EntryDetail: View {
             ProjectReader(saved: saved, project: project, anchor: anchor)
         case .result(let run):
             ResultReader(result: run)
-        case .conversation(let chat):
-            ConversationReader(chat: chat)
         case .subject(let subject):
             if let code = subject.code.nonempty { Subtitle("MSC " + code) }
             if subject.overview.nonempty != nil { Panel { MathText(subject.overview) } }
@@ -235,35 +242,19 @@ struct EntryDetail: View {
                 ReferenceLink(reference: relation.to)
             }
         case .exercise(let exercise):
-            Panel {
-                MathText(exercise.prompt)
-                if let source = exercise.source { ReferenceLink(reference: source) }
-                if let draft = exercise.draft, draft.work.nonempty != nil {
-                    SectionTitle("Draft")
-                    MathText(draft.work)
-                }
-            }
-            if !exercise.hints.isEmpty {
-                DisclosureGroup("Hints") {
-                    ForEach(Array(exercise.hints.enumerated()), id: \.offset) { _, hint in MathText(hint) }
-                }
-            }
-            if exercise.solution.nonempty != nil { DisclosureGroup("Solution") { MathText(exercise.solution) } }
-            ForEach(exercise.attempts) { attempt in
-                Panel {
-                    Subtitle(attempt.date.formatted(date: .abbreviated, time: .shortened))
-                    Subtitle((attempt.support ?? .unspecified).label)
-                    if let question = attempt.question, question != exercise.prompt { MathText(question) }
-                    MathText(attempt.work)
-                    if let source = attempt.source, source != exercise.source { ReferenceLink(reference: source) }
-                    if attempt.feedback.nonempty != nil { MathText(attempt.feedback) }
-                }
-            }
+            Practice(saved: saved, exercise: exercise, focus: focus,
+                     current: !isHistory && anchor == nil && workspace.state.conflicts[saved.id] == nil)
         case .proposal(let proposal):
             Panel {
                 Subtitle(proposal.state.rawValue.capitalized)
                 MathText(proposal.explanation)
-                if proposal.change.nonempty != nil { Text(proposal.change).font(.body.monospaced()).textSelection(.enabled) }
+                if let premise = proposal.proposedPremise {
+                    SectionTitle("Required premise")
+                    ReferenceLink(reference: premise.reference)
+                    if let requirement = premise.requirement { MathText(requirement) }
+                } else if proposal.change.nonempty != nil {
+                    Text(proposal.change).font(.body.monospaced()).textSelection(.enabled)
+                }
                 if let target = proposal.target { ReferenceLink(reference: target) }
             }
         }
@@ -334,6 +325,7 @@ struct GoalReader: View {
     @Environment(MobileWorkspace.self) private var workspace
     let saved: Saved
     let goal: Goal
+    let focus: UUID?
     let edit: (RecordDraft) -> Void
 
     var body: some View {
@@ -350,7 +342,7 @@ struct GoalReader: View {
             SectionTitle("Learning path")
             Panel {
                 if let guidance = goal.guidance.nonempty { MathText(guidance) }
-                ForEach(goal.path) { milestone in
+                ForEach(goal.path.filter { focus == nil || focus == $0.id }) { milestone in
                     LabeledContent(milestone.title, value: milestone.stage.rawValue)
                     if let reason = milestone.reason.nonempty { Subtitle(reason) }
                     if let source = milestone.source { ReferenceLink(reference: source) }
@@ -388,48 +380,57 @@ struct GoalReader: View {
     }
 }
 
-struct ConversationReader: View {
-    let chat: Dialogue
+struct ResultReader: View {
+    @Environment(MobileWorkspace.self) private var workspace
+    let result: ResultRecord
+    @State private var basis: Reference?
 
-    var body: some View {
-        Subtitle("Saved conversation · " + chat.mode.rawValue)
-        if chat.turns.isEmpty {
-            Subtitle("Add a question using Edit, or merge a workspace copy from your desktop.")
-        }
-        ForEach(chat.turns) { turn in
-            Panel {
-                Subtitle(turn.date.formatted(date: .abbreviated, time: .shortened) + " · " + turn.mode.rawValue)
-                MathText(turn.question)
-                if let answer = turn.answer.nonempty {
-                    Divider()
-                    MathText(answer)
-                } else {
-                    Subtitle(turn.provider.isEmpty ? "Saved question" : turn.status.rawValue.capitalized)
-                }
-                if let passage = turn.passage { ReferenceLink(reference: passage) }
-                ForEach(Array((turn.companions ?? []).enumerated()), id: \.offset) { _, ref in ReferenceLink(reference: ref) }
-                if !turn.context.isEmpty {
-                    DisclosureGroup("Saved context") {
-                        ForEach(Array(turn.context.enumerated()), id: \.offset) { _, ref in ReferenceLink(reference: ref) }
-                    }
-                }
-            }
+    private var symbol: String {
+        switch result.state {
+        case .completed: "checkmark.circle"
+        case .incomplete, .failed: "exclamationmark.triangle"
+        case .cancelled: "stop.circle"
         }
     }
-}
-
-struct ResultReader: View {
-    let result: ResultRecord
 
     var body: some View {
-        Panel {
-            Text(result.action).font(.headline)
-            Subtitle(result.state.rawValue.capitalized + " · " + result.finished.formatted(date: .abbreviated, time: .shortened))
-            Subtitle(result.source)
-            if let input = result.input { ReferenceLink(reference: input) }
-            if let environment = result.environment.nonempty { LabeledContent("Environment", value: environment) }
+        VStack(alignment: .leading, spacing: 10) {
+            Label(result.action + " · " + result.state.rawValue.capitalized, systemImage: symbol)
+                .font(.headline)
+                .foregroundStyle(result.state == .completed ? Theme.accent : Theme.ink)
+            Subtitle(result.finished.formatted(date: .abbreviated, time: .shortened))
+            if let input = result.input {
+                NavigationLink(value: Destination.record(input.record, input)) {
+                    Label("Open " + (input.file ?? "saved input"), systemImage: "doc.text")
+                }
+                if workspace.state.current[input.record]?.revision != input.revision {
+                    Subtitle("This result used an earlier version of the project.")
+                }
+            }
+            if let basis {
+                SectionTitle("Informal claim")
+                ReferenceLink(reference: basis)
+            }
         }
-        if result.output.nonempty != nil { Panel { SectionTitle("Output"); resultText(result.output) } }
+        .task(id: result.input) {
+            basis = nil
+            guard result.action == "Lean check", let input = result.input else { return }
+            basis = try? await workspace.disk.exact(input).record.content.project?.basis
+        }
+        if let comparison = result.comparison {
+            Panel {
+                Label(comparison.matched ? "Matches prediction" : "Differs from prediction",
+                      systemImage: comparison.matched ? "equal.circle" : "notequal")
+                Text(comparison.condition)
+                Subtitle(comparison.observed)
+            }
+        }
+        if result.output.nonempty != nil {
+            Panel {
+                SectionTitle(result.action == "Lean check" ? "Observed check" : "Output")
+                resultText(result.readerOutput)
+            }
+        }
         if result.diagnostics.nonempty != nil { Panel { SectionTitle("Diagnostics"); resultText(result.diagnostics) } }
         if !result.files.isEmpty {
             Panel {
@@ -439,10 +440,26 @@ struct ResultReader: View {
                 }
             }
         }
+        if result.source.nonempty != nil {
+            DisclosureGroup("Source used") {
+                SourceListing(text: result.source)
+            }
+        }
+        if result.environment.nonempty != nil || result.readerOutput != result.output {
+            DisclosureGroup("Run details") {
+                if result.environment.nonempty != nil { resultText(result.environment) }
+                if result.readerOutput != result.output {
+                    SectionTitle("Original output")
+                    resultText(result.output)
+                }
+            }
+        }
     }
 
     private func resultText(_ text: String) -> some View {
-        Text(text).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
+        Text(verbatim: text).font(.system(.callout, design: .monospaced))
+            .textSelection(.enabled).lineSpacing(4).fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

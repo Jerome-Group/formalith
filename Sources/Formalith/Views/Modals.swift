@@ -5,6 +5,31 @@ struct Modal: View {
     var panel: Panel
     var body: some View {
         switch panel {
+        case .citation(let link):
+            VStack(alignment: .leading, spacing: 12) {
+                SheetTop(link.status(in: desk.state).rawValue)
+                Text(link.label).font(.headline)
+                if link.status(in: desk.state) == .ambiguous {
+                    ScrollView {
+                        ForEach(link.targets, id: \.self) { ref in
+                            if let item = try? desk.library?.dereference(ref), item.contains(ref) {
+                                Button { desk.follow(ref) } label: {
+                                    VStack(alignment: .leading) {
+                                        Text(item.caption(for: ref))
+                                        Text([item.record.content.source?.filename, item.date.formatted(), item.author]
+                                            .compactMap { $0 }.joined(separator: " · ")).font(.caption)
+                                    }.frame(maxWidth: .infinity, alignment: .leading).tableSurface()
+                                }.buttonStyle(.plain)
+                            } else { Text("Missing version").foregroundStyle(.secondary) }
+                        }
+                    }.frame(maxHeight: 320)
+                } else {
+                    Text("The cited version or location could not be found. Check the original link or refresh the workspace.")
+                    if let ref = link.resolved, ref.sourceDigest != nil, !desk.state.available(ref) { ReferenceButton(ref: ref) }
+                }
+            }.padding().frame(width: 460)
+        case .usage(let scope, let request): UsagePanel(scope: scope, request: request)
+        case .nearby: NearbyPanel()
         case .navigator: NavigatorSettings()
         case .switcher(let scope): Switcher(scope: scope)
         case .edition(let item, let link): EditionPanel(item: item, link: link)

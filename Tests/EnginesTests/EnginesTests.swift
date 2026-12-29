@@ -314,6 +314,16 @@ final class EnginesTests: XCTestCase {
         XCTAssertTrue(result.run.succeeded, result.run.standardError)
     }
 
+    func testLeanInspectionRetainsTheLastDiagnosticAfterClosingTheFile() async throws {
+        let (engine, project) = try lean()
+        let result = try await engine.inspectLean(source: """
+            theorem reverse_equality (p q : Nat) (h : p = q) : q = p := by
+              exact h.sy
+            """, project: project, line: 2, column: 13)
+        XCTAssertTrue(result.completions.contains { $0.label == "symm" })
+        XCTAssertTrue(result.diagnostics.contains { $0.severity == .error && $0.location?.line == 2 })
+    }
+
     func testLeanLanguageServerProvidesCompletionsForIncompleteSource() async throws {
         let (engine, project) = try lean()
         let source = "#check Nat.add_co"

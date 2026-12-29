@@ -77,12 +77,12 @@ struct NotebookPage: View {
                     }
                 }.fixedSize().menuStyle(.borderlessButton)
                 Spacer(minLength: 0)
-                Glyph("Move cell up", "arrow.up") { move(index, by: -1) }.disabled(index == 0)
-                Glyph("Move cell down", "arrow.down") { move(index, by: 1) }.disabled(index + 1 == notebook.cells.count)
+                Glyph("Move up", "arrow.up") { move(index, by: -1) }.disabled(index == 0)
+                Glyph("Move down", "arrow.down") { move(index, by: 1) }.disabled(index + 1 == notebook.cells.count)
                 Glyph("Delete cell", "trash") { editor = nil; mutate { $0.remove(index) } }
                 Glyph("Edit cell", "pencil", active: editor == index) { editor = editor == index ? nil : index }
                 if type == .code {
-                    Glyph("Run through this cell", "play.fill") { execute(index, kernel) }.disabled(working)
+                    Glyph("Run through", "play.fill") { execute(index, kernel) }.disabled(working)
                 }
             }
             if editor == index {

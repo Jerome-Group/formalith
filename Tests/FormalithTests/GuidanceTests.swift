@@ -22,6 +22,22 @@ final class GuidanceTests: XCTestCase {
         XCTAssertThrowsError(try request(.max))
     }
 
+    func testHintsStayInOrderThroughSavingAndContinuing() throws {
+        var exercise = Exercise(prompt: "Prove it", hints: ["", "Try a line", "Try a line", "Then a flag"])
+        XCTAssertEqual(exercise.nextHint, "Try a line")
+        exercise.working.showHint(try XCTUnwrap(exercise.nextHint))
+        exercise.working.work = "Count each nonzero vector."
+        let attempt = try exercise.submit()
+        XCTAssertEqual(attempt.support, .guided)
+        XCTAssertEqual(attempt.hints, ["Try a line"])
+        XCTAssertEqual(exercise.nextHint, "Try a line")
+        try exercise.resume(attempt)
+        XCTAssertEqual(exercise.nextHint, "Then a flag")
+        exercise.working.showHint(try XCTUnwrap(exercise.nextHint))
+        XCTAssertNil(exercise.nextHint)
+        XCTAssertFalse(exercise.working.available.contains(.independent))
+    }
+
     func testExerciseCarriesWorkAndKeepsUnopenedMaterialOutOfContext() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }

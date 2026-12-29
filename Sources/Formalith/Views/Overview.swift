@@ -15,34 +15,35 @@ struct Dashboard: View {
                     Text(desk.title).serif(32)
                 }
                 Spacer()
-                Button { desk.panel = .search } label: { Label("Search", systemImage: "magnifyingglass") }
-                Button { desk.chooseImport() } label: { Label("Import", systemImage: "square.and.arrow.down") }.buttonStyle(.borderedProminent)
+                if desk.display.center >= 635 {
+                    Button { desk.visit(.map(nil)) } label: { Label("Map", systemImage: "point.3.connected.trianglepath.dotted") }
+                    Button { desk.panel = .search } label: { Label("Search", systemImage: "magnifyingglass") }
+                }
+                Button { desk.chooseImport() } label: { Label("Import", systemImage: "square.and.arrow.down") }
+                Button { desk.focusAgent() } label: { Label("Ask", systemImage: "bubble.left") }.buttonStyle(.borderedProminent)
             }
-            if desk.state.current.isEmpty {
-                GettingStarted()
+            UsageLine(scope: nil, title: "Workspace")
+            if desk.state.reviewCount > 0 {
+                HStack {
+                    Image(systemName: "tray.2").foregroundStyle(Color.rust)
+                    Text("Review \(desk.state.reviewCount) \(desk.state.reviewCount == 1 ? "item" : "items")")
+                    Spacer()
+                    Button("Open review") { desk.visit(.inbox) }
+                }.tableSurface()
+            }
+            if spacious && !recent.isEmpty {
+                HStack(alignment: .top, spacing: 34) {
+                    VStack(alignment: .leading, spacing: 20) {
+                        goals
+                        QuickActions()
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 14) { history }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             } else {
-                if desk.state.reviewCount > 0 {
-                    HStack {
-                        Image(systemName: "tray.2").foregroundStyle(Color.rust)
-                        Text("Review \(desk.state.reviewCount) \(desk.state.reviewCount == 1 ? "item" : "items")")
-                        Spacer()
-                        Button("Open review") { desk.visit(.inbox) }
-                    }.tableSurface()
-                }
-                if spacious && !recent.isEmpty {
-                    HStack(alignment: .top, spacing: 34) {
-                        VStack(alignment: .leading, spacing: 20) {
-                            goals
-                            QuickActions()
-                        }.frame(maxWidth: .infinity, alignment: .leading)
-                        VStack(alignment: .leading, spacing: 14) { history }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                } else {
-                    goals
-                    history
-                    QuickActions()
-                }
+                goals
+                history
+                QuickActions()
             }
         }
     }
@@ -51,7 +52,7 @@ struct Dashboard: View {
         let goals = desk.state.records(.goal)
         if !goals.isEmpty {
             HStack {
-                SectionTitle("Work goals", goals.count)
+                SectionTitle("Work goals")
                 Spacer()
                 Button("New goal…") { desk.panel = .create(.goal) }.buttonStyle(.link)
             }
@@ -77,31 +78,6 @@ struct Dashboard: View {
     }
 }
 
-private struct GettingStarted: View {
-    @EnvironmentObject private var desk: Desk
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Start with a question").serif(23)
-            Text("A work goal keeps your sources, notation, open questions and progress together. Give it a name now or start reading a paper first.")
-                .foregroundStyle(.secondary).lineSpacing(4)
-            HStack {
-                Button("Create a goal…") { desk.panel = .create(.goal) }.buttonStyle(.borderedProminent)
-                Button("Find literature") { desk.visit(.discover) }
-            }
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
-            .background(Color.chalk, in: RoundedRectangle(cornerRadius: 12))
-        QuickActions()
-        Divider()
-        VStack(alignment: .leading, spacing: 12) {
-            Text("A worked example").subhead()
-            Text("When can we multiply cosets?").serif(22)
-            Text("Follow a premise from a short reading into a proof, change the assumption, then test a counterexample in SageMath. Includes a Lean theorem and a LaTeX manuscript.")
-                .foregroundStyle(.secondary).lineSpacing(4)
-            Button("Add the example to this workspace") { desk.addExample() }
-        }
-    }
-}
-
 private struct QuickActions: View {
     @EnvironmentObject var desk: Desk
     var body: some View {
@@ -109,7 +85,7 @@ private struct QuickActions: View {
             SectionTitle("Create")
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 132), spacing: 8)], spacing: 8) {
                 ForEach([Kind.note, .manuscript, .notebook, .lean, .exercise, .python, .sage, .conversation], id: \.self) { kind in
-                    Button { desk.panel = .create(kind) } label: {
+                    Button { desk.begin(kind) } label: {
                         Label(kind.label, systemImage: kind.symbol).frame(maxWidth: .infinity, alignment: .leading)
                     }.controlSize(.large)
                 }

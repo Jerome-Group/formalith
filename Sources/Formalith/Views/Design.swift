@@ -51,6 +51,26 @@ extension View {
     }
 }
 
+struct MenuGlyph: View {
+    let title: String
+    let symbol: String
+
+    init(_ title: String, _ symbol: String) {
+        self.title = title
+        self.symbol = symbol
+    }
+
+    var body: some View {
+        Label {
+            Text(title)
+        } icon: {
+            if let image = NSImage(systemSymbolName: symbol, accessibilityDescription: title) {
+                Image(nsImage: image)
+            }
+        }.labelStyle(.iconOnly).accessibilityLabel(title).help(title)
+    }
+}
+
 struct Glyph: View {
     var text: String
     var name: String
@@ -156,7 +176,7 @@ struct ItemMenu: View {
     let item: Saved
     var body: some View {
         Button("Open") { desk.visit(.item(item.id)) }
-        if [.goal, .subject].contains(item.kind) { Button("Show attention map") { desk.visit(.map(item.id)) } }
+        if ![.proposal, .relation].contains(item.kind) { Button("Show attention map") { desk.visit(.map(item.id)) } }
         Button("Include in next question") { desk.extraContext.insert(item.id); desk.inspect = true; desk.inspector = .chat }
         Button("Link to…") { desk.panel = .connect(item.ref) }
         Button("Copy record ID") { copyString(item.id.uuidString) }
@@ -175,7 +195,7 @@ struct ReferenceButton: View {
         if let digest = ref.sourceDigest, !desk.state.available(ref) {
             VStack(alignment: .leading, spacing: 5) {
                 Label(desk.state.caption(ref), systemImage: "icloud.slash").lineLimit(2).foregroundStyle(Color.rust)
-                Text("Original unavailable · " + digest.shortDigest).font(.caption)
+                Text("Original unavailable").font(.caption)
                 Button("Restore exact copy…") { desk.restoreOriginal(ref) }.buttonStyle(.link)
             }.help(digest)
         } else {
@@ -187,9 +207,9 @@ struct ReferenceButton: View {
                     let target = moved ? " → \(location?.locator ?? "")" : ""
                     Label(desk.state.caption(ref) + target, systemImage: "arrow.up.left")
                         .font(.callout).lineLimit(2).multilineTextAlignment(.leading)
-                }.buttonStyle(.link).help(ref.quote.nonempty ?? ref.revision)
+                }.buttonStyle(.link).help(ref.quote.nonempty ?? "Open reference")
                 if moved {
-                    Glyph("Open exact original", "clock.arrow.circlepath") { desk.follow(ref) }
+                    Glyph("Open original", "clock.arrow.circlepath") { desk.follow(ref) }
                 } else if let link, link.route == .choose, let item = desk.state.current[ref.record] {
                     Glyph("Compare editions", "rectangle.split.2x1") { desk.panel = .edition(item, link) }
                 }

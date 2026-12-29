@@ -43,6 +43,7 @@ private final class ApplicationDelegate: NSObject, NSApplicationDelegate {
         let desk = Desk.shared
         switch notification.name {
         case NSWindow.willCloseNotification:
+            desk.stopNearby()
             desk.launchPresentationPending = false
             desk.fullScreenTransitionDeadline = nil
             return
@@ -80,6 +81,7 @@ private final class ApplicationDelegate: NSObject, NSApplicationDelegate {
             alert.addButton(withTitle: "Stop and Quit")
             guard alert.runModal() == .alertSecondButtonReturn else { return .terminateCancel }
         }
+        desk.stopNearby()
         desk.quitting = true
         desk.stopEditors()
         guard !desk.jobs.isEmpty || ProjectSession.hasWorkers else { return .terminateNow }
@@ -125,6 +127,8 @@ private struct DeskCommands: Commands {
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
             Button("Show Workspace") { openWindow(id: "desk") }.keyboardShortcut("1")
+            Button("Connect iPhone or iPad…") { openWindow(id: "desk"); desk.panel = .nearby }
+                .disabled(desk.library == nil)
             Button("New Workspace…") { desk.choose(create: true) }
             Button("Open Workspace…") { desk.choose(create: false) }.keyboardShortcut("o", modifiers: [.command, .shift])
             Divider()
@@ -132,7 +136,7 @@ private struct DeskCommands: Commands {
             Button("New Chat") { desk.newChat() }.keyboardShortcut("n", modifiers: [.command, .shift]).disabled(desk.library == nil)
             Menu("New") {
                 ForEach(Kind.creatable, id: \.self) { kind in
-                    Button(kind.label + "…") { desk.panel = .create(kind) }
+                    Button(kind.label + "…") { desk.begin(kind) }
                 }
             }.disabled(desk.library == nil)
             Button("Import from Overleaf or Git…") { desk.panel = .exchange(nil) }.disabled(desk.library == nil)
@@ -169,7 +173,7 @@ private struct DeskCommands: Commands {
                 .keyboardShortcut("w", modifiers: [.command, .option]).disabled(!desk.tabs.contains(desk.location.screen))
         }
         CommandMenu("Mathematics") {
-            Button("Attention Map") { desk.visit(.map(desk.goal)) }.keyboardShortcut("m", modifiers: [.option, .command])
+            Button("Attention Map") { desk.visit(desk.attentionScreen) }.keyboardShortcut("m", modifiers: [.option, .command])
             Button("Find Literature") { desk.visit(.discover) }.keyboardShortcut("l", modifiers: [.option, .command])
             Button("Calculator") { desk.visit(.calculator) }.keyboardShortcut("=", modifiers: [.command, .option])
             Button("Review Changes") { desk.visit(.inbox) }.keyboardShortcut("r", modifiers: [.command, .shift])

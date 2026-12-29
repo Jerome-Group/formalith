@@ -8,19 +8,36 @@ actor WorkspaceTools {
     let mode: TutorMode
     let options: AgentOptions
     let hooks: AgentHooks
+    let question: Question?
     private var access: Set<TaskGrant> = []
     private var observed: [UUID: String]
+    var home: StudyHome?
+    var citations = CitationIndex()
+    private var citationCount = 0
+
+    func prepareCitations(_ index: CitationIndex) { citations = index }
+
+    private func cite(_ item: Saved, ref: Reference? = nil, passage: String? = nil) -> String {
+        guard item.kind != .proposal, available(item.id) else { return "" }
+        citationCount += 1
+        let key = "T\(citationCount)"
+        citations.add(item, at: ref ?? item.ref, key: key, passage: passage)
+        return "[[\(key)]] "
+    }
     var createdProjects = Set<UUID>()
     private var calls = Set<String>()
     private var approvedDiscoveries: [UUID: Record] = [:]
     private var acquisitions = 0
     private var live = true
+    private(set) var waiting: Double = 0
     private(set) var changes: [UUID: String] = [:]
     private(set) var actions: [String] = []
     private(set) var receipts: [Turn.Change] = []
     private(set) var observations: [UUID: String] = [:]
 
-    init(library: Library, task: UUID, context: ContextManifest, mode: TutorMode, options: AgentOptions, hooks: AgentHooks) {
+    init(library: Library, task: UUID, context: ContextManifest, mode: TutorMode, options: AgentOptions, hooks: AgentHooks,
+         question: Question? = nil) {
+        self.question = question
         self.library = library
         self.task = task
         self.context = context
@@ -51,10 +68,25 @@ actor WorkspaceTools {
             tool("edit_text", "Replace one complete note section or project file after reading it. Keep unrelated text intact.",
                  ["record": id, "revision": "Exact revision hash that was read", "text": "Full replacement",
                   "file": "relative filename", "block": "block UUID", "why": why], optional: ["file", "block"]),
+            tool("organize_study", "Start a goal and editable plan before filing its notes, exercises or projects. Reuse the active goal. Never replace an existing plan.",
+                 ["subject": "Broad subject", "subfield": "Narrower subject within it", "goal": "Short goal title",
+                  "objective": "What the learner wants to understand", "notation": "Local notation, conventions and assumptions",
+                  "record": "Source UUID if different from the current material",
+                  "steps": "For a whole chapter use @sections to bind its actual headings in order. Otherwise one step per line, e.g. §2.1 | Define a ring or 2 | Read the lemma (PDF page).", "why": why],
+                 optional: ["subject", "subfield", "notation", "record"]),
+            tool("save_exercise", "Create an editable exercise without asserting an attempt or revealing the solution.",
+                 ["title": "Short name", "prompt": "Exact question", "hints": "One progressive hint per line. No solution.",
+                  "record": "Source UUID if different from study material", "page": "For sourced exercises give the PDF page",
+                  "section": "Source section number, e.g. 2.5, especially on shared pages", "why": why],
+                 optional: ["hints", "record", "page", "section"]),
             tool("save_note", "Retain a concise, useful session draft with the selected source. Avoid duplicating the conversation.",
                  ["title": "Descriptive title", "text": "Self-contained explanation in Markdown and LaTeX", "why": why,
                   "kind": Note.Kind.allCases.map(\.rawValue).joined(separator: ", "),
                   "role": Block.Role.allCases.map(\.rawValue).joined(separator: ", ")], optional: ["kind", "role"]),
+            tool("bind_premise", "Only for an explicit mathematical dependency. Attach a premise to a proof or argument step for future review. Preserve both texts.",
+                 ["step": "Exact dependent note section citation key, e.g. [[R1:b2]]",
+                  "premise": "Exact supporting note section or local source page key, e.g. [[R2:b1]] or [[T1:p4:s2.1]]",
+                  "requirement": "Hypothesis needed here", "why": "How this step uses the premise"], optional: ["requirement"]),
             tool("link_records", "Save a tentative, explained conceptual relationship. Similarity alone cannot establish dependence.",
                  ["from": id, "to": id, "why": "Precise explanation of the relationship and its limits"]),
             tool("next_reading", "Suggest an editable next step for the current work goal tied to an exact source page.",
@@ -91,6 +123,9 @@ actor WorkspaceTools {
         guard call.requestID == task, calls.count < 24, calls.insert(call.id).inserted else {
             return ProviderToolResult(text: "This tool request is duplicated, expired, or beyond the 24 actions allowed per turn.", success: false)
         }
+        guard question?.allowsTool(call.name) != false else {
+            return ProviderToolResult(text: "This action is outside the request.", success: false)
+        }
         let label = call.name.replacingOccurrences(of: "_", with: " ").capitalized
         await hooks.progress(label)
         do {
@@ -112,7 +147,9 @@ actor WorkspaceTools {
         let grant = TaskGrant(operation: operation, record: item.id, revision: item.revision, path: path)
         if access.contains(grant) || (code == nil && (covered || options.access == .full)) { return }
         let addition = Addition(task: task, grant: grant, title: item.title, reason: reason, code: code)
+        let start = ContinuousClock.now
         let allowed = await hooks.approve(addition)
+        waiting += start.duration(to: .now).inSeconds
         try check()
         try await hooks.prepare()
         try check()
@@ -124,9 +161,14 @@ actor WorkspaceTools {
         access.insert(grant)
     }
 
+    func available(_ id: UUID) -> Bool {
+        context.excluded?.contains(id) != true && !(context.selectedReply == true && context.selection?.record == id)
+    }
+
     func read(_ id: UUID, reason: String) async throws -> Saved {
+        guard available(id) else { throw Problem.message("This record is outside the request.") }
         let item = try library.get(id)
-        guard !item.record.archived else { throw Problem.message("This record is archived.") }
+        guard !item.record.archived, item.kind != .proposal, !item.record.refers(to: context.excluded ?? []) else { throw Problem.message("Choose an active workspace record.") }
         try await require("Read", item: item, reason: reason, covered: observed[id] == item.revision)
         observations[id] = observed[id] ?? item.revision
         observed[id] = item.revision
@@ -137,7 +179,7 @@ actor WorkspaceTools {
         let value = arguments.requiredValue
         func id(_ name: String = "record") throws -> UUID { try arguments.recordID(name) }
         let reason = arguments["why"].string?.nonempty ?? "Requested for this turn."
-        let goals = context.goal.map { [$0] } ?? []
+        let goals = goalIDs
         try await hooks.prepare()
         try check()
         switch tool {
@@ -151,26 +193,40 @@ actor WorkspaceTools {
             }
             let item = try await passage(arguments, reason: reason)
             let content: String
+            var target = item.ref
             switch item.record.content {
             case .source(let source) where source.original != nil:
                 let page = Int(arguments["page"].string ?? "1") ?? 0
+                target = item.reference(page: page, unit: source.uniqueUnit(on: page)?.id)
                 content = try library.text(from: source, page: page)
             case .project(let project):
                 let path = arguments["file"].string ?? project.root
                 guard let text = project.files[path]?.text else { throw Problem.message("Select a text file.") }
+                target = item.reference(file: path)
                 content = "\(path)\n" + text
             case .note(let note):
+                if arguments["block"].string != nil {
+                    target = try item.reference(block: id("block"))
+                    guard item.contains(target) else { throw Problem.message("Choose an existing section.") }
+                }
                 content = note.blocks.filter { arguments["block"].string == nil || arguments["block"].string?.uppercased() == $0.id.uuidString }
                     .map { "\($0.id) · \($0.role.rawValue)\n\($0.text)" }.joined(separator: "\n\n")
             case .goal(let goal): content = goal.summaryWithPath
             default: content = item.record.text
             }
             let targetInfo = item.record.content.project?.proofTarget.map { "\nPreserve the target: " + $0 } ?? ""
-            return "\(item.title) · \(item.id) @ \(item.revision)\(targetInfo)\n" + content
+            return cite(item, ref: target, passage: content) + "\(item.title) · \(item.id) @ \(item.revision)\(targetInfo)\n" + content
         case "search_workspace":
-            let entries = try library.read().active.filter { options.access == .full || observed[$0.id] == $0.revision }
+            let entries = try library.read().active.filter {
+                available($0.id) && $0.kind != .proposal && !$0.record.refers(to: context.excluded ?? []) && (options.access == .full || observed[$0.id] == $0.revision)
+            }
             let results = try PassageSearch.run(value("query"), library: library, entries: entries, literal: arguments["literal"].string == "yes")
-            let rows = results.passages.prefix(10).map { "\($0.title) · \($0.reference.record) @ \($0.reference.revision) \($0.reference.locator)\n\($0.text)" }
+            let byID = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
+            let rows = results.passages.prefix(10).compactMap { hit -> String? in
+                guard let item = byID[hit.reference.record] else { return nil }
+                observations[item.id] = item.revision
+                return cite(item, ref: hit.reference) + "\(hit.title) · \(item.id) @ \(item.revision) \(hit.reference.locator)\n\(hit.text)"
+            }
             return (rows + results.unavailable.map { "Unavailable: " + $0 }).joined(separator: "\n\n")
         case "edit_text":
             let item = try await read(id(), reason: reason)
@@ -188,8 +244,11 @@ actor WorkspaceTools {
             var edited = item.record
             try edited.edit(text: value("text"), file: file, block: block, author: "Agent")
             return try await submit(edited, target: item.reference(block: block, file: file), reason: reason, role: "edit")
+        case "organize_study": return try await organize(arguments, reason: reason)
+        case "save_exercise": return try await saveExercise(arguments, reason: reason)
         case "save_note": return try await makeNote(arguments, reason: reason)
         case "revise_reading": return try await reviseReading(arguments)
+        case "bind_premise": return try await bindPremise(arguments, reason: reason)
         case "link_records":
             let first = try await read(id("from"), reason: reason)
             let last = try await read(id("to"), reason: reason)
@@ -197,17 +256,18 @@ actor WorkspaceTools {
             let record = Record(title: "\(first.title) ↔ \(last.title)", content: .relation(relation), goals: goals)
             return try await submit(record, reason: reason, role: "link")
         case "next_reading":
-            guard let goal = context.goal else { throw Problem.message("Choose a work goal first.") }
+            guard let goal = goalID else { throw Problem.message("Choose a work goal first.") }
             let book = try await read(id(), reason: reason)
             let item = try await read(goal, reason: reason)
             guard var plan = item.record.content.goal, let source = book.record.content.source,
                   let page = Int(try value("page")), page > 0, page <= source.pages else { throw Problem.message("Choose an available page.") }
-            let unit = source.units.first { $0.first <= page && $0.last >= page }
+            let unit = source.uniqueUnit(on: page, preferred: context.selection?.record == book.id ? context.selection?.unit : nil)
             plan.path.append(Milestone(title: try value("title"), reason: reason, source: book.reference(page: page, unit: unit?.id), author: "Agent"))
             var record = item.record
             record.content = .goal(plan)
             return try await submit(record, target: item.ref, reason: reason, role: "reading")
         case "find_literature":
+            guard options.literature else { throw Problem.message("Enable literature search for this request first.") }
             let records = try await Catalog.discover(value("query"), via: arguments["catalog"].string == "arxiv" ? .arxiv : .crossref, limit: 5)
             for record in records { approvedDiscoveries[record.id] = record }
             return records.map { record in
@@ -228,7 +288,7 @@ actor WorkspaceTools {
             guard let source = record.content.source, source.original != nil else { return response }
             return "\(response) · \(source.pages) PDF pages · Licence: \(source.licence.nonempty ?? "unknown")"
         case "calculate":
-            let output = try await Runner(library).calculate(value("expression"), goal: context.goal)
+            let output = try await Runner(library).calculate(value("expression"), goal: goalID)
             return try await result(output)
         case "create_project", "add_file", "cite_source", "lean_goals", "run_project":
             return try await projectTask(tool, input: arguments, reason: reason)
@@ -242,16 +302,21 @@ actor WorkspaceTools {
         receipts.append(.init(saved, reason: output.result.action))
         await hooks.changed(saved)
         let result = output.result
-        return "\(result.action) · \(result.state.rawValue) · \(saved.id)\n\(result.output)\n\(result.diagnostics)"
+        return cite(saved) + "\(result.action) · \(result.state.rawValue) · \(saved.id)\n\(result.output)\n\(result.diagnostics)"
     }
 
     func publish(_ record: Record, target: Reference? = nil, reason: String, role: String) async throws -> Saved {
         try await hooks.prepare()
         try check()
         let settings = hooks.settings()
-        let needsReview = settings.reviewChanges || options.reviewChanges ||
+        var candidate = record
+        if target == nil, let home, record.goals.contains(home.goal), candidate.subjects.isEmpty {
+            candidate.subjects = home.subjects
+        }
+        let dependsOnProposal = home.map { $0.pending && candidate.goals.contains($0.goal) } ?? false
+        let needsReview = settings.reviewChanges || options.reviewChanges || dependsOnProposal ||
             (role == "draft" && (settings.reviewDrafts || options.reviewDrafts))
-        let saved = try library.submit(record, target: target, explanation: reason, role: role, turn: task, review: needsReview)
+        let saved = try library.submit(candidate, target: target, explanation: reason, role: role, turn: task, review: needsReview)
         receipts.append(.init(saved, from: target, reason: reason))
         changes[saved.id] = saved.revision
         observed[saved.id] = saved.revision
@@ -264,6 +329,6 @@ actor WorkspaceTools {
     }
 
     func describe(_ item: Saved) -> String {
-        "\(item.kind == .proposal ? "Awaiting review" : "Saved") · \(item.title) · \(item.id) @ \(item.revision)"
+        cite(item) + "\(item.kind == .proposal ? "Awaiting review" : "Saved") · \(item.title) · \(item.id) @ \(item.revision)"
     }
 }

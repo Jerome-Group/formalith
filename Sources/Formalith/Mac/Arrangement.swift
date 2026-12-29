@@ -30,6 +30,9 @@ struct UnsentMessage {
     var readings: [Reference]
     var additional: Set<UUID>
     var excluded: Set<UUID>
+    var access: AgentOptions.Access
+    var literature: Bool
+    var retryOf: UUID?
 }
 
 extension Saved {
@@ -77,15 +80,18 @@ extension Desk {
 
     func switchChat(_ id: UUID?, in nextGoal: UUID?) {
         guard activeChat != id || goal != nextGoal else { return }
+        if highlight?.record == activeChat { highlight = nil }
         let key = ComposerKey(goal: goal, chat: activeChat)
-        if !composer.isEmpty || attachment != nil || !extraContext.isEmpty || !excludedContext.isEmpty {
-            unsent[key] = UnsentMessage(text: composer, mode: mode, attachment: attachment, replyingTo: replyingTo, readings: readAlong, additional: extraContext, excluded: excludedContext)
+        if !composer.isEmpty || attachment != nil || !extraContext.isEmpty || !excludedContext.isEmpty || access != AgentOptions.defaultAccess || literature || replyingTo != nil || !readAlong.isEmpty {
+            unsent[key] = UnsentMessage(text: composer, mode: mode, attachment: attachment, replyingTo: replyingTo, readings: readAlong, additional: extraContext, excluded: excludedContext, access: access, literature: literature, retryOf: retryOf)
         } else {
             unsent[key] = nil
         }
         let draft = unsent.removeValue(forKey: ComposerKey(goal: nextGoal, chat: id))
         activeChat = id
-        access = .scoped
+        retryOf = draft?.retryOf
+        access = draft?.access ?? AgentOptions.defaultAccess
+        literature = draft?.literature ?? false
         mode = draft?.mode ?? chat?.record.content.conversation?.mode ?? .discuss
         composer = draft?.text ?? ""
         attachment = draft?.attachment

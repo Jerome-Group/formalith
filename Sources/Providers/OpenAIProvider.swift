@@ -92,6 +92,7 @@ extension ProviderClient {
             }
         })]))
         var execution: ProviderExecution?
+        var meter = APIMeter()
         var output: [String] = []
         var handledCalls: [String: ProviderToolResult] = [:]
         for _ in 0..<16 {
@@ -99,6 +100,9 @@ extension ProviderClient {
             var fields: [String: ProviderJSON] = [
                 "model": .string(model), "messages": .array(messages), "stream": .bool(true)
             ]
+            if request.route == .openAICompatible(.openAI) {
+                fields["stream_options"] = .object(["include_usage": .bool(true)])
+            }
             if let effort = request.effort { fields["reasoning_effort"] = .string(effort) }
             if !request.tools.isEmpty {
                 fields["tools"] = .array(request.tools.map { tool in
@@ -116,6 +120,8 @@ extension ProviderClient {
             urlRequest.httpBody = payload
             emitter.yield(.request(.init(requestID: request.id, route: request.route, boundary: .apiChatCompletion,
                                         payload: payload)))
+            meter.start(model)
+            emitter.yield(.usage(meter.slices))
             var reply = APIReply()
             do {
                 let (responseBytes, response) = try await session.bytes(for: urlRequest)
@@ -127,7 +133,11 @@ extension ProviderClient {
                     if data == "[DONE]" { break }
                     let chunk = try decodeProviderJSON(Data(data.utf8))
                     let delta = try reply.consume(chunk)
-                    if execution == nil, let actualModel = reply.model {
+                    if chunk["usage"] != .null {
+                        meter.receive(chunk["usage"], model: reply.model ?? model)
+                        emitter.yield(.usage(meter.slices))
+                    }
+                    if let actualModel = reply.model, execution?.model != actualModel {
                         let value = ProviderExecution(
                             requestID: request.id, route: request.route, model: actualModel, effort: request.effort,
                             sessionID: nil, turnID: reply.id, accountLabel: accountLabel
@@ -153,7 +163,7 @@ extension ProviderClient {
                     throw ProviderError.protocolFailure("The API ended with an incomplete tool call.")
                 }
                 emitter.yield(.completed(.init(execution: execution, text: output.joined(separator: "\n\n"),
-                                              finishReason: reason)))
+                                              finishReason: reason, reportedTokens: meter.slices.reportedTotal)))
                 return
             }
             let calls = reply.calls.sorted { $0.key < $1.key }.map(\.value)

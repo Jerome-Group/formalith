@@ -81,7 +81,7 @@ struct WorkspaceLayout: Codable, Equatable {
         default: automaticInspector = !reference || width >= 1250
         }
         navigation = !focus && (choices.navigation ?? automaticNavigation)
-        let showInspector = !focus && document != .conversation && (choices.inspector ?? automaticInspector)
+        let showInspector = !focus && (choices.inspector ?? automaticInspector)
         let reserved: CGFloat = showInspector ? 314 : 0
         let limit = min(400, width - 466 - reserved)
         navigatorWidth = focus ? 0 : navigation ? max(178, min(choices.navigationWidth ?? band.navigator, limit)) : 46
@@ -107,9 +107,13 @@ extension Desk {
         }
     }
 
-    var display: WorkspaceLayout {
-        WorkspaceLayout(size: viewport, choices: panelChoices, document: selected?.kind, pair: sideDocument != nil,
-                        screen: location.screen, focus: focusMode)
+    var display: WorkspaceLayout { display(using: panelChoices) }
+
+    func display(using requested: PanelChoices) -> WorkspaceLayout {
+        var choices = requested
+        if starting || (selected?.kind == .conversation && inspector == .chat) { choices.inspector = false }
+        return WorkspaceLayout(size: viewport, choices: choices, document: selected?.kind, pair: sideDocument != nil,
+                               screen: location.screen, focus: focusMode)
     }
 
     var sidebar: Bool {

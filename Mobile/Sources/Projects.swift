@@ -13,20 +13,23 @@ struct ProjectReader: View {
 
     var body: some View {
         Group {
-            SectionTitle("Project files")
+            if project.language == .lean {
+                if let name = project.declaration.nonempty {
+                    Label(name, systemImage: "function").font(.headline.monospaced())
+                }
+                if let type = project.proofTarget?.nonempty {
+                    DisclosureGroup("Requested type") {
+                        Text(verbatim: type).font(.callout.monospaced()).textSelection(.enabled)
+                    }
+                }
+                if let claim = project.basis { ReferenceLink(reference: claim) }
+            }
             Panel {
                 filePicker
                 if case .text(let text) = project.files[file] {
                     let remarks = project.remarks.filter { $0.file == file && !$0.resolved }
-                    if let line = anchor?.line, anchor?.file == file {
-                        Subtitle("Saved reference · line \(line)")
-                        if anchor?.quote.nonempty != nil { Text(anchor?.quote ?? "").font(.callout.monospaced()).textSelection(.enabled) }
-                    }
-                    Divider()
-                    ScrollView(.horizontal) {
-                        Text(text).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
+                    SourceListing(text: text, line: anchor?.file == file ? anchor?.line : nil)
+                        .id(file)
                     if !remarks.isEmpty {
                         Divider()
                         SectionTitle("Remarks")
@@ -76,6 +79,68 @@ struct ProjectReader: View {
             ForEach(project.files.keys.sorted(), id: \.self) { path in Text(path).tag(path) }
         }
         .pickerStyle(.menu)
+    }
+}
+
+struct SourceListing: View {
+    let text: String
+    var line: Int?
+    @State private var wrap = true
+    @State private var fullFile = false
+    @ScaledMetric private var fontSize: CGFloat = 15
+
+    var body: some View {
+        let lines = text.components(separatedBy: "\n")
+        let target = line.flatMap { lines.indices.contains($0 - 1) ? $0 - 1 : nil }
+        let excerpt = target != nil && lines.count > 26 && !fullFile
+        let start = excerpt ? max(0, (target ?? 0) - 4) : 0
+        let end = excerpt ? min(lines.count, start + 18) : lines.count
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                if let target {
+                    Text("Line \(target + 1)").font(.subheadline.weight(.semibold))
+                }
+                Spacer()
+                Toggle("Wrap lines", isOn: $wrap)
+                    .toggleStyle(.button).font(.subheadline).buttonStyle(.bordered)
+                Button("Copy source", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
+                    .labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
+            }
+            let body = listing(lines, start..<end, focus: target)
+            if wrap {
+                body.frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                ScrollView(.horizontal) { body.fixedSize() }
+                    .scrollIndicators(.visible)
+            }
+            if excerpt {
+                Button("Show full file", systemImage: "rectangle.expand.vertical") { fullFile = true }
+            } else if fullFile, target != nil {
+                Button("Return to line", systemImage: "return") { fullFile = false }
+            }
+        }
+        .foregroundStyle(Theme.ink)
+    }
+
+    private func listing(_ lines: [String], _ range: Range<Int>, focus: Int?) -> some View {
+        var source = AttributedString()
+        if let focus, range.contains(focus) {
+            if range.lowerBound < focus {
+                source.append(AttributedString(lines[range.lowerBound..<focus].joined(separator: "\n") + "\n"))
+            }
+            var highlight = AttributedString(lines[focus])
+            highlight.backgroundColor = Theme.mist
+            highlight.foregroundColor = Theme.accent
+            source.append(highlight)
+            if focus + 1 < range.upperBound {
+                source.append(AttributedString("\n" + lines[(focus + 1)..<range.upperBound].joined(separator: "\n")))
+            }
+        } else {
+            source = AttributedString(text)
+        }
+        return Text(source)
+            .font(.system(size: fontSize, design: .monospaced)).lineSpacing(3)
+            .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
     }
 }
 

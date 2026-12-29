@@ -225,6 +225,7 @@ public struct ProviderCompletion: Codable, Equatable, Sendable {
 public enum ProviderEvent: Equatable, Sendable {
     case request(ProviderEvidence)
     case started(ProviderExecution)
+    case usage([TokenUsage])
     case textDelta(String)
     case toolCall(ProviderToolCall)
     case completed(ProviderCompletion)

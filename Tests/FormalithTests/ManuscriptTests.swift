@@ -4,6 +4,35 @@ import XCTest
 @testable import Formalith
 
 final class ManuscriptTests: XCTestCase {
+    func testReviewShowsOnlyChangedFilesAndDetectsANewerEdit() throws {
+        let chapter = "notes/flags.tex"
+        let root = "main.tex"
+        let files: [String: FileValue] = [root: .text("Input"), chapter: .text("Line one\nbad"), "old.tex": .text("old")]
+        let project = Project(language: .manuscript, root: root, files: files)
+        let before = Record(title: "Flags", content: .project(project))
+        let saved = Saved(record: before, revision: String(repeating: "a", count: 64), date: .now, author: "You")
+        var candidate = before
+        candidate.content.project?.files[chapter] = .text("Line one\nnew")
+        candidate.content.project?.files["new.tex"] = .text("next")
+        candidate.content.project?.files["old.tex"] = nil
+        let proposal = try Proposal(candidate: candidate, target: saved.ref, why: "Fix", role: "Build repair", turn: nil)
+        var state = LibraryState()
+        state.current[saved.id] = saved
+        XCTAssertNil(proposal.obstacle(in: state))
+        let preview = try XCTUnwrap(ProjectChanges(from: before, to: proposal.proposedRecord()))
+        XCTAssertEqual(preview.paths, ["new.tex", chapter, "old.tex"])
+        let change = try preview.lines(in: chapter)
+        XCTAssertEqual(change.lines.map(\.text), ["bad", "new"])
+        XCTAssertEqual(change.lines.first?.before, 2)
+        XCTAssertEqual(change.lines.last?.after, 2)
+        XCTAssertEqual(preview.proposed[chapter]?.text, "Line one\nnew")
+        XCTAssertFalse(preview.otherChanges)
+        candidate.title = "Another title"
+        XCTAssertTrue(try XCTUnwrap(ProjectChanges(from: before, to: candidate)).otherChanges)
+        state.current[saved.id]?.revision = "newer"
+        XCTAssertNotNil(proposal.obstacle(in: state))
+    }
+
     func testBuildRepairKeepsTheOriginalAndReopensWithSyncTeX() async throws {
         guard Device.installed["latexmk"] != nil else { throw XCTSkip("TeX Live required") }
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

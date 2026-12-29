@@ -1,4 +1,7 @@
 import Foundation
+#if os(macOS)
+import Providers
+#endif
 
 enum Problem: LocalizedError {
     case message(String)
@@ -33,6 +36,60 @@ enum Codec {
     }
 }
 
+struct InlineLink: Codable, Hashable, Sendable {
+    var text: String
+    var label: String
+    var targets: [Reference]
+
+    enum Status: String, Codable {
+        case current = "Open", earlier = "Earlier version", ambiguous = "Choose edition or passage", missing = "Unavailable"
+    }
+
+    func status(in state: LibraryState) -> Status {
+        guard let ref = targets.first else { return .missing }
+        guard targets.count == 1 else { return .ambiguous }
+        guard state.available(ref) else { return .missing }
+        if let item = state.current[ref.record], item.revision == ref.revision {
+            return item.contains(ref) ? .current : .missing
+        }
+        return .earlier
+    }
+
+    var resolved: Reference? { targets.count == 1 ? targets.first : nil }
+
+    func passageLabel(for mentionedEdition: String?) -> String? {
+        guard text.hasPrefix("[["), let ref = resolved, ref.revision == mentionedEdition, ref.page != nil,
+              let start = label.range(of: ref.locator)?.lowerBound else { return nil }
+        return String(label[start...])
+    }
+
+    func displayLabel(in state: LibraryState) -> String {
+        guard text.hasPrefix("[["), let ref = resolved, ref.block != nil,
+              let item = state.current[ref.record], ref.revision == item.revision else { return label }
+        return item.caption(for: ref).clipped(92)
+    }
+}
+
+extension Array where Element == InlineLink {
+    func namedEdition(in body: String) -> String? {
+        let editions = Set(compactMap { link -> String? in
+            guard let ref = link.resolved, link.text == ref.sourceTitle, body.contains(link.text) else { return nil }
+            return ref.revision
+        })
+        return editions.count == 1 ? editions.first : nil
+    }
+
+    func displayText(_ body: String) -> String {
+        var text = body
+        for key in self where key.text.hasPrefix("[[") && key.resolved != nil {
+            for title in self where !title.text.hasPrefix("[[") && title.resolved == key.resolved {
+                text = text.replacingOccurrences(of: title.text + " " + key.text, with: title.text)
+            }
+        }
+        return text
+    }
+}
+
 struct Reference: Codable, Hashable, Sendable {
     var record: UUID
     var revision: String
@@ -45,10 +102,12 @@ struct Reference: Codable, Hashable, Sendable {
     var region: SelectionRegion?
     var sourceDigest: String?
     var sourceTitle: String?
+    var printedPage: String?
 
     var locator: String {
-        var labels = [file, line.map { "line \($0)" }, page.map { "p. \($0)" }].compactMap { $0 }
-        if let block { labels.append("§ " + block.uuidString.prefix(6)) }
+        var labels = [file, line.map { "line \($0)" }, page.map { printedPage.map { "p. \($0)" } ?? "p. \($0)" }].compactMap { $0 }
+        if printedPage != nil, let page { labels.append("PDF \(page)") }
+        if block != nil { labels.append("Section") }
         return labels.joined(separator: " · ")
     }
 }
@@ -159,6 +218,16 @@ struct Source: Codable, Hashable, Sendable {
     var confidence = ""
     var pages = 0
     var units: [SourceUnit] = []
+    var printedPages: [String: String]?
+
+    func pageLabel(_ page: Int) -> String {
+        printedPages?[String(page)].map { "p. \($0) · PDF \(page)" } ?? "p. \(page)"
+    }
+
+    func uniqueUnit(on page: Int, preferred: UUID? = nil) -> SourceUnit? {
+        let choices = units.filter { $0.first <= page && $0.last >= page }
+        return choices.count == 1 ? choices[0] : choices.first { $0.id == preferred }
+    }
     var substitutions: [Substitution] = []
     var citationKey = ""
     var ruleVersion = 1
@@ -239,6 +308,20 @@ struct SourceUnit: Codable, Identifiable, Hashable, Sendable {
     var title: String
     var first: Int
     var last: Int
+    var heading: String?
+    var until: String?
+
+    func passage(_ text: String, on page: Int) -> String {
+        var excerpt = text[...]
+        if page == first, let heading, let start = excerpt.range(of: heading, options: .backwards) {
+            excerpt = excerpt[start.lowerBound...]
+        }
+        if page == last, let until, let end = excerpt.range(of: until) {
+            excerpt = excerpt[..<end.lowerBound]
+        }
+        return String(excerpt).trimmed
+    }
+
     var label: String { first == last ? "p. \(first)" : "pp. \(first)–\(last)" }
 }
 
@@ -265,12 +348,13 @@ struct Block: Codable, Identifiable, Hashable, Sendable {
     enum Role: String, CaseIterable, Codable, Sendable {
         case paragraph = "Paragraph", heading = "Heading", equation = "Equation", definition = "Definition"
         case theorem = "Theorem", proof = "Proof", example = "Example", question = "Question"
-        case observation = "Observation", code = "Code"
+        case observation = "Observation", code = "Code", assumption = "Assumption", notation = "Notation"
     }
     var id = UUID()
     var role = Role.paragraph
     var text = ""
     var citations: [Reference] = []
+    var inlineLinks: [InlineLink]?
     var premises: [Premise] = []
     var author = "You"
 
@@ -328,10 +412,34 @@ enum TutorMode: String, Codable, CaseIterable, Sendable {
 }
 
 struct Dialogue: Codable, Hashable, Sendable {
+    var origin: Reference?
     var turns: [Turn] = []
     var mode = TutorMode.discuss
     var study: UUID?
     var separateStudy: Bool?
+}
+
+struct UsageEntry: Codable, Identifiable, Hashable, Sendable {
+    enum Purpose: String, Codable, Sendable { case answer, retry, prediction, insertion, merge }
+    enum Route: String, Codable, Sendable { case subscription, api }
+
+    var id: UUID
+    var date = Date()
+    var purpose: Purpose
+    var route: Route
+    var chat: UUID?
+    var goal: UUID?
+    var material: UUID?
+    var retryOf: UUID?
+    var model: String?
+    var effort: String?
+    var samples: [TokenUsage] = []
+    var status = "started"
+    var seconds: Double = 0
+    var waiting: Double = 0
+    var tools = 0
+
+    var active: Double { max(0, seconds - waiting) }
 }
 
 struct Turn: Codable, Identifiable, Hashable, Sendable {
@@ -347,8 +455,11 @@ struct Turn: Codable, Identifiable, Hashable, Sendable {
     var status = Status.started
     var trace = ""
     var provider = ""
+    var chatID: UUID?
     var reportedTokens: Int64?
+    var usage: UsageEntry?
     var request: String?
+    var inlineLinks: [InlineLink]?
     var context: [Reference] = []
     var tools: [String] = []
     var changes: [Change]?
@@ -366,6 +477,21 @@ struct Turn: Codable, Identifiable, Hashable, Sendable {
             title = item.title
             kind = item.kind
             self.reason = reason
+        }
+
+        func destination(in state: LibraryState) -> (action: String, ref: Reference) {
+            guard kind == .proposal else { return (original == nil ? "Saved" : "Changes", saved) }
+            guard let item = state.current[saved.record], let review = item.record.content.proposal,
+                  item.revision == saved.revision || item.parents.contains(saved.revision) else {
+                return ("Proposal", saved)
+            }
+            switch review.state {
+            case .waiting: return ("Review", item.ref)
+            case .declined: return ("Declined", item.ref)
+            case .accepted:
+                if let ref = review.acceptedRevision(in: state) { return ("Accepted", ref) }
+                return ("Decision", item.ref)
+            }
         }
     }
 }
@@ -389,6 +515,8 @@ struct Exercise: Codable, Hashable, Sendable {
     var source: Reference?
     var open = true
     var draft: Draft?
+    var nextHint: String? { hints.first { !$0.trimmed.isEmpty && !working.hints.contains($0) } }
+
     var working: Draft {
         get { draft ?? Draft() }
         set { draft = newValue }
@@ -554,6 +682,17 @@ struct ResultRecord: Codable, Hashable, Sendable {
     var comparison: Comparison?
     var runRequest: String?
 
+    var readerOutput: String {
+        guard action == "Lean check" else { return output }
+        return output.components(separatedBy: "\n").map { line in
+            guard line.hasPrefix("Informal source: ") else { return line }
+            let fields = line.dropFirst("Informal source: ".count).split(separator: " ", maxSplits: 3)
+            guard fields.count == 4, UUID(uuidString: String(fields[0])) != nil, fields[1] == "@",
+                  fields[2].count == 64, fields[2].allSatisfy(\.isHexDigit) else { return line }
+            return "Informal source" + (fields[3].hasPrefix(".") ? "" : " · ") + fields[3]
+        }.joined(separator: "\n")
+    }
+
     struct Comparison: Codable, Hashable, Sendable {
         var condition: String
         var observed: String
@@ -573,6 +712,29 @@ struct Proposal: Codable, Hashable, Sendable {
     var role = "edit"
     var candidate: String?
     var attachments: [String]?
+    var applied: Reference?
+
+    func proposedRecord() throws -> Record {
+        guard let candidate else { throw Problem.message("The proposed content is unavailable.") }
+        let record = try Codec.decode(Record.self, candidate.utf8Data)
+        try record.validate()
+        guard record.kind != .proposal, record.kind != .result, record.kind != .conversation,
+              target == nil || target?.record == record.id else { throw Problem.message("Mismatched change target.") }
+        return record
+    }
+
+    func acceptedRevision(in library: LibraryState) -> Reference? {
+        guard state == .accepted, let record = try? proposedRecord() else { return nil }
+        if let applied { return applied.record == record.id ? applied : nil }
+        guard let unchanged = library.current[record.id], unchanged.record == record else { return nil }
+        return unchanged.ref
+    }
+
+    var proposedPremise: Premise? {
+        guard role == "premise", let target, let block = target.block, let candidate,
+              let record = try? Codec.decode(Record.self, candidate.utf8Data), record.id == target.record else { return nil }
+        return record.content.note?.blocks.first { $0.id == block }?.premises.last
+    }
 }
 
 enum Content: Codable, Hashable, Sendable {
@@ -679,13 +841,16 @@ struct Record: Codable, Hashable, Identifiable, Sendable {
             for case .asset(let digest) in value.files.values { values.append(digest) }
             if let remote = value.remote { values += remote.files.values.map(Optional.some) }
         case .conversation(let value):
+            values.append(value.origin?.region?.snapshot)
             for turn in value.turns {
                 values += [turn.request, turn.passage?.region?.snapshot]
                 values += (turn.companions ?? []).map { $0.region?.snapshot }
+                values += (turn.inlineLinks ?? []).flatMap(\.targets).compactMap { $0.region?.snapshot }
             }
         case .result(let value): values += value.files.values.map(Optional.some) + [value.execution]
         case .note(let value):
             values += (value.sources + value.blocks.flatMap(\.citations)).compactMap { $0.region?.snapshot }
+            values += value.blocks.flatMap { $0.inlineLinks ?? [] }.flatMap(\.targets).compactMap { $0.region?.snapshot }
             for premise in value.blocks.flatMap(\.premises) {
                 values.append(premise.reference.region?.snapshot)
                 values += premise.assessments.map { $0.reference.region?.snapshot }

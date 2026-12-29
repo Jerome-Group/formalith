@@ -9,26 +9,38 @@ struct ContextRequest: Hashable, Sendable {
     var excluded = Set<UUID>()
     var companions: [Reference] = []
     var question = ""
+    var fullWorkspace = false
 
     func excludes(_ id: UUID) -> Bool {
-        excluded.contains(id) && id != selection?.record && !additional.contains(id)
+        excluded.contains(id)
     }
 
     func assemble(in library: Library, state: LibraryState, limit: Int = 32_000) throws -> ContextManifest {
+        guard excluded.isDisjoint(with: additional), selection.map({ !excludes($0.record) }) ?? true,
+              chat.map({ !excludes($0) }) ?? true else {
+            throw Problem.message("Remove the excluded attachment or start a different conversation.")
+        }
+        func checkAttachment(_ item: Saved) throws {
+            if item.kind != .conversation && item.record.refers(to: excluded) {
+                throw Problem.message("A selected item includes excluded material. Remove it or change the exclusions.")
+            }
+        }
         var material = state
         var selected = selection
         var selectedReply = false
         var passages: [ContextManifest.Excerpt] = []
         if var ref = selection {
             let item = try library.dereference(ref)
+            try checkAttachment(item)
             guard item.kind != .proposal else { throw Problem.message("Choose a saved record instead of a proposed edit.") }
             if let prior = item.record.content.conversation {
-                guard chat != item.id, let block = ref.block, let turn = prior.turns.first(where: { $0.id == block }),
+                guard let block = ref.block, let turn = prior.turns.first(where: { $0.id == block }),
                       turn.status == .finished || turn.status == .stale, !turn.answer.isEmpty else {
-                    throw Problem.message("Select one answered question from a different chat.")
+                    throw Problem.message("Select one answered question.")
                 }
+                guard !turn.intersects(excluded) else { throw Problem.message("The selected reply includes excluded material.") }
                 selectedReply = true
-                ref = item.reference(block: block, quote: turn.discussionExcerpt)
+                ref = item.reference(block: block, quote: ref.quote.nonempty ?? turn.discussionExcerpt)
             }
             if let block = ref.block, let exercise = item.record.content.exercise {
                 guard let attempt = exercise.attempts.first(where: { $0.id == block }) else {
@@ -47,6 +59,7 @@ struct ContextRequest: Hashable, Sendable {
                 if ref.unit != nil, unit == nil { throw Problem.message("This unit is absent from the selected revision.") }
                 if ref.page == nil { ref.page = unit?.first }
                 if let page = ref.page {
+                    ref.printedPage = source.printedPages?[String(page)]
                     if let unit, !(unit.first <= page && page <= unit.last) {
                         throw Problem.message("This page is outside the selected unit.")
                     }
@@ -59,7 +72,7 @@ struct ContextRequest: Hashable, Sendable {
                         for number in page...end {
                             let body = (try? reader.text(page: number)) ?? "No extractable text. Request a region image before drawing conclusions."
                             passages.append(.init(title: item.title, label: "Selected reading", reference: item.reference(page: number, unit: ref.unit),
-                                                  text: body.clipped(end > page ? 3400 : 8000), priority: 5))
+                                                  text: (unit?.passage(body, on: number) ?? body).clipped(end > page ? 3400 : 8000), priority: 5))
                         }
                     }
                     let current = state.current[item.id]?.record.content.source
@@ -78,10 +91,14 @@ struct ContextRequest: Hashable, Sendable {
             }
             selected = ref
         }
+        for id in additional {
+            if let item = material.current[id] { try checkAttachment(item) }
+        }
         guard companions.count <= 3 else { throw Problem.message("Attach up to three companion readings.") }
         var attached = [Reference]()
         for ref in companions where !excludes(ref.record) {
             let item = try library.dereference(ref)
+            try checkAttachment(item)
             guard let book = item.record.content.source, ref.sourceDigest == nil || ref.sourceDigest == book.original else {
                 throw Problem.message("Choose companion readings from available source editions.")
             }
@@ -99,15 +116,19 @@ struct ContextRequest: Hashable, Sendable {
             let text: String
             if let quote = ref.quote.nonempty { text = quote }
             else if ref.region != nil { text = "Inspect the selected image." }
-            else if book.original != nil { text = try library.text(from: book, page: page) }
+            else if book.original != nil {
+                let body = try library.text(from: book, page: page)
+                text = unit?.passage(body, on: page) ?? body
+            }
             else { text = "Only metadata is available. " + book.citation }
             passages.append(.init(title: [item.title, unit?.title].compactMap { $0 }.joined(separator: " · "),
                                   label: "Companion reading", reference: link, text: text.clipped(2200), priority: 5))
         }
         var manifest = ContextManifest(workspace: library.id, goal: goal, selection: selected, selectedReply: selectedReply ? true : nil, passages: passages,
-                                       companions: attached.isEmpty ? nil : attached)
+                                       companions: attached.isEmpty ? nil : attached, excluded: excluded.isEmpty ? nil : excluded)
         let used = passages.reduce(0) { $0 + $1.text.count + 180 }
-        material.assemble(&manifest, request: self, limit: limit - used)
+        let budget = question.isEmpty || !fullWorkspace ? limit : min(limit, question.count > 450 ? 22_000 : 15_000)
+        material.assemble(&manifest, request: self, limit: max(budget - used, min(4_000, limit - used)))
         let ids = Set(manifest.revisions.keys).union(passages.map(\.reference.record))
             .union((manifest.citations ?? []).filter { $0.status != "Excluded" }.map(\.reference.record))
         manifest.headsAtLaunch = Dictionary(uniqueKeysWithValues: ids.map { ($0, state.current[$0]?.revision ?? "") })

@@ -58,12 +58,39 @@ def run():
             group = ["--goal", goal["id"]]
             source = invoke("import", paper, *group)[0]
             passage = ["--source", source["id"], "--page", "2"]
+            link, = invoke("locate", "Cosets, p. 2", *group)
+            target, = link["targets"]
+            assert (target["record"], target["revision"], target["page"]) == (source["id"], source["revision"], 2)
+            missing, = invoke("locate", "Cosets, p. 99", *group)
+            assert not missing["targets"]
             assert invoke("search", "normality", *group)["passages"]
             note = invoke("new", "note", "Multiply cosets", *group, *passage)
-            assert "Normality is exactly" in str(invoke("context", goal["id"], *passage)["passages"])
+            context = invoke("context", goal["id"], *passage)
+            keys = ("record", "revision", "sourceDigest", "page")
+            assert any(all(row["reference"][key] == target[key] for key in keys) and
+                       "Normality is exactly" in row["text"] for row in context["passages"])
+            versions = invoke("list")
+            prediction = invoke("predict", "Show me", *group)
+            assert prediction["origin"] == "Local" and prediction["suffix"]
+            assert invoke("list") == versions
+            assert invoke("usage")["workspace"]["requests"] == 0
             if instance:
+                invoke("select", note["id"], "--map")
+                deadline = time.monotonic() + 8
+                while True:
+                    graph = invoke("observe").get("map") or {}
+                    if graph.get("center") == note["id"] and any(
+                            ref["record"] == source["id"] for ref in graph["visible"]):
+                        break
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError(("The note map did not show the cited source", graph))
+                    time.sleep(0.15)
                 invoke("select", note["id"])
                 assert invoke("observe")["selection"] == note["id"]
+                invoke("window", "close")
+                assert not invoke("observe")["windowVisible"]
+                invoke("window", "show")
+                assert invoke("observe")["windowVisible"]
             edit = ["edit", note["id"], "--base", note["revision"], "--text"]
             key = str(uuid.uuid4())
             change = ["--operation", key, *edit, "Assume H is normal."]
@@ -72,6 +99,34 @@ def run():
             assert "different request" in invoke(*change[:-1], "Second payload", expect=1)["error"]
             assert invoke(*change)["revision"] == first["revision"]
             assert invoke("receipt", key)["revision"] == first["revision"]
+            step = invoke("new", "note", "Independence of representatives", *group,
+                          "--text", "Replacing a representative leaves the product coset unchanged.")
+            block = step["record"]["content"]["note"]["_0"]["blocks"][0]
+            premise = first["record"]["content"]["note"]["_0"]["blocks"][0]
+            invoke("bind", step["id"], "--base", step["revision"], "--block", block["id"],
+                   "--source", first["id"], "--revision", first["revision"], "--section", premise["id"],
+                   "--reason", "Move an element of H past a representative using normality.")
+            assert not invoke("reviews", *group)
+            latest = invoke("edit", note["id"], "--base", first["revision"], "--text", "Assume only that H is a subgroup.")
+            review, = invoke("reviews", *group)
+            assert review["step"]["note"] == step["id"] and review["step"]["block"] == block["id"]
+            cited = invoke("new", "note", "Reading", *passage, "--text", "Restricted quote")
+            copy = root.parent / "note.json"
+            record = cited["record"]
+            reading = record["content"]["note"]["_0"]
+            line = reading["blocks"][0]
+            selection = ["context", goal["id"], "--exclude", source["id"], "--source", cited["id"],
+                         "--block", line["id"], "--revision"]
+            assert "excluded" in invoke(*selection, cited["revision"], expect=1)["error"]
+            original = json.dumps(record)
+            reading["sources"] = []
+            line.update(citations=[], text="Unrelated work")
+            copy.write_text(json.dumps(record))
+            clean = invoke("replace", cited["id"], "--base", cited["revision"], "--from", copy)
+            assert "excluded" in invoke(*selection, cited["revision"], expect=1)["error"]
+            copy.write_text(original)
+            invoke("replace", cited["id"], "--base", clean["revision"], "--from", copy)
+            assert invoke(*selection, clean["revision"])["selection"]["quote"] == "Unrelated work"
             assert not invoke("doctor")["jobs"]
         finally:
             if app and app.poll() is None:
@@ -79,12 +134,13 @@ def run():
                 app.wait(timeout=15)
         instance = []
         actual = invoke("show", note["id"])
-        assert actual["revision"] == first["revision"]
-        assert len(invoke("history", note["id"])) == 2
+        assert actual["revision"] == latest["revision"]
+        assert invoke("show", note["id"], "--revision", first["revision"])["text"] == "Assume H is normal."
+        assert len(invoke("history", note["id"])) == 3
         assert invoke("validate")["status"] == "complete"
-        expected = "Expired proposal" if args.control else "Assume H is normal."
+        expected = "Expired proposal" if args.control else "Assume only that H is a subgroup."
         assert actual["text"] == expected, (actual["text"], expected)
-    print("Verified reading context, stale edits, receipt replay and persisted history on", doctor["revision"])
+    print("Verified citations, local prediction, dependency review, stale edits, receipt replay and history on", doctor["revision"])
 
 
 if __name__ == "__main__":

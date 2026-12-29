@@ -76,12 +76,16 @@ extension LibraryState {
 }
 
 extension Goal {
-    var summaryWithPath: String {
+    var summaryWithPath: String { outline(includeReferences: true) }
+
+    func outline(includeReferences: Bool) -> String {
         let overview = [objective, notation, decisions, progress, questions, guidance].compactMap(\.nonempty)
         let steps = path.enumerated().map { index, step in
-            let heading = "\(index + 1). \(step.title) · \(step.stage.rawValue) · \(step.author) · \(step.id)"
+            let heading = "\(index + 1). \(step.title) · \(step.stage.rawValue) · \(step.author)" +
+                (includeReferences ? " · \(step.id)" : "")
             let readings = ([step.source].compactMap { $0 } + (step.companions ?? [])).map {
-                "\($0.sourceTitle ?? $0.record.uuidString) \($0.locator) @ \($0.revision)"
+                "\($0.sourceTitle ?? (includeReferences ? $0.record.uuidString : "Source")) \($0.locator)" +
+                    (includeReferences ? " @ \($0.revision)" : "")
             }
             return ([heading] + [step.reason].compactMap(\.nonempty) + readings).joined(separator: "\n")
         }
@@ -108,7 +112,8 @@ extension Record {
             }
             return sections + [ReadingGroup(refs: note.sources, origin: note.originGoal, fallback: true)]
         case .conversation(let chat):
-            return chat.turns.map { ReadingGroup(refs: [$0.passage].compactMap { $0 } + ($0.companions ?? []), block: $0.id, title: $0.question) }
+            let origin = chat.origin.map { [ReadingGroup(refs: [$0], fallback: true)] } ?? []
+            return origin + chat.turns.map { ReadingGroup(refs: [$0.passage].compactMap { $0 } + ($0.companions ?? []), block: $0.id, title: $0.question) }
         case .annotation(let mark): return [ReadingGroup(refs: [mark.passage])]
         case .exercise(let work):
             return [ReadingGroup(refs: ([work.source] + work.attempts.map(\.source)).compactMap { $0 })]

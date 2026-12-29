@@ -51,6 +51,7 @@ struct ProjectPage: View {
     var body: some View {
         VStack(spacing: 0) {
             toolbar
+            UsageLine(scope: item.id, title: "Project").padding(.horizontal, 12)
             Divider()
             let pendingCopies = copies.filter { ($0.changes ?? 0) > 0 }
             if !pendingCopies.isEmpty || scanIssue != nil {
@@ -59,7 +60,7 @@ struct ProjectPage: View {
                     Label(scanIssue ?? status, systemImage: "square.and.pencil").lineLimit(2)
                     Spacer()
                     Button("Compare copies…") { panel = .incoming }
-                    Glyph("Recheck working copies", "arrow.clockwise") { scan += 1 }
+                    Glyph("Check copies", "arrow.clockwise") { scan += 1 }
                 }.font(.callout).padding(.horizontal, 12).padding(.vertical, 5).background(Color.chalk)
             }
             VSplitView {
@@ -140,13 +141,13 @@ struct ProjectPage: View {
             Spacer(minLength: 0)
             if manuscript {
                 Glyph("References", "books.vertical") { panel = .references }
-                Glyph("Sync to PDF", "arrow.right.doc.on.clipboard") { forward() }.disabled(!canSync)
+                Glyph("Show PDF", "arrow.right.doc.on.clipboard") { forward() }.disabled(!canSync)
             }
-            if project.suppliedRun != nil { Glyph("Inspect supplied run", "shippingbox") { panel = .supplied } }
+            if project.suppliedRun != nil { Glyph("Inspect run", "shippingbox") { panel = .supplied } }
             if [.script, .sage].contains(project.language) {
                 Glyph("Experiment inputs", "slider.horizontal.3") { panel = .experiment }
             }
-            if proof { Glyph("Inspect goal at cursor", "scope", active: session.live) { execute(.inspect) } }
+            if proof { Glyph("Inspect goal", "scope", active: session.live) { execute(.inspect) } }
             Menu {
                 Button("Ask about selection") { ask() }
                 Button("Suggest insertion · ⌥⌘Return") { session.cursor.assistance.request(item.id, desk: desk, cursor: session.cursor, file: path) }
@@ -174,7 +175,7 @@ struct ProjectPage: View {
                     Button("Overleaf and Git…") { desk.panel = .exchange(item) }
                 }
                 Button("Export…") { desk.panel = .export(item) }
-            } label: { Image(systemName: "ellipsis.circle").frame(width: 20) }
+            } label: { MenuGlyph("Project actions", "ellipsis.circle").frame(width: 20) }
                 .menuStyle(.borderlessButton).fixedSize().menuIndicator(.hidden)
                 .accessibilityLabel("Project actions")
             if let job = session.job {
@@ -268,7 +269,9 @@ struct ProjectPage: View {
                                   }
                               }, onSuggest: {
                                   session.cursor.assistance.suggestOrInsert(item.id, desk: desk, cursor: session.cursor, file: path)
-                              }, onRun: { execute(.run(nil, nil)) }).id(path)
+                              }, onRun: { execute(.run(nil, nil)) }, passageAction: {
+                                  desk.editorAction(item: item, file: path, intent: $0, selection: $1, line: $2, contents: $3)
+                              }).id(path)
                     .background(Color(nsColor: .textBackgroundColor))
             } else if case .asset(let hash) = file {
                 if path.lowercased().hasSuffix(".pdf"), let lib = desk.library {

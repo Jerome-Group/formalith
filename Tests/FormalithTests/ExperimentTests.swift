@@ -3,6 +3,18 @@ import XCTest
 @testable import Formalith
 
 final class ExperimentTests: XCTestCase {
+    func testLeanReaderKeepsTheActualOutcomeAndSeparatesProvenanceFromOutput() {
+        let id = UUID()
+        let revision = String(repeating: "0", count: 64)
+        let ref = "Informal source: \(id) @ \(revision) p. 2. Review whether the statement captures the intended claim."
+        let run = ResultRecord(source: "", action: "Lean check", state: .incomplete,
+                               output: "Target not established.\n" + ref + "\nExtra axioms")
+        XCTAssertEqual(run.readerOutput, "Target not established.\nInformal source · p. 2. Review whether the statement captures the intended claim.\nExtra axioms")
+        XCTAssertTrue(run.output.contains(revision))
+        let sample = ResultRecord(source: "", action: "Python", state: .completed, output: ref)
+        XCTAssertEqual(sample.readerOutput, sample.output)
+    }
+
     func testBundlePinsOldSourceKeepsSelectedInputsAndRejectsChangedOutput() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }

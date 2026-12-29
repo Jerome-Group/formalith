@@ -28,7 +28,7 @@ struct FilePanel: View {
                                 Button("Make entry file") { project.root = file }
                                     .disabled(Transfer.language((file as NSString).pathExtension) != project.language || project.files[file]?.text == nil)
                                 Button("Remove…", role: .destructive) { removing = file }.disabled(file == project.root)
-                            } label: { Image(systemName: "ellipsis.circle") }.menuStyle(.borderlessButton).fixedSize()
+                            } label: { MenuGlyph("File actions", "ellipsis.circle") }.menuStyle(.borderlessButton).fixedSize()
                         }.padding(.vertical, 5)
                         Divider()
                     }
