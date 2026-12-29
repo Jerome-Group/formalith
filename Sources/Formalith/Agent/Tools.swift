@@ -10,6 +10,7 @@ actor WorkspaceTools {
     let hooks: AgentHooks
     private var access: Set<TaskGrant> = []
     private var observed: [UUID: String]
+    var home: StudyHome?
     var createdProjects = Set<UUID>()
     private var calls = Set<String>()
     private var approvedDiscoveries: [UUID: Record] = [:]
@@ -51,6 +52,14 @@ actor WorkspaceTools {
             tool("edit_text", "Replace one complete note section or project file after reading it. Keep unrelated text intact.",
                  ["record": id, "revision": "Exact revision hash that was read", "text": "Full replacement",
                   "file": "relative filename", "block": "block UUID", "why": why], optional: ["file", "block"]),
+            tool("organize_study", "Start a goal and editable plan before filing its notes, exercises or projects. Reuse the active goal. Never replace an existing plan.",
+                 ["subject": "Broad subject", "subfield": "Narrower subject within it", "goal": "Short goal title",
+                  "objective": "What the learner wants to understand", "notation": "Local notation, conventions and assumptions",
+                  "steps": "One step per line in reading order. Optionally prefix with PDF page and separator as 2 | Explain the lemma.", "why": why],
+                 optional: ["subject", "subfield", "notation"]),
+            tool("save_exercise", "Create an editable exercise without asserting an attempt or revealing the solution.",
+                 ["title": "Short name", "prompt": "Exact question", "hints": "One progressive hint per line. No solution.", "why": why],
+                 optional: ["hints"]),
             tool("save_note", "Retain a concise, useful session draft with the selected source. Avoid duplicating the conversation.",
                  ["title": "Descriptive title", "text": "Self-contained explanation in Markdown and LaTeX", "why": why,
                   "kind": Note.Kind.allCases.map(\.rawValue).joined(separator: ", "),
@@ -142,7 +151,7 @@ actor WorkspaceTools {
         let value = arguments.requiredValue
         func id(_ name: String = "record") throws -> UUID { try arguments.recordID(name) }
         let reason = arguments["why"].string?.nonempty ?? "Requested for this turn."
-        let goals = context.goal.map { [$0] } ?? []
+        let goals = goalIDs
         try await hooks.prepare()
         try check()
         switch tool {
@@ -195,6 +204,8 @@ actor WorkspaceTools {
             var edited = item.record
             try edited.edit(text: value("text"), file: file, block: block, author: "Agent")
             return try await submit(edited, target: item.reference(block: block, file: file), reason: reason, role: "edit")
+        case "organize_study": return try await organize(arguments, reason: reason)
+        case "save_exercise": return try await saveExercise(arguments, reason: reason)
         case "save_note": return try await makeNote(arguments, reason: reason)
         case "revise_reading": return try await reviseReading(arguments)
         case "link_records":
@@ -204,7 +215,7 @@ actor WorkspaceTools {
             let record = Record(title: "\(first.title) ↔ \(last.title)", content: .relation(relation), goals: goals)
             return try await submit(record, reason: reason, role: "link")
         case "next_reading":
-            guard let goal = context.goal else { throw Problem.message("Choose a work goal first.") }
+            guard let goal = goalID else { throw Problem.message("Choose a work goal first.") }
             let book = try await read(id(), reason: reason)
             let item = try await read(goal, reason: reason)
             guard var plan = item.record.content.goal, let source = book.record.content.source,
@@ -236,7 +247,7 @@ actor WorkspaceTools {
             guard let source = record.content.source, source.original != nil else { return response }
             return "\(response) · \(source.pages) PDF pages · Licence: \(source.licence.nonempty ?? "unknown")"
         case "calculate":
-            let output = try await Runner(library).calculate(value("expression"), goal: context.goal)
+            let output = try await Runner(library).calculate(value("expression"), goal: goalID)
             return try await result(output)
         case "create_project", "add_file", "cite_source", "lean_goals", "run_project":
             return try await projectTask(tool, input: arguments, reason: reason)
@@ -257,9 +268,14 @@ actor WorkspaceTools {
         try await hooks.prepare()
         try check()
         let settings = hooks.settings()
-        let needsReview = settings.reviewChanges || options.reviewChanges ||
+        var candidate = record
+        if target == nil, let home, record.goals.contains(home.goal), candidate.subjects.isEmpty {
+            candidate.subjects = home.subjects
+        }
+        let dependsOnProposal = home.map { $0.pending && candidate.goals.contains($0.goal) } ?? false
+        let needsReview = settings.reviewChanges || options.reviewChanges || dependsOnProposal ||
             (role == "draft" && (settings.reviewDrafts || options.reviewDrafts))
-        let saved = try library.submit(record, target: target, explanation: reason, role: role, turn: task, review: needsReview)
+        let saved = try library.submit(candidate, target: target, explanation: reason, role: role, turn: task, review: needsReview)
         receipts.append(.init(saved, from: target, reason: reason))
         changes[saved.id] = saved.revision
         observed[saved.id] = saved.revision

@@ -28,6 +28,54 @@ final class WorkspaceAgentTests: XCTestCase {
                                      arguments: .object(fields.mapValues(ProviderJSON.string))))
     }
 
+    func testPlanCreatesLinkedEditableObjectsAndReusesOnlyItsOwnHome() async throws {
+        let tools = try toolset()
+        let fields = ["subject": "Algebra", "subfield": "Actions", "goal": "Lines",
+                      "objective": "Understand the action", "notation": "B fixes a line",
+                      "steps": "List the lines\nFind the stabilizer", "why": "Study the action"]
+        for _ in 0..<2 {
+            let plan = try await call(tools, "organize_study", fields)
+            XCTAssertTrue(plan.success, plan.text)
+            let note = try await call(tools, "save_note", ["title": "Line", "kind": "Concept", "role": "Definition", "text": "A one-dimensional space."])
+            XCTAssertTrue(note.success, note.text)
+        }
+        let question = try await call(tools, "save_exercise", ["title": "Stabilizers", "prompt": "Which matrices fix the line?", "hints": "Try the first column.\nUse invertibility."])
+        XCTAssertTrue(question.success, question.text)
+        let state = try Library(folder).read()
+        XCTAssertEqual(state.records(.subject).count, 2)
+        XCTAssertEqual(state.records(.goal).count, 1)
+        let goal = try XCTUnwrap(state.records(.goal).first)
+        let subject = try XCTUnwrap(goal.record.subjects.first)
+        XCTAssertEqual(state.ancestry(subject).compactMap { state.current[$0]?.title }, ["Actions", "Algebra"])
+        XCTAssertEqual(goal.record.content.goal?.path.map(\.title), ["List the lines", "Find the stabilizer"])
+        XCTAssertEqual(state.records(.note, goal: goal.id).count, 1)
+        let exercise = try XCTUnwrap(state.records(.exercise, goal: goal.id).first?.record.content.exercise)
+        XCTAssertEqual(exercise.hints.count, 2)
+        XCTAssertTrue(exercise.attempts.isEmpty)
+        let other = try library.save(Record(title: "Operators", content: .goal(Goal(notation: "B is an operator"))))
+        let second = try toolset(ContextRequest(goal: other.id))
+        _ = try await call(second, "save_note", ["title": "Line", "kind": "Concept", "role": "Definition", "text": "A different convention."])
+        XCTAssertEqual(try library.read().records(.note).count, 2)
+    }
+
+    func testPlanUnderReviewNeverPublishesOrGrantsUnapprovedWork() async throws {
+        let tools = try toolset(review: true)
+        let result = try await call(tools, "organize_study", ["goal": "Matrices", "subject": "Algebra",
+                        "objective": "Choose a basis", "steps": "Compute an example", "why": "Learn by example"])
+        XCTAssertTrue(result.success, result.text)
+        XCTAssertTrue(result.text.contains("Awaiting review"))
+        let state = try library.read()
+        XCTAssertTrue(state.records(.subject).isEmpty)
+        XCTAssertTrue(state.records(.goal).isEmpty)
+        XCTAssertEqual(state.proposals.count, 2)
+        let proposal = try XCTUnwrap(state.proposals.first { $0.title == "Matrices" })
+        XCTAssertThrowsError(try library.review(proposal, accept: true))
+        let home = try XCTUnwrap(state.proposals.first { $0.title == "Algebra" })
+        let subject = try XCTUnwrap(library.review(home, accept: true))
+        let goal = try XCTUnwrap(library.review(proposal, accept: true))
+        XCTAssertEqual(goal.record.subjects, [subject.id])
+    }
+
     func testExclusionSurvivesSearchReadAndEditWithWorkspaceAccess() async throws {
         let marker = "FibreCardinality"
         let block = Block(text: marker + " private entry")

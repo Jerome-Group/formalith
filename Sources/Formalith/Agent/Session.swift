@@ -27,17 +27,20 @@ struct Session: Sendable {
     let library: Library
     var hooks = AgentHooks()
 
-    func ask(_ question: Question) async throws -> Answer {
+    func ask(_ question: Question, createChat: Bool = false) async throws -> Answer {
         try await hooks.prepare()
         let state = try library.read()
-        guard let chat = state.current[question.chat], !chat.record.archived,
-              var dialogue = chat.record.content.conversation,
+        let chat = state.current[question.chat]
+        guard createChat || chat != nil else { throw Problem.message("Choose a saved conversation.") }
+        var starting = chat?.record ?? Record(id: question.chat, title: "New chat", content: .conversation(Dialogue()),
+                                              goals: question.goal.map { [$0] } ?? [])
+        guard !starting.archived, var dialogue = starting.content.conversation,
               let prompt = question.text.nonempty else { throw Problem.message("Choose a chat and add a message.") }
-        guard question.goal.map({ state.current[$0]?.kind == .goal && chat.record.goals.contains($0) }) ?? true else { throw Problem.message("Select a conversation in this goal.") }
-        let context = ContextRequest(goal: question.goal, selection: question.selection, chat: chat.id,
+        guard question.goal.map({ state.current[$0]?.kind == .goal && starting.goals.contains($0) }) ?? true else { throw Problem.message("Select a conversation in this goal.") }
+        var context = ContextRequest(goal: question.goal, selection: question.selection, chat: question.chat,
                                      additional: question.additional, excluded: question.excluded, companions: question.companions, question: prompt)
         let companions = question.companions.filter { !context.excludes($0.record) }
-        if let previous = dialogue.turns.first(where: { $0.id == question.id }) {
+        if let chat, let previous = dialogue.turns.first(where: { $0.id == question.id }) {
             guard previous.question == prompt, previous.mode == question.mode, previous.passage == question.selection, previous.annotation == question.replyingTo, (previous.companions ?? []) == companions else {
                 throw Problem.message("This operation ID was used for another question.")
             }
@@ -63,20 +66,20 @@ struct Session: Sendable {
         var turn = Turn(id: question.id, mode: question.mode, question: prompt, passage: question.selection, annotation: question.replyingTo,
                         companions: companions.isEmpty ? nil : companions,
                         context: ((manifest.passages ?? []) + manifest.excerpts).map(\.reference))
+        turn.chatID = question.chat
         let request = try makeRequest(question, manifest: manifest, chat: dialogue)
         turn.request = try library.vault.put(Codec.encode(trace))
         dialogue.mode = question.mode
         dialogue.turns.append(turn)
-        var starting = chat.record
         starting.content = .conversation(dialogue)
-        if dialogue.turns.count == 1 && ["New chat", "Untitled chat"].contains(chat.title) { starting.title = prompt.clipped(65) }
+        if dialogue.turns.count == 1 && ["New chat", "Untitled chat"].contains(starting.title) { starting.title = prompt.clipped(65) }
         try Task.checkCancellation()
-        let started = try library.save(starting, base: chat.revision, author: "You", operation: question.id)
+        let started = try library.save(starting, base: chat?.revision, author: "You", operation: question.id)
         await hooks.changed(started)
         do {
             if question.annotate, mark == nil, let passage = question.selection {
-                let annotation = Annotation(passage: passage, question: prompt, conversation: chat.id, turn: turn.id)
-                let record = Record(title: prompt.clipped(90), content: .annotation(annotation), goals: chat.record.goals)
+                let annotation = Annotation(passage: passage, question: prompt, conversation: question.chat, turn: turn.id)
+                let record = Record(title: prompt.clipped(90), content: .annotation(annotation), goals: starting.goals)
                 mark = try library.save(record)
                 if let mark { await hooks.changed(mark) }
             }
@@ -127,14 +130,18 @@ struct Session: Sendable {
                 let observed = await tools.observations
                 let heads = (manifest.headsAtLaunch ?? manifest.revisions).merging(observed) { original, _ in original }
                 let stale = heads.contains { id, revision in
-                    let expected = id == chat.id ? started.revision : ownChanges[id] ?? revision
+                    let expected = id == question.chat ? started.revision : ownChanges[id] ?? revision
                     return (latest.current[id]?.revision ?? "") != expected
                 }
                 if stale { turn.status = .stale }
             } catch { turn.status = .stale }
         }
         turn.request = try library.vault.put(Codec.encode(trace))
-        let final = try finish(turn, in: started)
+        let home = await tools.home
+        if let home, !home.pending, turn.status == .finished, context.goal == nil {
+            context.goal = home.goal
+        }
+        let final = try finish(turn, in: started, goal: context.goal)
         if let savedTurn = final.record.content.conversation?.turns.first(where: { $0.id == turn.id }) { turn = savedTurn }
         await hooks.changed(final)
         if turn.status == .finished || turn.status == .stale {
@@ -162,7 +169,7 @@ struct Session: Sendable {
             }
         }
         var saved = final
-        if turn.status == .finished, [.teach, .example, .proof, .research].contains(turn.mode),
+        if turn.status == .finished, (home != nil || [.teach, .example, .proof, .research].contains(turn.mode)),
            turn.answer.nonempty != nil, !Task.isCancelled {
             do { saved = try await retain(turn, chat: final, settings: options, previous: state, context: context) }
             catch {
@@ -206,6 +213,7 @@ struct Session: Sendable {
         input.append(.text(materials))
         let guidance = """
         \(question.mode.systemPrompt)
+        The user's explicit requests override the optional style, including combined tasks. A hint request stops before the solution. For teaching, motivate the goal, define the objects and conventions, work one concrete example with actual matrices when useful, and explain intermediate counts. Follow the selected author’s order. For a new study or requested plan use organize_study FIRST with a subject and subfield. Existing goal: \(manifest.goal?.uuidString ?? "none"). File requested reusable facts with save_note and the right role, exercises with save_exercise, and requested Lean work with create_project, a named declaration and exact target. Link related records with a specific reason. Do not substitute plain notes for these objects. Respect requests not to save or run.
         \(settings.instructions)
         This task uses \(settings.access.rawValue) in this workspace. Only request the operations needed for this turn. A proposed edit still awaits review. If a question concerns a selected passage, open with a direct answer that can stand on that passage. Then show the reasoning. For study sessions the host retains an explained draft automatically. Summarize the key idea in the first paragraph before unfolding the details. End a teaching turn with a specific point to resume and a short check for understanding. Never infer mastery. Use save_note only for a distinct reusable result or if specifically requested.
         """
@@ -215,10 +223,11 @@ struct Session: Sendable {
                                })
     }
 
-    private func finish(_ turn: Turn, in started: Saved) throws -> Saved {
+    private func finish(_ turn: Turn, in started: Saved, goal: UUID?) throws -> Saved {
         if var latest = try? library.get(started.id), var dialogue = latest.record.content.conversation,
            let index = dialogue.turns.firstIndex(where: { $0.id == turn.id }),
            dialogue.turns[index].status == .started && dialogue.turns[index].question == turn.question {
+            if let goal, latest.revision == started.revision, latest.record.goals.isEmpty { latest.record.goals = [goal] }
             dialogue.turns[index] = turn
             latest.record.content = .conversation(dialogue)
             do { return try library.save(latest.record, base: latest.revision, author: "Agent") }
@@ -235,14 +244,14 @@ struct Session: Sendable {
         guard let dialogue = chat.record.content.conversation else { return chat }
         let target = previous.studyRecord(goal: context.goal, chat: dialogue)
         let prior = target.flatMap { context.excludes($0.id) ? nil : $0 }
-        let goal = context.goal.flatMap { previous.current[$0] }
+        let goal = context.goal.flatMap { previous.current[$0] ?? (try? library.get($0)) }
         let kind: Note.Kind = goal?.record.content.goal?.kind == .research ? .journal : .study
         let shared = target == nil && dialogue.separateStudy != true && dialogue.study == nil && goal != nil
         var note = prior?.record.content.note ?? Note(type: kind, originGoal: context.goal, blocks: [], draft: true, sessionRecord: shared)
         guard !note.blocks.contains(where: { $0.id == turn.id }) else { return chat }
         note.retain(turn, in: chat)
         let title = shared ? kind.rawValue + " · " + (goal?.title ?? chat.title) : chat.title
-        var record = prior?.record ?? Record(title: title, content: .note(note), goals: chat.record.goals)
+        var record = prior?.record ?? Record(title: title, content: .note(note), goals: chat.record.goals, subjects: goal?.record.subjects ?? [])
         record.content = .note(note)
         let current = hooks.settings()
         try await hooks.prepare()

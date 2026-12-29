@@ -265,7 +265,7 @@ struct Block: Codable, Identifiable, Hashable, Sendable {
     enum Role: String, CaseIterable, Codable, Sendable {
         case paragraph = "Paragraph", heading = "Heading", equation = "Equation", definition = "Definition"
         case theorem = "Theorem", proof = "Proof", example = "Example", question = "Question"
-        case observation = "Observation", code = "Code"
+        case observation = "Observation", code = "Code", assumption = "Assumption", notation = "Notation"
     }
     var id = UUID()
     var role = Role.paragraph
@@ -347,6 +347,7 @@ struct Turn: Codable, Identifiable, Hashable, Sendable {
     var status = Status.started
     var trace = ""
     var provider = ""
+    var chatID: UUID?
     var reportedTokens: Int64?
     var request: String?
     var context: [Reference] = []

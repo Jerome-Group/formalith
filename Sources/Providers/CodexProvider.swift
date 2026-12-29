@@ -212,10 +212,8 @@ final class CodexWire: @unchecked Sendable {
 
     func run(_ request: ProviderRequest, _ emitter: ProviderEmitter, handleTool: ProviderToolHandler?) async throws -> ProviderCompletion {
         let catalog = try await models()
-        let choice = catalog.first { entry in
-            if let requested = request.model { return entry.id == requested }
-            return entry.isDefault
-        }
+        let preferred = catalog.first { $0.id == "gpt-6.2-sol" && $0.efforts.contains("medium") }
+        let choice = request.model.map { id in catalog.first { $0.id == id } } ?? preferred ?? catalog.first { $0.isDefault }
         guard let choice,
               request.effort.map({ choice.efforts.contains($0) }) ?? true,
               choice.supportsImages != false || !request.input.contains(where: {
@@ -223,7 +221,7 @@ final class CodexWire: @unchecked Sendable {
                   return false
               })
         else { throw ProviderError.modelRejected }
-        let selectedEffort = request.effort ?? choice.defaultEffort
+        let selectedEffort = request.effort ?? (request.model == nil && choice.id == preferred?.id ? "medium" : choice.defaultEffort)
 
         var threadSettings: [String: ProviderJSON] = [
             "model": .string(choice.id), "modelProvider": .string("openai"),

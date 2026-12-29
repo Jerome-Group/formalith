@@ -9,13 +9,13 @@ extension WorkspaceTools {
         }
         let sources = [context.selection].compactMap { $0 } + (context.companions ?? [])
         let block = Block(role: role, text: try arguments.requiredValue("text"), citations: sources, author: "Agent")
-        let note = Note(type: kind, originGoal: context.goal, blocks: [block], sources: sources, draft: true)
-        let record = Record(title: try arguments.requiredValue("title"), content: .note(note), goals: context.goal.map { [$0] } ?? [])
-        return try await describe(publish(record, reason: reason, role: "draft"))
+        let note = Note(type: kind, originGoal: goalID, blocks: [block], sources: sources, draft: true)
+        let record = Record(title: try arguments.requiredValue("title"), content: .note(note), goals: goalIDs)
+        return try await saveDraft(record, reason: reason)
     }
 
     func reviseReading(_ arguments: ProviderJSON) async throws -> String {
-        guard let goal = context.goal else { throw Problem.message("Choose a work goal first.") }
+        guard let goal = goalID else { throw Problem.message("Choose a work goal first.") }
         let reason = try arguments.requiredValue("why")
         let item = try await read(goal, reason: reason)
         let key = try arguments.recordID("step")

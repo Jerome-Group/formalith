@@ -44,6 +44,17 @@ extension Library {
         var applied: Saved?
         if accept {
             let candidate = try proposal.proposedRecord()
+            if let turn = proposal.turn {
+                let parents = [candidate.content.subject?.parent, candidate.content.goal?.parent].compactMap { $0 }
+                let dependencies = Set(candidate.goals + candidate.subjects + parents)
+                let state = try read()
+                for other in state.records(.proposal) {
+                    guard let previous = other.record.content.proposal, previous.turn == turn, previous.target == nil,
+                          let dependency = try? previous.proposedRecord(), dependencies.contains(dependency.id),
+                          state.current[dependency.id]?.record.archived != false else { continue }
+                    throw Problem.message("Review \(dependency.title) first. This change needs its filing home.")
+                }
+            }
             if let target = proposal.target {
                 let original = try dereference(target)
                 guard original.kind == candidate.kind else { throw Problem.message("The proposed record type changed.") }

@@ -70,9 +70,14 @@ extension CommandService {
             let files = try Transfer(library: library).export(entry, to: folder, mode: mode, inputs: selection)
             return try .success(["files": files])
         case "ask":
-            let chat = try item()
-            guard chat.kind == .conversation else { throw Problem.message("Select a conversation.") }
-            var context = try contextRequest(args, state: state, goal: goal ?? chat.record.goals.first, chat: chat.id)
+            let fresh = try args.argument(1) == "new"
+            let id = fresh ? request.operation : try args.id(args.argument(1))
+            let chat = state.current[id]
+            guard fresh || chat?.kind == .conversation else { throw Problem.message("Select a conversation or use ask new.") }
+            if fresh, let chat, chat.record.content.conversation?.turns.first?.id != id {
+                throw Problem.message("This operation already identifies another record.")
+            }
+            var context = try contextRequest(args, state: state, goal: goal ?? chat?.record.goals.first, chat: id)
             var reply: Reference?
             if let token = args.option("reply-to") {
                 guard let item = try state.current[args.id(token)], let mark = item.record.content.annotation,
@@ -96,11 +101,11 @@ extension CommandService {
             if args.values.contains("--scoped") { options.access = .scoped }
             options.literature = args.values.contains("--literature")
             if args.values.contains("--review") { options.reviewChanges = true }
-            let question = try Question(id: request.operation, chat: chat.id, goal: context.goal,
+            let question = try Question(id: request.operation, chat: id, goal: context.goal,
                                         text: args.argument(2), mode: mode, selection: context.selection,
                                         additional: context.additional, excluded: context.excluded,
                                         annotate: reply != nil || args.values.contains("--annotate"), replyingTo: reply, companions: context.companions, options: options)
-            let answer = try await Session(library: library).ask(question)
+            let answer = try await Session(library: library).ask(question, createChat: fresh)
             return try .success(answer.turn)
         case "trace":
             let conversation = try item()

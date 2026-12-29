@@ -52,7 +52,7 @@ enum CLI {
     attempt EXERCISE_ID --base HASH [--text WORK] [--support independent|guided|solution|unspecified]
     Link a new note, project or exercise to --source ID [--revision HASH] [--block ID | --page N]
     On PDFs, --rect X,Y,WIDTH,HEIGHT uses points from the top left. --quote TEXT checks an exact passage.
-    lean-goals ID --base HASH --line N --column N [--file NAME] | ask CHAT_ID QUESTION [--source ID --page N]
+    lean-goals ID --base HASH --line N --column N [--file NAME] | ask CHAT_ID|new QUESTION [--source ID --page N]
     ask options: --mode MODE [--annotate | --reply-to ANNOTATION --base HASH] --review [--full | --scoped] [--literature] --goal ID
     ask and context: --step ID or --source ID [--revision HASH] [--unit ID --page N | --file NAME | --block ID]
                      --include ID,ID --exclude ID,ID

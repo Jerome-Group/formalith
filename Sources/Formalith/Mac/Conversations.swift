@@ -55,7 +55,7 @@ extension Desk {
             var options = AgentOptions.load()
             options.access = access
             options.literature = literature
-            let question = Question(chat: chat.id, goal: goal, text: text, mode: mode, selection: attachment,
+            let question = Question(chat: chat.id, goal: goal ?? chat.record.goals.first, text: text, mode: mode, selection: attachment,
                                     additional: extraContext, excluded: excludedContext, annotate: annotate,
                                     replyingTo: annotate ? replyingTo : nil,
                                     companions: visibleReadings, options: options)
@@ -88,6 +88,11 @@ extension Desk {
                 for request in additions where request.task == question.id { decide(request, allow: false) }
             }) { [self] library in
                 let answer = try await Session(library: library, hooks: hooks).ask(question)
+                if activeChat == id, goal == nil, let created = answer.conversation.record.goals.first,
+                   composer.isEmpty, attachment == nil, location.screen == .home || location.screen == .item(id) {
+                    visit(.item(created))
+                    chooseChat(answer.conversation, expanded: false)
+                }
                 if answer.conversation.id != id { tell("Response saved in \(answer.conversation.title)") }
                 if answer.turn.status == .failed { tell("Agent stopped · \(answer.turn.trace)") }
                 if answer.turn.status == .stale { tell("Context changed during this response") }
