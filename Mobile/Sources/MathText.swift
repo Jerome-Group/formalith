@@ -216,6 +216,16 @@ private struct MathWeb: UIViewRepresentable {
               values.last?.contains("One line") == true, values.last?.contains("tokens") == false else {
             throw Problem.message("Usage must be visible after the reply and omitted from the reading excerpt.")
         }
+        let accepted = try await web.callAsyncJavaScript("""
+        formalithRender([{question: "Task", text: "Awaiting review", outcomes: [
+            {label: "Accepted · <Lines>"}, {label: "Saved · Proof", status: "Earlier version"}
+        ]}], 18, null);
+        const links = [...document.querySelectorAll('nav.outcomes button')];
+        return [...links.map(link => link.textContent), visibleExcerpt()];
+        """, contentWorld: .page)
+        guard accepted as? [String] == ["Accepted · <Lines>", "Saved · Proof · Earlier version", "Awaiting review"] else {
+            throw Problem.message("A saved result lost its link or changed the original reply.")
+        }
         let citations = try await web.callAsyncJavaScript("""
         formalithRender([{text: "See [[R1]] and [[R2]]", links: [
             {text: "[[R1]]", label: "Example · p. 2"},

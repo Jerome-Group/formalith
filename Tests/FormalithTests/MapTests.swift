@@ -33,6 +33,26 @@ final class MapTests: XCTestCase {
         XCTAssertEqual(MapGraph(state: state, root: note.id).ancestors.map(\.id), [broad.id, area.id, goal.id])
     }
 
+    func testAReplyLeadsToTheWorkAcceptedByTheReader() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let library = try Library(dir, create: true)
+        var turn = Turn(mode: .teach, question: "Give me a problem", answer: "Awaiting review.")
+        let candidate = Record(title: "Count the lines", content: .exercise(Exercise(prompt: "How many?")))
+        let proposal = try library.submit(candidate, target: nil, explanation: "Practice", role: "draft",
+                                          turn: turn.id, review: true)
+        turn.changes = [Turn.Change(proposal, reason: "Practice")]
+        let chat = try library.save(Record(title: "Lesson", content: .conversation(Dialogue(turns: [turn]))))
+        func outcomes() throws -> [UUID] {
+            MapGraph(state: try library.read(), root: chat.id, anchor: chat.reference(block: turn.id))
+                .nodes.map(\.item.id).filter { $0 != chat.id }
+        }
+        XCTAssertEqual(try outcomes(), [])
+        let exercise = try XCTUnwrap(library.review(proposal, accept: true))
+        XCTAssertEqual(try outcomes(), [exercise.id])
+        XCTAssertEqual(try library.get(chat.id).revision, chat.revision)
+    }
+
     func testPinCoordinatesSurviveRelaunchAndLeaveOtherLabelsReadable() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
