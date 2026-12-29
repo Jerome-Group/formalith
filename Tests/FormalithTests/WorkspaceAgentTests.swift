@@ -248,7 +248,7 @@ final class WorkspaceAgentTests: XCTestCase {
         XCTAssertFalse(extra.success)
         XCTAssertTrue(try library.read().records(.subject).isEmpty)
         XCTAssertTrue(try library.read().records(.note).isEmpty)
-        q.text = "Save a definition under the subject Algebra. Nothing else."
+        q.text = "Save a definition under the subject Algebra. Do not change anything else."
         XCTAssertTrue(q.allowsTool("save_note"))
         XCTAssertFalse(q.retainDraft)
     }

@@ -4,6 +4,7 @@ import Providers
 struct StudyHome {
     let goal: UUID
     let subjects: [UUID]
+    let title: String
     let pending: Bool
     let reading: Reference?
 }
@@ -16,8 +17,8 @@ extension WorkspaceTools {
         let title = try input.requiredValue("goal").trimmed
         let objective = try input.requiredValue("objective").trimmed
         let steps = try input.requiredValue("steps").split(separator: "\n").compactMap { String($0).nonempty }
-        let parent = input["subject"].string?.nonempty
-        let child = input["subfield"].string?.nonempty
+        let parent = question?.mayAddSubject == false ? nil : input["subject"].string?.nonempty
+        let child = question?.mayAddSubfield == false ? nil : input["subfield"].string?.nonempty
         guard (1...16).contains(steps.count), child == nil || parent != nil,
               [title, parent, child].compactMap({ $0 }).allSatisfy({ $0.count <= 180 }) else {
             throw Problem.message("Give a short goal and 1 to 16 steps. A subfield needs a subject.")
@@ -100,7 +101,7 @@ extension WorkspaceTools {
         } else {
             saved = try await publish(record, target: existing?.ref, reason: reason, role: "plan")
         }
-        home = StudyHome(goal: record.id, subjects: subjects, pending: saved.kind == .proposal, reading: material?.reference)
+        home = StudyHome(goal: record.id, subjects: subjects, title: record.title, pending: saved.kind == .proposal, reading: material?.reference)
         if let source, reading != nil, source.revision == state.current[source.id]?.revision,
            !source.record.goals.contains(record.id) {
             var filed = source.record

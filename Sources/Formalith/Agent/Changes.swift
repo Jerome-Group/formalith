@@ -65,6 +65,20 @@ extension Proposal {
     }
 }
 
+extension LibraryState {
+    func startingChat(for change: Saved) -> Saved? {
+        guard let proposal = change.record.content.proposal, proposal.state == .waiting, proposal.role == "plan",
+              proposal.target == nil, let turn = proposal.turn else { return nil }
+        let found = records(.conversation).filter { chat in
+            guard chat.record.goals.isEmpty, conflicts[chat.id] == nil, waiting[chat.id] == nil,
+                  let turns = chat.record.content.conversation?.turns, turns.count == 1,
+                  let first = turns.first, first.status == .finished, first.id == turn else { return false }
+            return first.changes?.contains { $0.saved.record == change.id && $0.saved.revision == change.revision } == true
+        }
+        return found.count == 1 ? found.first : nil
+    }
+}
+
 extension Library {
     func submit(_ candidate: Record, target: Reference?, explanation: String, role: String, turn: UUID?,
                 review: Bool, author: String = "Agent") throws -> Saved {
@@ -95,12 +109,19 @@ extension Library {
     }
 
     @discardableResult
-    func review(_ item: Saved, accept: Bool) throws -> Saved? {
+    func review(_ item: Saved, accept: Bool, fileChat: Reference? = nil) throws -> Saved? {
         guard case .proposal(var proposal) = item.record.content, proposal.state == .waiting,
               try get(item.id).revision == item.revision else { throw Problem.message("This review changed or already ended.") }
         var applied: Saved?
+        var startingChat: Saved?
         if accept {
             let candidate = try proposal.proposedRecord()
+            if let fileChat {
+                guard candidate.kind == .goal, let chat = try read().startingChat(for: item), chat.ref == fileChat else {
+                    throw Problem.message("The starting chat changed. Reopen the plan and check its location before accepting.")
+                }
+                startingChat = chat
+            }
             if proposal.role == "premise" { try checkPremise(candidate, target: proposal.target) }
             if proposal.turn != nil, let issue = proposal.requiredParent(of: candidate, in: try read()) {
                 throw Problem.message(issue.message)
@@ -119,6 +140,13 @@ extension Library {
         var record = item.record
         record.content = .proposal(proposal)
         try save(record, base: item.revision)
+        if var chat = startingChat, let applied {
+            chat.record.goals = [applied.id]
+            do { try save(chat.record, base: chat.revision, author: "Accepted filing") }
+            catch {
+                throw Problem.message("Plan accepted. The starting chat was not filed. " + error.localizedDescription)
+            }
+        }
         return applied
     }
 }

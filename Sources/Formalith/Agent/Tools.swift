@@ -8,6 +8,7 @@ actor WorkspaceTools {
     let mode: TutorMode
     let options: AgentOptions
     let hooks: AgentHooks
+    let question: Question?
     private var access: Set<TaskGrant> = []
     private var observed: [UUID: String]
     var home: StudyHome?
@@ -34,7 +35,9 @@ actor WorkspaceTools {
     private(set) var receipts: [Turn.Change] = []
     private(set) var observations: [UUID: String] = [:]
 
-    init(library: Library, task: UUID, context: ContextManifest, mode: TutorMode, options: AgentOptions, hooks: AgentHooks) {
+    init(library: Library, task: UUID, context: ContextManifest, mode: TutorMode, options: AgentOptions, hooks: AgentHooks,
+         question: Question? = nil) {
+        self.question = question
         self.library = library
         self.task = task
         self.context = context
@@ -119,6 +122,9 @@ actor WorkspaceTools {
         try check()
         guard call.requestID == task, calls.count < 24, calls.insert(call.id).inserted else {
             return ProviderToolResult(text: "This tool request is duplicated, expired, or beyond the 24 actions allowed per turn.", success: false)
+        }
+        guard question?.allowsTool(call.name) != false else {
+            return ProviderToolResult(text: "This action is outside the request.", success: false)
         }
         let label = call.name.replacingOccurrences(of: "_", with: " ").capitalized
         await hooks.progress(label)

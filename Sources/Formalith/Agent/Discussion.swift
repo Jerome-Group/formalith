@@ -46,7 +46,19 @@ extension Question {
     }
 
     var readOnly: Bool {
-        normalized.contains(#/\b(?:do not|don't|never) (?:save|edit|modify|change) (?:anything|any files|the workspace)\b|\b(?:read[ -]only|no (?:edits|changes)(?: to the workspace)?|without (?:saving|editing) anything|(?:do not|don't|never) (?:save|edit)(?=[.!?,]|$))\b/#)
+        normalized.contains(#/\b(?:do not|don't|never) (?:save|edit|modify|change) (?:anything(?! else)|any files|the workspace)\b|\b(?:read[ -]only|no (?:edits|changes)(?: to the workspace)?|without (?:saving|editing) anything|(?:do not|don't|never) (?:save|edit)(?=[.!?,]|$))\b/#)
+    }
+
+    var limitsExtras: Bool {
+        normalized.contains(#/\b(?:no (?:other|additional|extra|further) (?:changes?|edits?|updates?|actions?|files?)|nothing else|and that['’]s all|do not (?:save|change|edit|create|add) anything else)\b/#)
+    }
+
+    var mayAddSubject: Bool {
+        !limitsExtras || normalized.contains(#/\b(?:subject|sub[- ]?field|topic|discipline|under)\b/#)
+    }
+
+    var mayAddSubfield: Bool {
+        !limitsExtras || normalized.contains(#/\b(?:sub[- ]?field|sub[- ]?topic|sub[- ]?subject)\b/#)
     }
 
     private var forbidsNotes: Bool {
@@ -62,7 +74,9 @@ extension Question {
     func allowsTool(_ name: String) -> Bool {
         if ["search_workspace", "read_passage"].contains(name) { return true }
         if readOnly { return false }
-        if name == "save_note" && forbidsNotes { return false }
+        if name == "save_note" {
+            return !forbidsNotes && (!limitsExtras || normalized.contains(#/\b(?:notes?|drafts?|proofs?|theorems?|claims?|lemmas?|examples?|definitions?|notation|assumptions?|observations?|counterexamples?|journal|remarks?)\b/#))
+        }
         if name == "bind_premise" { return requestsPremise }
         if name == "edit_text", normalized.contains(#/\b(?:do not|don't|never) (?:change|modify|edit|replace|rewrite) (?:the |any )?(?:text|wording|content)\b/#) { return false }
         if ["find_literature", "keep_source"].contains(name) { return options.literature }
@@ -73,7 +87,7 @@ extension Question {
     }
 
     var retainDraft: Bool {
-        !readOnly && !forbidsNotes && !normalized.contains(#/\b(?:do not|don't|never) (?:save|file|retain|record)\b|\bno (?:edits|notes|(?:new )?drafts)\b|\b(?:just (?:a |one )?hint|hint only|only a hint)\b/#)
+        !readOnly && !limitsExtras && !forbidsNotes && !normalized.contains(#/\b(?:do not|don't|never) (?:save|file|retain|record)\b|\bno (?:edits|notes|(?:new )?drafts)\b|\b(?:just (?:a |one )?hint|hint only|only a hint)\b/#)
     }
 }
 

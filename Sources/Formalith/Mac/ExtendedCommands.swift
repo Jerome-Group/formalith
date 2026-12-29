@@ -148,7 +148,15 @@ extension CommandService {
             guard value.revision == (try args.required("base")) else { throw Problem.message("The proposal changed.") }
             let choice = try args.argument(2)
             guard ["accept", "decline"].contains(choice) else { throw Problem.message("Specify accept or decline.") }
-            let applied = try library.review(value, accept: choice == "accept")
+            var fileChat: Reference?
+            if let id = try args.option("file-chat").map(args.id) {
+                guard choice == "accept", let chat = state.current[id],
+                      chat.revision == (try args.required("chat-base")) else {
+                    throw Problem.message("Accept a plan with the current revision of its starting chat.")
+                }
+                fileChat = chat.ref
+            }
+            let applied = try library.review(value, accept: choice == "accept", fileChat: fileChat)
             return try .success(RecordSummary(applied ?? library.get(value.id), full: true))
         default: throw Problem.message("Unknown command. See formalith help.")
         }

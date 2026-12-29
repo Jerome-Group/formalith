@@ -59,7 +59,7 @@ enum CLI {
     ask and context: --step ID or --source ID [--revision HASH] [--unit ID --page N | --printed LABEL | --file NAME | --block ID]
                      --include ID,ID --exclude ID,ID
     For one exchange in a fresh chat use --source CHAT_ID --block TURN_ID [--revision HASH]
-    trace CHAT_ID TURN_ID | review PROPOSAL_ID accept|decline --base HASH
+    trace CHAT_ID TURN_ID | review PROPOSAL_ID accept|decline --base HASH [--file-chat ID --chat-base HASH]
     window show|close|fullscreen|normal|fit | window WIDTH HEIGHT
     select ID [--block ID | --file NAME --line N | --page N | --unit ID] [--bookmark] [--map] | select --map
     usage [--record ID] | views [VIEW_ID] | jobs | cancel JOB_ID | models [--account]

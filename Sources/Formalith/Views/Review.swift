@@ -186,10 +186,12 @@ struct ProposalPage: View {
     let proposal: Proposal
     @State private var showAll = false
     @State private var original: Saved?
+    @State private var includeChat = true
 
     var body: some View {
         let candidate = try? proposal.proposedRecord()
         let obstacle = proposal.obstacle(in: desk.state)
+        let chat = desk.state.startingChat(for: item)
         let base = proposal.target.flatMap { target -> Record? in
             let current = desk.state.current[target.record]
             if current?.revision == target.revision { return current?.record }
@@ -235,13 +237,17 @@ struct ProposalPage: View {
                 }
             }
             if proposal.state == .waiting {
+                if let chat {
+                    Toggle("File the starting chat here", isOn: $includeChat)
+                    Text(chat.title).font(.callout).foregroundStyle(.secondary)
+                }
                 HStack {
                     Button("Decline") { decide(false) }
                     if base?.content.project == nil {
                         Button("Copy text") { copyString(candidate?.content.goal?.outline(includeReferences: false) ?? proposal.change) }
                     }
                     Spacer()
-                    Button("Accept change") { decide(true) }.buttonStyle(.borderedProminent)
+                    Button("Accept change") { decide(true, fileChat: includeChat ? chat?.ref : nil) }.buttonStyle(.borderedProminent)
                         .disabled(obstacle != nil || candidate == nil || (proposal.target != nil && base == nil))
                 }
             }
@@ -260,11 +266,16 @@ struct ProposalPage: View {
             .frame(maxWidth: .infinity, alignment: .leading).tableSurface()
     }
 
-    private func decide(_ accept: Bool) {
+    private func decide(_ accept: Bool, fileChat: Reference? = nil) {
         desk.attempt {
             try desk.flush()
             let library = try desk.store()
-            let applied = try library.review(item, accept: accept)
+            let applied: Saved?
+            do { applied = try library.review(item, accept: accept, fileChat: fileChat) }
+            catch {
+                if let state = try? library.read() { desk.adopt(state) }
+                throw error
+            }
             desk.adopt(try library.read())
             guard let applied else { return desk.visit(.inbox) }
             if let turn = proposal.turn, let next = desk.state.proposals.reversed().first(where: {
