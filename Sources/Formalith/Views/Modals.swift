@@ -14,6 +14,7 @@ struct Modal: View {
         case .inspect(let title, let text): InspectPanel(title: title, text: text)
         case .connect(let ref): LinkPanel(from: ref)
         case .context: ContextPanel()
+        case .change(let earlier, let later, let ref): EarlierPanel(item: earlier, ref: ref, compared: later)
         case .previous(let item, let ref): EarlierPanel(item: item, ref: ref)
         case .annotation(let ref): MarginPanel(ref: ref)
         case .merge(let id): MergePanel(id: id)

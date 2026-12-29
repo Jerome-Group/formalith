@@ -13,6 +13,7 @@ enum CLI {
     list [--kind KIND] [--goal ID] | show ID [--revision HASH] | history ID
     new goal|subject|note|conversation|exercise|manuscript|python|sage|notebook|lean TITLE [--goal ID] [--text TEXT]
     edit ID --base HASH (--text TEXT | --from PATH) [--file NAME | --block ID]
+    diff ID --from HASH [--to HASH] [--file NAME | --structured]
     versions ID | resolve ID --heads HASH,HASH (--text TEXT | --from JSON)
     replace ID --base HASH --from JSON | restore ID --base HASH --revision HASH
     receipt OPERATION_ID | context GOAL_ID | search QUERY [--literal] [--goal ID]
@@ -79,7 +80,7 @@ enum CLI {
                 }
                 return await CommandService(library: library, instance: UUID(), owner: "reader").handle(request)
             }
-            let reads = ["show", "versions", "list", "context", "validate", "storage", "receipt", "history", "discover", "models", "trace"]
+            let reads = ["show", "versions", "diff", "list", "context", "validate", "storage", "receipt", "history", "discover", "models", "trace"]
             if reads.contains(request.command) {
                 return await CommandService(library: library, instance: UUID(), owner: "reader").handle(request)
             }

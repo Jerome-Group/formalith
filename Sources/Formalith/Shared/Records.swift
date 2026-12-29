@@ -304,6 +304,23 @@ struct Turn: Codable, Identifiable, Hashable, Sendable {
     var request: String?
     var context: [Reference] = []
     var tools: [String] = []
+    var changes: [Change]?
+
+    struct Change: Codable, Hashable, Sendable {
+        var original: Reference?
+        var saved: Reference
+        var title: String
+        var reason: String
+        var kind: Kind
+
+        init(_ item: Saved, from original: Reference? = nil, reason: String) {
+            self.original = item.kind == .proposal ? nil : original
+            saved = item.ref
+            title = item.title
+            kind = item.kind
+            self.reason = reason
+        }
+    }
 }
 
 struct Relation: Codable, Hashable, Sendable {
@@ -629,6 +646,7 @@ struct Saved: Identifiable, Hashable, Sendable {
     var revision: String
     var date: Date
     var author: String
+    var parents: [String] = []
     var id: UUID { record.id }
     var ref: Reference { reference() }
     var title: String { record.title }

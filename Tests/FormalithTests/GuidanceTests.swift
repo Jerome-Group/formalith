@@ -94,6 +94,16 @@ final class GuidanceTests: XCTestCase {
             let chat = try lib.save(Record(title: question, content: .conversation(Dialogue(turns: [turn], separateStudy: separate)), goals: [goal.id]))
             let saved = try await session.retain(turn, chat: chat, settings: AgentOptions(), previous: lib.read(),
                                                  context: ContextRequest(goal: goal.id, chat: chat.id))
+            let linked = try XCTUnwrap(saved.record.content.conversation?.turns.last?.changes?.last)
+            let version = try lib.dereference(linked.saved)
+            if let before = linked.original {
+                let old = try lib.dereference(before)
+                XCTAssertEqual(version.parents, [old.revision])
+                let delta = try RevisionDiff(old, version)
+                XCTAssertGreaterThan(delta.added, 0)
+                XCTAssertTrue(delta.lines.contains { $0.before == nil && $0.text.contains(question) })
+                XCTAssertFalse(delta.lines.contains { $0.after == nil })
+            }
             return try XCTUnwrap(saved.record.content.conversation?.study)
         }
         let first = try await teach("Define the kernel")

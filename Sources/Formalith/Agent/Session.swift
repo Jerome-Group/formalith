@@ -100,6 +100,8 @@ struct Session: Sendable {
         await tools.finish()
         trace.actions = await tools.actions
         turn.tools = trace.actions
+        let actions = await tools.receipts
+        if !actions.isEmpty { turn.changes = actions }
         let ownChanges = await tools.changes
         if turn.status == .finished {
             do {
@@ -115,6 +117,7 @@ struct Session: Sendable {
         }
         turn.request = try library.vault.put(Codec.encode(trace))
         let final = try finish(turn, in: started)
+        if let savedTurn = final.record.content.conversation?.turns.first(where: { $0.id == turn.id }) { turn = savedTurn }
         await hooks.changed(final)
         if turn.status == .finished || turn.status == .stale {
             if let original = mark, var annotation = original.record.content.annotation {
@@ -130,7 +133,10 @@ struct Session: Sendable {
                                                      role: "answer", turn: turn.id, review: turn.status == .stale || options.reviewChanges || hooks.settings().reviewChanges)
                     await hooks.changed(updated)
                     if updated.kind == .annotation { mark = updated }
-                } catch is CancellationError {}
+                    turn.changes = (turn.changes ?? []) + [.init(updated, from: original.ref, reason: "Answer in the margin")]
+                } catch {
+                    await hooks.progress("Chat retained. Couldn’t update the margin. \(error.localizedDescription)")
+                }
             }
         }
         var saved = final
@@ -141,7 +147,12 @@ struct Session: Sendable {
                 await hooks.progress("Chat retained. Couldn’t file the study note. \(error.localizedDescription)")
             }
         }
-        return Answer(conversation: saved, turn: turn, annotation: mark)
+        if saved.revision == final.revision && turn.changes != actions && turn.changes != nil {
+            do { saved = try await linkChanges(turn, to: final, study: nil) }
+            catch { await hooks.progress("Chat retained. Open the margin to review its answer.") }
+        }
+        let stored = saved.record.content.conversation?.turns.first { $0.id == turn.id } ?? turn
+        return Answer(conversation: saved, turn: stored, annotation: mark)
     }
 
     private func makeRequest(_ question: Question, manifest: ContextManifest, chat: Dialogue) throws -> ProviderRequest {
@@ -191,7 +202,7 @@ struct Session: Sendable {
     }
 
     func retain(_ turn: Turn, chat: Saved, settings: AgentOptions, previous: LibraryState, context: ContextRequest) async throws -> Saved {
-        guard var dialogue = chat.record.content.conversation else { return chat }
+        guard let dialogue = chat.record.content.conversation else { return chat }
         let target = previous.studyRecord(goal: context.goal, chat: dialogue)
         let prior = target.flatMap { context.excludes($0.id) ? nil : $0 }
         let goal = context.goal.flatMap { previous.current[$0] }
@@ -211,16 +222,23 @@ struct Session: Sendable {
         let result = try library.submit(record, target: prior?.ref, explanation: "Study draft from \(chat.title)", role: "draft",
                                         turn: turn.id, review: settings.reviewDrafts || settings.reviewChanges || current.reviewDrafts || current.reviewChanges)
         await hooks.changed(result)
-        if result.kind == .note && dialogue.study != result.id && (target == nil || prior != nil) {
-            dialogue.study = result.id
-            dialogue.separateStudy = nil
-            var record = chat.record
-            record.content = .conversation(dialogue)
-            let updated = try library.save(record, base: chat.revision, author: "Formalith")
-            await hooks.changed(updated)
-            return updated
-        }
-        return chat
+        var linked = turn
+        linked.changes = (turn.changes ?? []) + [.init(result, from: prior?.ref, reason: "Guided study draft")]
+        let study = result.kind == .note && (target == nil || prior != nil) ? result.id : nil
+        return try await linkChanges(linked, to: chat, study: study)
+    }
+
+    private func linkChanges(_ turn: Turn, to chat: Saved, study: UUID?) async throws -> Saved {
+        guard var dialogue = chat.record.content.conversation,
+              let index = dialogue.turns.firstIndex(where: { $0.id == turn.id }) else { return chat }
+        dialogue.turns[index].changes = turn.changes
+        if let study { dialogue.study = study; dialogue.separateStudy = nil }
+        var record = chat.record
+        record.content = .conversation(dialogue)
+        try await hooks.prepare()
+        let updated = try library.save(record, base: chat.revision, author: "Formalith")
+        await hooks.changed(updated)
+        return updated
     }
 
     private static func provider(_ execution: ProviderExecution) -> String {

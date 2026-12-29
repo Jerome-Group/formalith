@@ -37,6 +37,7 @@ struct CommandArguments {
 struct RecordSummary: Codable {
     var id: UUID
     var revision: String
+    var parents: [String]
     var title: String
     var kind: Kind
     var date: Date
@@ -46,6 +47,7 @@ struct RecordSummary: Codable {
     init(_ item: Saved, full: Bool = false) {
         id = item.id
         revision = item.revision
+        parents = item.parents
         title = item.title
         kind = item.kind
         date = item.date
@@ -198,6 +200,15 @@ struct CommandService: Sendable {
             let record = try Codec.decode(Record.self, Data(contentsOf: args.url(args.required("from"))))
             guard record.id == id, record.kind == (try item()).kind else { throw Problem.message("Record ID or kind changed.") }
             return try saved(record, args.required("base"))
+        case "diff":
+            let id = try args.id(args.argument(1))
+            let earlier = try library.dereference(Reference(record: id, revision: args.required("from")))
+            let later = try args.option("to").map { try library.dereference(Reference(record: id, revision: $0)) } ?? item()
+            let file = args.option("file")
+            if let file, earlier.record.content.project?.files[file] == nil && later.record.content.project?.files[file] == nil {
+                throw Problem.message("This file is absent from both versions.")
+            }
+            return try .success(RevisionDiff(earlier, later, file: file, structured: args.values.contains("--structured")))
         case "versions":
             let id = try args.id(args.argument(1))
             return try .success((state.conflicts[id] ?? []).map { RecordSummary($0, full: true) })

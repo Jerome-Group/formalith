@@ -16,6 +16,7 @@ actor WorkspaceTools {
     private var live = true
     private(set) var changes: [UUID: String] = [:]
     private(set) var actions: [String] = []
+    private(set) var receipts: [Turn.Change] = []
     private(set) var observations: [UUID: String] = [:]
 
     init(library: Library, task: UUID, context: ContextManifest, mode: TutorMode, options: AgentOptions, hooks: AgentHooks) {
@@ -227,6 +228,7 @@ actor WorkspaceTools {
     func result(_ output: RunOutput) async throws -> String {
         try check()
         let saved = try library.save(output.record, author: "Agent tool")
+        receipts.append(.init(saved, reason: output.result.action))
         await hooks.changed(saved)
         let result = output.result
         return "\(result.action) · \(result.state.rawValue) · \(saved.id)\n\(result.output)\n\(result.diagnostics)"
@@ -239,6 +241,7 @@ actor WorkspaceTools {
         let needsReview = settings.reviewChanges || options.reviewChanges ||
             (role == "draft" && (settings.reviewDrafts || options.reviewDrafts))
         let saved = try library.submit(record, target: target, explanation: reason, role: role, turn: task, review: needsReview)
+        receipts.append(.init(saved, from: target, reason: reason))
         changes[saved.id] = saved.revision
         observed[saved.id] = saved.revision
         await hooks.changed(saved)

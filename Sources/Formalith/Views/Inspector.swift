@@ -277,7 +277,16 @@ private struct RevisionList: View {
                         }
                         Text(version.date.formatted(date: .abbreviated, time: .standard)).font(.caption).foregroundStyle(.secondary)
                         Text(verbatim: version.record.text.clipped(120)).lineLimit(3)
-                        Button("View version") { desk.panel = .previous(version, version.ref) }.buttonStyle(.link)
+                        HStack {
+                            Button("View version") { desk.panel = .previous(version, version.ref) }
+                            ForEach(version.parents, id: \.self) { parent in
+                                if let prior = history.first(where: { $0.revision == parent }) {
+                                    Button(version.parents.count > 1 ? "From " + parent.shortDigest : "Changes") {
+                                        desk.panel = .change(prior, version, prior.ref)
+                                    }
+                                }
+                            }
+                        }.buttonStyle(.link)
                     }.tableSurface()
                 }
             }.padding(14)
@@ -285,64 +294,6 @@ private struct RevisionList: View {
             guard let lib = desk.library else { return }
             do { history = try await Task.detached { try lib.history(item.id) }.value }
             catch { desk.report(error) }
-        }
-    }
-}
-
-struct EarlierPanel: View {
-    @EnvironmentObject var desk: Desk
-    var item: Saved
-    var ref: Reference
-    @State private var base: String?
-    @State private var json = false
-    @State private var compare = false
-    @State private var restoring = false
-    var body: some View {
-        VStack(alignment: .leading, spacing: 13) {
-            SheetTop(item.title)
-            HStack {
-                Text(item.author)
-                Text(item.date.formatted(date: .abbreviated, time: .standard)).foregroundStyle(.secondary)
-                Badge(item.revision.shortDigest)
-                Spacer()
-                Toggle("Structured", isOn: $json)
-                Toggle("Compare", isOn: $compare)
-            }
-            if !ref.quote.isEmpty { Text(ref.quote).textSelection(.enabled).lineLimit(5).foregroundStyle(Color.jade) }
-            HSplitView {
-                version(item)
-                if compare, let latest = desk.state.current[item.id] { version(latest) }
-            }.frame(height: 395)
-            HStack {
-                Button("Use as context") { desk.askAbout(ref) }
-                Button("Open latest") { desk.panel = nil; desk.visit(.item(item.id)) }
-                Spacer()
-                Button("Restore this version…") { restoring = true }
-                    .disabled(base == nil || item.revision == base)
-                    .confirmationDialog("Restore this version as a new edit?", isPresented: $restoring) {
-                        Button("Restore") {
-                            desk.attempt {
-                                try desk.flush()
-                                let saved = try desk.store().save(item.record, base: base, author: "Restored")
-                                desk.accept(saved)
-                                desk.panel = nil
-                            }
-                        }
-                    }
-            }
-        }.sheetSurface(780).onAppear { base = desk.state.current[item.id]?.revision }
-    }
-
-    @ViewBuilder private func version(_ version: Saved) -> some View {
-        if !json, let source = version.record.content.source, source.isPDF, let digest = source.original, let library = desk.library {
-            ReadOnlyPDF(library: library, digest: digest, page: ref.page ?? 1)
-        } else {
-            ScrollView {
-                let text = json ? (try? Codec.encode(version.record, pretty: true)).map { String(decoding: $0, as: UTF8.self) } :
-                    (version.record.content.project?.files[ref.file ?? ""]?.text ?? version.record.text)
-                Text(verbatim: text ?? "").textSelection(.enabled).font(.system(size: 12, design: .monospaced))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }.tableSurface()
         }
     }
 }

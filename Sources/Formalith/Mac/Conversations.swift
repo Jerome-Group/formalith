@@ -133,3 +133,32 @@ private actor StreamBuffer {
         return received
     }
 }
+
+extension LibraryState {
+    func retryReference(_ ref: Reference) -> Reference? {
+        guard let latest = current[ref.record], !latest.record.archived,
+              conflicts[ref.record] == nil, waiting[ref.record] == nil else { return nil }
+        if ref.revision == latest.revision { return ref }
+        if let block = ref.block {
+            if let section = latest.record.content.note?.blocks.first(where: { $0.id == block }) {
+                return latest.reference(block: block, quote: section.text)
+            }
+            if let attempt = latest.record.content.exercise?.attempts.first(where: { $0.id == block }) {
+                return latest.reference(block: block, quote: attempt.summary)
+            }
+            return nil
+        }
+        if let source = latest.record.content.source, let digest = ref.sourceDigest, source.original == digest {
+            let unit = source.units.contains { $0.id == ref.unit } ? ref.unit : nil
+            let quote = ref.region == nil && ref.page != nil ? "" : ref.quote
+            return latest.reference(page: ref.page, unit: unit, quote: quote, region: ref.region)
+        }
+        if ref.page != nil || ref.region != nil { return nil }
+        if let file = ref.file {
+            guard let text = latest.record.content.project?.files[file]?.text, let quote = ref.quote.nonempty,
+                  text.components(separatedBy: quote).count == 2 else { return nil }
+            return latest.reference(file: file, quote: quote)
+        }
+        return ref.quote.isEmpty ? latest.ref : nil
+    }
+}

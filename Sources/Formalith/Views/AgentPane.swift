@@ -235,6 +235,16 @@ private struct TurnView: View {
                 if turn.status != .finished {
                     Text(detail).font(.callout).foregroundStyle(Color.rust).textSelection(.enabled)
                 }
+                if let changes = turn.changes {
+                    ForEach(changes, id: \.saved) { change in
+                        Button { openChange(change) } label: {
+                            let edited = change.original != nil
+                            let prefix = change.kind == .proposal ? "Review" : edited ? "Changes" : "Saved"
+                            Label(prefix + " · " + change.title, systemImage: edited ? "arrow.left.arrow.right" : "arrow.up.right.square")
+                                .lineLimit(2).multilineTextAlignment(.leading)
+                        }.buttonStyle(.link).help(change.reason)
+                    }
+                }
                 if !turn.tools.isEmpty {
                     DisclosureGroup("\(turn.tools.count) tool events") {
                         Text(verbatim: turn.tools.joined(separator: "\n\n")).font(.caption).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
@@ -247,10 +257,14 @@ private struct TurnView: View {
                     Glyph("Prepare retry with current context", "arrow.clockwise") {
                         desk.composer = turn.question
                         desk.mode = turn.mode
-                        desk.attachment = turn.passage
-                        if let ref = turn.passage, let latest = desk.state.current[ref.record], ref.revision != latest.revision {
-                            desk.attachment = latest.ref
-                            desk.tell("Newer revision attached. Select the relevant passage again.")
+                        desk.attachment = nil
+                        if let ref = turn.passage {
+                            if let latest = desk.state.retryReference(ref) {
+                                desk.attachment = latest
+                                if latest.revision != ref.revision { desk.tell("Current version attached. Check the passage before sending.") }
+                            } else {
+                                desk.tell("The passage is no longer available in this version. Reselect it before sending.")
+                            }
                         }
                     }
                     Spacer()
@@ -271,6 +285,18 @@ private struct TurnView: View {
         case .stale: return "Context changed during this answer. Review the original request before relying on it."
         case .failed: return turn.trace
         case .finished: return ""
+        }
+    }
+
+    private func openChange(_ change: Turn.Change) {
+        desk.attempt {
+            try desk.flush()
+            if let ref = change.original {
+                let store = try desk.store()
+                desk.panel = try .change(store.dereference(ref), store.dereference(change.saved), ref)
+            } else if change.kind == .proposal, desk.state.current[change.saved.record] != nil {
+                desk.visit(.item(change.saved.record))
+            } else { desk.follow(change.saved) }
         }
     }
 

@@ -14,7 +14,7 @@ extension Saved {
             throw Problem.message("The revision is missing an attachment reference.")
         }
         try value.validate()
-        self.init(record: value, revision: version.id, date: version.date, author: version.author)
+        self.init(record: value, revision: version.id, date: version.date, author: version.author, parents: version.parents)
     }
 }
 
