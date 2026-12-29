@@ -180,9 +180,12 @@ enum PassageSearch {
             guard let asset = source.original else { unavailable.append(item.title); break }
             do {
                 let pages = try extract(source, asset: asset, library: library, folder: folder, budget: &budget)
-                let missing = pages.filter { $0.trimmed.isEmpty }.count
+                let missing = pages.enumerated().filter { $0.element.trimmed.isEmpty && source.transcription($0.offset + 1) == nil }.count
                 if pages.isEmpty || missing > 0 { unavailable.append("\(item.title) · \(max(1, missing)) pages without text") }
-                for (index, page) in pages.enumerated() { append(page, item.reference(page: index + 1)) }
+                for (index, page) in pages.enumerated() {
+                    let saved = source.transcription(index + 1)
+                    append(saved?.passage ?? page, item.reference(page: index + 1, quote: saved.map { "[\($0.label)]" } ?? ""))
+                }
             } catch is CancellationError { throw CancellationError() }
             catch { unavailable.append("\(item.title) · Could not read the original within the \(budget.assetLimit >> 20) MiB limit.") }
 
@@ -217,7 +220,9 @@ enum PassageSearch {
         let term = query.split(whereSeparator: { $0.isWhitespace || $0 == "\"" }).first.map(String.init) ?? query
         let middle = text.range(of: term, options: .caseInsensitive)?.lowerBound ?? text.startIndex
         let start = text.index(middle, offsetBy: -65, limitedBy: text.startIndex) ?? text.startIndex
-        row.reference.quote = String(text[start...].prefix(225))
+        let quote = String(text[start...].prefix(225))
+        let label = row.reference.quote
+        row.reference.quote = label.isEmpty || quote.hasPrefix(label) ? quote : label + " " + quote
         row.text = row.reference.quote.replacingOccurrences(of: "\n", with: " ")
         return row
     }

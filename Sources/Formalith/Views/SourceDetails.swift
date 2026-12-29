@@ -97,6 +97,7 @@ struct SourceDetails: View {
             let data = try await Task.detached { try Catalog.importFile(url, into: library.vault) }.value
             guard let value = data.first?.content.source, let digest = value.original, var next = existing.record.content.source else { return }
             next.filename = value.filename
+            if digest != next.original { next.transcriptions = nil }
             next.original = digest
             next.pages = value.pages
             next.units = value.units

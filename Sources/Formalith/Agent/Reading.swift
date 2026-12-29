@@ -100,11 +100,13 @@ extension Substitution {
 }
 
 struct SourceReader {
+    private let source: Source
     private let document: PDFDocument?
     private let plain: String?
 
     init(library: Library, source: Source) throws {
         guard let original = source.original else { throw Problem.message("Only metadata is available.") }
+        self.source = source
         let data = try library.vault.data(original)
         document = source.isPDF ? PDFDocument(data: data) : nil
         plain = source.isPDF ? nil : String(data: data, encoding: .utf8)
@@ -112,6 +114,7 @@ struct SourceReader {
 
     func text(page: Int) throws -> String {
         if let plain, page == 1 { return plain }
+        if let saved = source.transcription(page) { return saved.passage }
         guard let document, page > 0, page <= document.pageCount,
               let text = document.page(at: page - 1)?.string?.nonempty else {
             throw Problem.message("Page text unavailable. Select an image region in the reader.")

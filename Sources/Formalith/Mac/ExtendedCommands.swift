@@ -12,6 +12,7 @@ extension CommandService {
         switch request.command {
         case "exchange":
             return try await exchange(request, args: args, goal: goal)
+        case "transcribe": return try await transcribe(request, args: args)
         case "models":
             let client = ProviderClient(codexExecutable: Device.codex)
             return try await .success(client.models(for: AgentOptions.load().route))

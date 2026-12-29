@@ -163,6 +163,37 @@ struct Source: Codable, Hashable, Sendable {
     var catalogEvidence: [CatalogEvidence]?
     var bibliography: CatalogBibliography?
     var citationAsset: String?
+    var transcriptions: [String: Transcription]?
+
+    struct Transcription: Codable, Hashable, Sendable {
+        var original: String
+        var recognized: String?
+        var text: String
+        var label: String {
+            guard let recognized else { return "Manual transcription" }
+            return recognized == text ? "Vision OCR · check notation" : "Edited OCR"
+        }
+        var passage: String { "[\(label)]\n" + text }
+    }
+
+    func transcription(_ page: Int) -> Transcription? {
+        guard let entry = transcriptions?[String(page)], entry.original == original else { return nil }
+        return entry
+    }
+
+    mutating func transcribe(page: Int, recognized: String?, text: String?) throws {
+        guard isPDF, let original, page > 0, page <= pages else { throw Problem.message("Choose an available PDF page.") }
+        if let text {
+            guard text.nonempty != nil, text.utf8.count <= 262_144 else {
+                throw Problem.message("Enter a nonempty transcription of at most 256 KiB.")
+            }
+            if transcriptions == nil { transcriptions = [:] }
+            transcriptions?[String(page)] = Transcription(original: original, recognized: recognized, text: text)
+        } else {
+            transcriptions?.removeValue(forKey: String(page))
+            if transcriptions?.isEmpty == true { transcriptions = nil }
+        }
+    }
 
     var isPDF: Bool { filename.lowercased().hasSuffix(".pdf") }
     var access: String { original == nil ? "Metadata only" : "Local copy" }

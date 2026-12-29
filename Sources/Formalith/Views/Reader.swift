@@ -9,6 +9,7 @@ struct ReaderPage: View {
     @StateObject private var reader = ReaderController()
     @State private var loadedText: String?
     @State private var find = false
+    @State private var transcript: PageText?
     @State private var query = ""
     @State private var outline = false
     @State private var showMarks = true
@@ -61,6 +62,7 @@ struct ReaderPage: View {
                 if reader.selection != nil { selectionBar }
             } else { sourceOverview }
         }
+        .sheet(item: $transcript) { target in TranscriptionPanel(target: target) }
         .task(id: source.original) { await load() }
         .onChange(of: desk.location.anchor) { _, ref in if let ref, ref.record == item.id { reader.show(ref) } }
         .onChange(of: reader.page) { _, page in UserDefaults.standard.set(page, forKey: positionKey) }
@@ -87,10 +89,17 @@ struct ReaderPage: View {
                 }
             }
             Spacer(minLength: 0)
+            if source.transcription(reader.page) != nil && space.width >= 550 {
+                Glyph("Read transcription", "text.viewfinder", active: true) { openText() }
+            }
             Glyph("Find on pages", "magnifyingglass", active: find) { find.toggle(); searching = find }.keyboardShortcut("f")
             Menu {
-                Button("Ask about this page") { askPage() }
+                Button("Ask about this page") { capturePage(ask: true) }
                 Button("Copy page reference") { capturePage() }
+                Button(source.transcription(reader.page) == nil ? "Transcribe page…" : "Review transcription…") { openText() }
+                if reader.page < source.pages {
+                    Button("Recognize missing text…") { openText(batch: true) }
+                }
                 Button("Add a unit…") { showUnitEditor() }
                 if desk.goal != nil {
                     Button("Add page to reading path") { addStep(page: reader.page) }
@@ -238,16 +247,32 @@ struct ReaderPage: View {
         }
     }
 
-    private func capturePage() {
-        guard reader.page > 0, reader.page <= source.pages else { return }
-        let text = reader.document?.page(at: reader.page - 1)?.string ?? ""
-        desk.clip = item.reference(page: reader.page, unit: unit?.id, quote: text.clipped(9000))
-        desk.tell("Page available in notes and links")
+    private func openText(batch: Bool = false) {
+        desk.attempt {
+            try desk.flush()
+            let saved = try desk.store().get(item.id)
+            guard saved.record.content.source?.original == source.original else {
+                throw Problem.message("Reopen this page in the updated document.")
+            }
+            transcript = PageText(item: saved, page: reader.page, batch: batch)
+        }
     }
 
-    private func askPage() {
-        capturePage()
-        if let clip = desk.clip { desk.askAbout(clip) }
+    private func capturePage(ask: Bool = false) {
+        desk.attempt {
+            try desk.flush()
+            let saved = try desk.store().get(item.id)
+            guard saved.revision == desk.state.current[item.id]?.revision,
+                  saved.record.content.source?.original == source.original,
+                  reader.page > 0, reader.page <= source.pages else {
+                throw Problem.message("Reopen the page before attaching it.")
+            }
+            let text = source.transcription(reader.page)?.passage ?? reader.document?.page(at: reader.page - 1)?.string ?? ""
+            let clip = saved.reference(page: reader.page, unit: unit?.id, quote: text.clipped(9000))
+            desk.clip = clip
+            if ask { desk.askAbout(clip) }
+            else { desk.tell("Page available in notes and links") }
+        }
     }
 
     private func load() async {

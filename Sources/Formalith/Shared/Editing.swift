@@ -142,6 +142,12 @@ extension Record {
             try unique(project.remarks)
         case .source(let source):
             guard (0...1_000_000).contains(source.pages) else { throw Problem.message("Invalid page count.") }
+            for (key, entry) in source.transcriptions ?? [:] {
+                guard source.isPDF, let page = Int(key), String(page) == key, page > 0, page <= source.pages,
+                      entry.original == source.original, entry.text.nonempty != nil, entry.text.utf8.count <= 262_144 else {
+                    throw Problem.message("A transcription has no matching page in this edition.")
+                }
+            }
             try unique(source.units)
             for unit in source.units where unit.first < 1 || unit.last < unit.first || unit.last > source.pages {
                 throw Problem.message("The page range for \(unit.title) is outside this source.")
