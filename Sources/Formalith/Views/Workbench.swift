@@ -91,7 +91,7 @@ struct DocumentPage: View {
             if let waiting = desk.state.waiting[item.id], !waiting.isEmpty {
                 HStack(spacing: 8) {
                     Image(systemName: "icloud.and.arrow.down")
-                    Text("Using \(item.revision.shortDigest) while files arrive. Your edits stay on this version.")
+                    Text("Newer files are arriving. You can keep editing this saved version.")
                         .lineLimit(2).help(waiting.joined(separator: "\n"))
                     Spacer()
                     Button("Inspect") { desk.visit(.inbox) }
@@ -221,18 +221,18 @@ private struct WorkspaceBar: View {
             if desk.selected != nil {
                 Glyph("Attention map", "point.3.connected.trianglepath.dotted") { desk.visit(desk.attentionScreen) }
             }
-            Glyph("Commands · ⇧⌘P", "command") { desk.panel = .switcher(.commands) }
-            Glyph("Search · ⌘K", "magnifyingglass") { desk.panel = .search }
-            Glyph("Import files · ⌘O", "square.and.arrow.down") { desk.chooseImport() }
+            Glyph("Commands", "command") { desk.panel = .switcher(.commands) }
+            Glyph("Search", "magnifyingglass") { desk.panel = .search }
+            Glyph("Import files", "square.and.arrow.down") { desk.chooseImport() }
             NewMenu()
             Divider().frame(height: 16).padding(.horizontal, 6)
             if let item = desk.selected {
-                Menu { ItemMenu(item: item) } label: { Image(systemName: "ellipsis.circle").frame(width: 25) }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Document actions")
+                Menu { ItemMenu(item: item) } label: { MenuGlyph("Document actions", "ellipsis.circle").frame(width: 25) }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Document actions").accessibilityLabel("Document actions")
             }
             if desk.focusMode { Button("Exit focus") { desk.focusMode = false }.buttonStyle(.link) }
             ArrangementMenu()
-            if !desk.starting, desk.selected?.kind != .conversation { Glyph("Toggle inspector", "sidebar.right", active: desk.inspect) { desk.inspect.toggle() } }
+            if !desk.starting, desk.selected?.kind != .conversation || desk.inspect { Glyph("Toggle inspector", "sidebar.right", active: desk.inspect) { desk.inspect.toggle() } }
         }.padding(.horizontal, 12).frame(height: 37).background(Color.margin)
     }
 }
@@ -250,7 +250,7 @@ struct NewMenu: View {
                 Button("Import from Overleaf or Git…") { desk.panel = .exchange(nil) }
             }
         } label: {
-            Image(systemName: "plus").font(.system(size: 14, weight: .medium)).frame(width: 25)
+            MenuGlyph("New", "plus").font(.system(size: 14, weight: .medium)).frame(width: 25)
         }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("New…").accessibilityLabel("New")
     }
 }
@@ -269,7 +269,7 @@ private struct DocumentTabs: View {
                             }.buttonStyle(.plain)
                             Button { desk.close(screen) } label: {
                                 Image(systemName: "xmark").font(.system(size: 8, weight: .semibold)).frame(width: 15, height: 18)
-                            }.buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Close document")
+                            }.buttonStyle(.plain).foregroundStyle(.secondary).help("Close document").accessibilityLabel("Close document")
                         }.font(.system(size: 12, weight: active ? .medium : .regular))
                             .padding(.horizontal, 10).frame(maxWidth: desk.viewport.width >= 1536 ? 295 : 225).frame(height: 33)
                             .help(screen.title(desk.state))
@@ -315,12 +315,13 @@ private struct StatusLine: View {
             }
             if let item = desk.selected {
                 Text(item.kind.label)
-                Button(item.revision.shortDigest) { desk.inspect = true; desk.inspector = .history }
-                    .fontDesign(.monospaced).buttonStyle(.plain).help("Version history")
+                Button { desk.inspect = true; desk.inspector = .history } label: {
+                    Label("History", systemImage: "clock.arrow.circlepath")
+                }.buttonStyle(.plain).help("Version history")
             }
             if desk.state.reviewCount > 0 { Button("\(desk.state.reviewCount) to review") { desk.visit(.inbox) }.buttonStyle(.link) }
             Button { Task { await desk.refresh(true) } } label: { Image(systemName: "arrow.clockwise") }
-                .buttonStyle(.plain).help("Check folder for changes")
+                .buttonStyle(.plain).help("Check folder").accessibilityLabel("Check folder")
         }.font(.system(size: 11)).foregroundStyle(.secondary).padding(.horizontal, 13).frame(height: 26).background(Color.margin)
     }
 }

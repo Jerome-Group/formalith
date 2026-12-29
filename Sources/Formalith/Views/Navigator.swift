@@ -11,26 +11,23 @@ struct Navigator: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Menu {
-                Button("Open workspace…") { desk.choose(create: false) }
-                Button("Create workspace…") { desk.choose(create: true) }
-                Button("Recent workspaces") { desk.showWelcome = true }
-                if let root = desk.library?.root { Button("Show in Finder") { NSWorkspace.shared.open(root) } }
-                Divider()
-                Button("Customize navigator…") { desk.panel = .navigator }
-            } label: {
-                HStack(spacing: 9) {
-                    Brand(size: 27)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Formalith").serif(17, .semibold)
-                        Text(desk.title).lineLimit(1).font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                }
-            }.menuStyle(.borderlessButton).padding(.horizontal, 13).padding(.vertical, 14)
+            HStack(spacing: 9) {
+                Brand(size: 26)
+                Menu {
+                    Button("Open workspace…") { desk.choose(create: false) }
+                    Button("Create workspace…") { desk.choose(create: true) }
+                    Button("Recent workspaces") { desk.showWelcome = true }
+                    if let root = desk.library?.root { Button("Show in Finder") { NSWorkspace.shared.open(root) } }
+                    Divider()
+                    Button("Customize navigator…") { desk.panel = .navigator }
+                } label: {
+                    Text(desk.title).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+                }.menuStyle(.borderlessButton).help("Workspace").accessibilityLabel("Workspace").accessibilityValue(desk.title)
+            }.padding(.horizontal, 13).padding(.vertical, 12)
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
                     NavigatorMenu(compact: false)
+                    place
                     row(.home, title: "Overview")
                     row(desk.attentionScreen)
                     row(.inbox, count: desk.state.reviewCount)
@@ -50,9 +47,7 @@ struct Navigator: View {
                     GroupHeader("Workspace", expanded: $toolsOpen)
                     if toolsOpen {
                         ForEach(CollectionView.allCases, id: \.self) { collection in
-                            row(.collection(collection), count: desk.state.all.filter {
-                                collection.accepts($0.record) && $0.record.belongs(to: desk.goal)
-                            }.count)
+                            row(.collection(collection))
                         }
                     }
                 }.padding(.horizontal, 9).padding(.bottom, 14)
@@ -64,6 +59,28 @@ struct Navigator: View {
                 row(.settings)
             }.padding(9)
         }.background(Color.margin)
+    }
+
+    @ViewBuilder private var place: some View {
+        if let previous = desk.backStack.last?.destination {
+            let name = previous.screen.title(desk.state)
+            let page = previous.anchor?.printedPage ?? previous.anchor?.page.map(String.init)
+            Button { desk.back() } label: {
+                Label("Back to " + name + (page.map { " · p. " + $0 } ?? ""), systemImage: "arrow.turn.up.left")
+                    .lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
+            }.buttonStyle(.plain).foregroundStyle(.secondary).font(.caption).padding(.horizontal, 8).padding(.vertical, 6)
+        }
+        if let item = desk.selected {
+            VStack(alignment: .leading, spacing: 7) {
+                ForEach(desk.state.lineage(of: item, goal: desk.goal, part: false).suffix(3)) { parent in
+                    Button { desk.visit(.item(parent.id)) } label: {
+                        Label(parent.title, systemImage: parent.kind.symbol).lineLimit(1)
+                    }.buttonStyle(.plain).foregroundStyle(Color.jade).help(parent.title)
+                }
+                Label(item.title, systemImage: item.kind.symbol).fontWeight(.medium).lineLimit(2).help(item.title)
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(9)
+                .background(Color.chalk, in: RoundedRectangle(cornerRadius: 7)).padding(.bottom, 6)
+        }
     }
 
     @ViewBuilder private var subjects: some View {
@@ -140,7 +157,8 @@ struct Navigator: View {
                 } label: {
                     Image(systemName: folded.contains(item.id) ? "chevron.right" : "chevron.down")
                         .font(.system(size: 9, weight: .semibold)).frame(width: 13, height: 20)
-                }.buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Expand or collapse")
+                }.buttonStyle(.plain).foregroundStyle(.secondary).help(folded.contains(item.id) ? "Expand" : "Collapse")
+                    .accessibilityLabel(folded.contains(item.id) ? "Expand" : "Collapse").accessibilityValue(item.title)
             }
             row(.item(item.id)).contextMenu { ItemMenu(item: item) }
         }.padding(.leading, CGFloat(min(indent, 5)) * 13)
@@ -173,7 +191,7 @@ private struct GroupHeader: View {
                     Spacer()
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain)
-            if let add { Glyph("Add to " + title, "plus", action: add) }
+            if let add { Glyph(title == "Subjects" ? "New subject" : "New goal", "plus", action: add) }
         }.padding(.leading, 9).frame(height: 26).padding(.top, 12)
     }
 }

@@ -51,6 +51,26 @@ extension View {
     }
 }
 
+struct MenuGlyph: View {
+    let title: String
+    let symbol: String
+
+    init(_ title: String, _ symbol: String) {
+        self.title = title
+        self.symbol = symbol
+    }
+
+    var body: some View {
+        Label {
+            Text(title)
+        } icon: {
+            if let image = NSImage(systemSymbolName: symbol, accessibilityDescription: title) {
+                Image(nsImage: image)
+            }
+        }.labelStyle(.iconOnly).accessibilityLabel(title).help(title)
+    }
+}
+
 struct Glyph: View {
     var text: String
     var name: String
@@ -189,7 +209,7 @@ struct ReferenceButton: View {
                         .font(.callout).lineLimit(2).multilineTextAlignment(.leading)
                 }.buttonStyle(.link).help(ref.quote.nonempty ?? "Open reference")
                 if moved {
-                    Glyph("Open exact original", "clock.arrow.circlepath") { desk.follow(ref) }
+                    Glyph("Open original", "clock.arrow.circlepath") { desk.follow(ref) }
                 } else if let link, link.route == .choose, let item = desk.state.current[ref.record] {
                     Glyph("Compare editions", "rectangle.split.2x1") { desk.panel = .edition(item, link) }
                 }

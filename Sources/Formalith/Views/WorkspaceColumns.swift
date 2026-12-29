@@ -30,8 +30,7 @@ struct WorkspaceColumns<Content: View>: View {
         var choices = desk.panelChoices
         if leading != 0 { choices.navigationWidth = base.navigatorWidth + leading }
         if trailing != 0 { choices.inspectorWidth = base.inspectorWidth - trailing }
-        return WorkspaceLayout(size: desk.viewport, choices: choices, document: desk.selected?.kind,
-                               pair: desk.sideDocument != nil, screen: desk.location.screen, focus: desk.focusMode)
+        return desk.display(using: choices)
     }
 
     private func grip(_ title: String, leading: Bool, base: WorkspaceLayout) -> some View {
@@ -65,7 +64,7 @@ private struct NavigationRail: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            Button { desk.sidebar = true } label: { Brand(size: 25) }.buttonStyle(.plain).help("Show navigator")
+            Button { desk.sidebar = true } label: { Brand(size: 25) }.buttonStyle(.plain).help("Show navigator").accessibilityLabel("Show navigator")
             ScrollView {
                 VStack(spacing: 10) {
                     NavigatorMenu(compact: true)

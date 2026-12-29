@@ -61,7 +61,7 @@ struct ReaderPage: View {
                         Label("Cited region · p. \(ref.page ?? reader.page)", systemImage: "viewfinder").foregroundStyle(Color.jade)
                         Spacer()
                         Button("Reveal") { reader.show(item.readingAnchor(ref)) }
-                        Glyph("Clear cited region", "xmark") { reader.clearHighlight() }
+                        Glyph("Clear highlight", "xmark") { reader.clearHighlight() }
                     }.font(.callout).padding(.horizontal, 10).frame(height: 34).background(Color.chalk)
                 }
             } else if let loadedText {
@@ -93,7 +93,7 @@ struct ReaderPage: View {
 
     private var tools: some View {
         HStack(spacing: 2) {
-            Glyph("Chapters and units", "list.bullet", active: outline) { outline.toggle() }
+            Glyph("Outline", "list.bullet", active: outline) { outline.toggle() }
             PDFControls(reader: reader)
             if let printed = source.printedPages?[String(reader.page)] {
                 Text("Printed \(printed)").font(.caption).foregroundStyle(.secondary).help("Printed page")
@@ -104,8 +104,8 @@ struct ReaderPage: View {
                     ForEach(ReaderTool.allCases, id: \.self) { mode in
                         Button(mode.rawValue, systemImage: mode.symbol) { change(mode) }
                     }
-                } label: { Image(systemName: reader.tool.symbol) }
-                    .fixedSize().menuStyle(.borderlessButton).help("Selection tool")
+                } label: { MenuGlyph("Selection tool", reader.tool.symbol) }
+                    .fixedSize().menuStyle(.borderlessButton).help("Selection tool").accessibilityLabel("Selection tool")
             } else {
                 ForEach(ReaderTool.allCases, id: \.self) { mode in
                     Glyph(mode.rawValue, mode.symbol, active: reader.tool == mode) { change(mode) }
@@ -115,7 +115,7 @@ struct ReaderPage: View {
             if source.transcription(reader.page) != nil && space.width >= 550 {
                 Glyph("Read transcription", "text.viewfinder", active: true) { openText() }
             }
-            Glyph("Find on pages", "magnifyingglass", active: find) { find.toggle(); searching = find }.keyboardShortcut("f")
+            Glyph("Find text", "magnifyingglass", active: find) { find.toggle(); searching = find }.keyboardShortcut("f")
             Menu {
                 Button("Ask about this page") { capturePage(ask: true) }
                 Button("Copy page reference") { capturePage() }
@@ -135,9 +135,9 @@ struct ReaderPage: View {
                 Toggle("Show annotations", isOn: $showMarks)
                 Toggle("Include settled annotations", isOn: $showSettled).disabled(!showMarks)
                 Button("Source details") { desk.inspector = .details; desk.inspect = true }
-            } label: { Image(systemName: "ellipsis.circle").frame(width: 22) }
+            } label: { MenuGlyph("Page actions", "ellipsis.circle").frame(width: 22) }
                 .fixedSize().menuStyle(.borderlessButton).menuIndicator(.hidden)
-                .accessibilityLabel("Page actions").help("Page actions and other readings")
+                .accessibilityLabel("Page actions").help("Page actions")
                 .popover(isPresented: $addingUnit) { unitEditor }
         }.padding(.horizontal, 8).frame(height: 38).background(Color.margin.opacity(0.65))
     }

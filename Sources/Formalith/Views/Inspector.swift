@@ -33,14 +33,14 @@ struct MembershipPicker: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                SectionTitle(type == .goal ? "Work goals" : "Filing homes", values.count)
+                SectionTitle(type == .goal ? "Work goals" : "Subjects")
                 Spacer()
                 Menu {
                     ForEach(options) { other in
                         Toggle(other.title, isOn: Binding(get: { values.contains(other.id) }, set: { toggle(other.id, on: $0) }))
                     }
                     if options.isEmpty { Text("Create a " + type.label.lowercased() + " first") }
-                } label: { Image(systemName: "plus") }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Change filing")
+                } label: { MenuGlyph("Change filing", "plus") }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Change filing").accessibilityLabel("Change filing")
             }
             ForEach(values, id: \.self) { id in
                 HStack {
@@ -127,7 +127,8 @@ private struct Details: View {
                     HStack {
                         Text("# " + tag)
                         Spacer()
-                        Glyph("Remove \(tag)", "xmark") { desk.mutate(item.id) { $0.tags.removeAll { $0 == tag } } }
+                        Glyph("Remove tag", "xmark") { desk.mutate(item.id) { $0.tags.removeAll { $0 == tag } } }
+                            .accessibilityValue(tag)
                     }
                 }
                 Divider()
@@ -146,10 +147,14 @@ private struct Details: View {
                     }
                 }
                 Divider()
-                Text("Record ID").subhead()
-                Text(item.id.uuidString).font(.caption.monospaced()).textSelection(.enabled)
-                Button("Inspect structured record") {
-                    desk.attempt { desk.panel = .inspect(item.title, String(decoding: try Codec.encode(item.record, pretty: true), as: UTF8.self)) }
+                DisclosureGroup("Technical details") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Button("Copy record ID") { copyString(item.id.uuidString) }
+                        Button("Copy revision ID") { copyString(item.revision) }
+                        Button("Inspect structured record") {
+                            desk.attempt { desk.panel = .inspect(item.title, String(decoding: try Codec.encode(item.record, pretty: true), as: UTF8.self)) }
+                        }
+                    }.buttonStyle(.link).frame(maxWidth: .infinity, alignment: .leading)
                 }
             }.padding(15).frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -182,13 +187,15 @@ struct WorkspaceDetails: View {
                     Text(library.root.path).textSelection(.enabled).font(.callout)
                     Button("Show in Finder") { NSWorkspace.shared.open(library.root) }
                     Divider()
-                    Text("Workspace ID").subhead()
-                    Text(library.id.uuidString).textSelection(.enabled).font(.caption.monospaced())
-                    if let id = desk.writer?.instance {
-                        Text("Writer instance").subhead()
-                        Text(id.uuidString).textSelection(.enabled).font(.caption.monospaced())
+                    DisclosureGroup("Storage and backups") {
+                        WorkspaceStorageView(library: library).id(library.root)
                     }
-                    WorkspaceStorageView(library: library).id(library.root)
+                    DisclosureGroup("Technical details") {
+                        Button("Copy workspace ID") { copyString(library.id.uuidString) }.buttonStyle(.link)
+                        if let id = desk.writer?.instance {
+                            Button("Copy writer ID") { copyString(id.uuidString) }.buttonStyle(.link)
+                        }
+                    }
                     Button("Merge another copy…") {
                         let panel = NSOpenPanel()
                         panel.canChooseFiles = false
@@ -200,13 +207,6 @@ struct WorkspaceDetails: View {
                             desk.adopt(snapshot)
                             desk.visit(.inbox)
                         }
-                    }
-                }
-                Divider()
-                ForEach(Kind.allCases, id: \.self) { kind in
-                    let count = desk.state.records(kind).count
-                    if count > 0 {
-                        HStack { Label(kind.label, systemImage: kind.symbol); Spacer(); Text("\(count)").monospacedDigit() }
                     }
                 }
             }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
@@ -230,7 +230,7 @@ private struct RelatedNotes: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    SectionTitle("In the margin", marks.count)
+                    SectionTitle("In the margin")
                     Spacer()
                     Toggle("All", isOn: $all)
                 }
@@ -265,7 +265,7 @@ private struct RelatedNotes: View {
                 }
                 Divider()
                 HStack {
-                    SectionTitle("Notes", notes.count)
+                    SectionTitle("Notes")
                     Spacer()
                     Glyph("New note", "plus") { desk.panel = .create(.note) }
                 }
@@ -282,7 +282,7 @@ private struct RevisionList: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 15) {
-                SectionTitle("Versions", history.count)
+                SectionTitle("Versions")
                 Text("Restoring saves a new version. Earlier edits stay in the history.").font(.callout).foregroundStyle(.secondary)
                 ForEach(history, id: \.revision) { version in
                     VStack(alignment: .leading, spacing: 7) {
@@ -290,7 +290,7 @@ private struct RevisionList: View {
                             Text(version.author).fontWeight(.medium)
                             if version.revision == item.revision { Badge("Current") }
                             Spacer()
-                            Text(version.revision.shortDigest).font(.caption.monospaced()).foregroundStyle(.secondary)
+                            Glyph("Copy revision", "doc.on.doc") { copyString(version.revision) }
                         }
                         Text(version.date.formatted(date: .abbreviated, time: .standard)).font(.caption).foregroundStyle(.secondary)
                         Text(verbatim: version.record.text.clipped(120)).lineLimit(3)
@@ -298,7 +298,7 @@ private struct RevisionList: View {
                             Button("View version") { desk.panel = .previous(version, version.ref) }
                             ForEach(version.parents, id: \.self) { parent in
                                 if let prior = history.first(where: { $0.revision == parent }) {
-                                    Button(version.parents.count > 1 ? "From " + parent.shortDigest : "Changes") {
+                                    Button(version.parents.count > 1 ? "From " + prior.author + " · " + prior.date.formatted(date: .omitted, time: .standard) : "Changes") {
                                         desk.panel = .change(prior, version, prior.ref)
                                     }
                                 }

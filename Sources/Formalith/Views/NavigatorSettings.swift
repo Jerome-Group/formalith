@@ -17,7 +17,7 @@ struct NavigatorMenu: View {
             }
         } label: {
             HStack(spacing: 7) {
-                Image(systemName: "rectangle.3.group").frame(width: 17)
+                MenuGlyph("Navigator views", "rectangle.3.group").frame(width: 17)
                 if !compact {
                     Text(desk.navigation.current.title).lineLimit(1)
                     Spacer()
@@ -25,7 +25,7 @@ struct NavigatorMenu: View {
                 }
             }.foregroundStyle(Color.jade).padding(.horizontal, compact ? 0 : 8).frame(height: 26)
         }.menuStyle(.borderlessButton).menuIndicator(.hidden)
-            .help("Navigator views and bookmarks").accessibilityLabel("Navigator views · " + desk.navigation.current.title)
+            .help("Navigator views").accessibilityLabel("Navigator views").accessibilityValue(desk.navigation.current.title)
     }
 }
 
@@ -56,9 +56,10 @@ struct ShortcutMenu: View {
             Divider()
             Button("Organize bookmarks…") { desk.panel = .navigator }
         } label: {
-            Image(systemName: desk.navigation.current.shortcuts.contains { $0.record == item.id } ? "bookmark.fill" : "bookmark")
+            MenuGlyph("Bookmarks", desk.navigation.current.shortcuts.contains { $0.record == item.id } ? "bookmark.fill" : "bookmark")
                 .frame(width: 25)
-        }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Bookmarks in " + desk.navigation.current.title)
+        }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Bookmarks")
+            .accessibilityLabel("Bookmarks").accessibilityValue(desk.navigation.current.title)
     }
 
     private func option(_ title: String, _ ref: Reference) -> some View {

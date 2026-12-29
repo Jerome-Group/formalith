@@ -27,7 +27,6 @@ struct NotePage: View {
                         if note.draft { Badge("Draft", .rust) }
                         if let origin = note.originGoal, desk.goal != origin { Badge("From \(desk.state.name(origin))", .lake) }
                         Spacer()
-                        Text(note.blocks.count == 1 ? "1 section" : "\(note.blocks.count) sections").font(.caption).foregroundStyle(.secondary)
                     }
                     TextField("Title", text: desk.binding(item, \.title), axis: .vertical).textFieldStyle(.plain).serif(28)
                     if !reviews.isEmpty {
@@ -48,7 +47,7 @@ struct NotePage: View {
                     let otherSources = note.sources.filter { ref in !note.blocks.contains { $0.citations.contains(ref) } }
                     if !otherSources.isEmpty {
                         Divider()
-                        SectionTitle("Source material", otherSources.count)
+                        SectionTitle("Source material")
                         ForEach(otherSources, id: \.self) { ref in ReferenceButton(ref: ref) }
                     }
                 }.frame(minHeight: 148)
@@ -76,16 +75,16 @@ struct NotePage: View {
                 ForEach(note.blocks) { block in
                     Button(block.role.rawValue + " · " + block.text.clipped(55)) { pick(block.id, false) }
                 }
-            } label: { Image(systemName: "list.bullet") }.menuStyle(.borderlessButton).fixedSize().help("Jump to a section")
-            Glyph("Edit selected section", "pencil", active: editing) { editing.toggle() }
+            } label: { MenuGlyph("Sections", "list.bullet") }.menuStyle(.borderlessButton).fixedSize().help("Sections")
+            Glyph("Edit section", "pencil", active: editing) { editing.toggle() }
             Menu {
                 ForEach(Block.Role.allCases, id: \.self) { role in Button(role.rawValue) { insert(role) } }
-            } label: { Label("Add", systemImage: "plus") }.fixedSize().menuStyle(.borderlessButton)
+            } label: { Label("Add section", systemImage: "plus") }.fixedSize().menuStyle(.borderlessButton).help("Add section")
             Divider().frame(height: 16)
-            Glyph("Ask about this step", "bubble.left") { withReference { desk.askAbout($0) } }
+            Glyph("Ask here", "bubble.left") { withReference { desk.askAbout($0) } }
             Glyph("Annotate section", "highlighter") { withReference { desk.panel = .annotation($0) } }
             Glyph("Link section", "link") { withReference { desk.panel = .connect($0) } }
-            Glyph("Premises and citations", "arrow.triangle.branch", active: showEvidence) { showEvidence.toggle() }
+            Glyph("Premises", "arrow.triangle.branch", active: showEvidence) { showEvidence.toggle() }
             Spacer()
             Menu {
                 Toggle("Retained draft", isOn: $note.draft)
@@ -109,7 +108,7 @@ struct NotePage: View {
                     }
                 }
                 Button("Export…") { desk.panel = .export(item) }
-            } label: { Image(systemName: "ellipsis.circle") }.menuStyle(.borderlessButton).fixedSize()
+            } label: { MenuGlyph("Note actions", "ellipsis.circle") }.menuStyle(.borderlessButton).fixedSize()
         }.padding(.horizontal, 10).frame(height: 36).background(Color.margin.opacity(0.55))
     }
 
@@ -184,7 +183,7 @@ struct NotePage: View {
                 Glyph("Inline formula", "function") { cursor.surround("$", "$") }
                 Glyph("Fraction", "divide") { cursor.surround("\\frac{", "}{}") }
                 Spacer()
-                Glyph("Suggest insertion · ⌥⌘Return", "text.badge.plus") {
+                Glyph("Suggest insertion", "text.badge.plus") {
                     cursor.assistance.request(item.id, desk: desk, cursor: cursor, block: block.id)
                 }
                 Glyph("Move up", "arrow.up") { note.blocks.swapAt(index, index - 1) }.disabled(index == 0)

@@ -92,11 +92,11 @@ struct GoalPage: View {
             }
             let children = desk.state.records(.goal).filter { $0.record.content.goal?.parent == item.id }
             if !children.isEmpty {
-                SectionTitle("Subgoals", children.count)
+                SectionTitle("Subgoals")
                 ForEach(children) { child in EntryRow(item: child, detail: child.record.text) }
             }
             HStack {
-                SectionTitle("Work in this goal", work.count)
+                SectionTitle("Work in this goal")
                 Spacer()
                 Button("Import…") { desk.chooseImport() }
                 NewMenu(kinds: [.note, .exercise, .manuscript, .lean, .notebook, .python, .sage])
@@ -185,7 +185,7 @@ struct GoalPage: View {
                             Button("Move down") { move(step.id, by: 1) }.disabled(index == goal.path.count - 1)
                             Divider()
                             Button("Remove step") { goal.path.removeAll { $0.id == step.id } }
-                        } label: { Image(systemName: "ellipsis") }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                        } label: { MenuGlyph("Step actions", "ellipsis") }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                     }
                     if editing == step.id {
                         LabeledText("Step", binding(step, \.title))
@@ -331,7 +331,7 @@ struct SubjectPage: View {
                 }
             }
             let related = desk.state.active.filter { $0.record.subjects.contains(item.id) || $0.record.content.subject?.parent == item.id }
-            SectionTitle("Filed here", related.count)
+            SectionTitle("Filed here")
             LazyVStack {
                 ForEach(related) { record in EntryRow(item: record, detail: record.kind.label) }
             }

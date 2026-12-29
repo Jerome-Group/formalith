@@ -37,7 +37,8 @@ final class Desk: ObservableObject {
     }
 
     func focusAgent() {
-        if !starting, selected?.kind != .conversation { inspect = true; inspector = .chat }
+        if !starting, selected?.kind != .conversation { inspect = true }
+        inspector = .chat
         focusMessage = true
     }
     @Published var notice: Notice?

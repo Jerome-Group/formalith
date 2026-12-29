@@ -27,7 +27,7 @@ struct ArrangementMenu: View {
             Button("Automatic panels · " + desk.windowBand.rawValue) { desk.panelChoices = PanelChoices(); desk.focusMode = false }
             Button("Reset panes for " + desk.state.name(desk.goal).clipped(36)) { desk.layout = PaneLayout() }
         } label: {
-            Image(systemName: desk.layout.axis == .rows ? "rectangle.split.1x2" : "rectangle.split.2x1")
+            MenuGlyph("Arrange documents", desk.layout.axis == .rows ? "rectangle.split.1x2" : "rectangle.split.2x1")
                 .foregroundStyle(desk.sideDocument == nil ? Color.ink : .jade).frame(width: 24)
         }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Arrange documents")
             .accessibilityLabel("Arrange documents")

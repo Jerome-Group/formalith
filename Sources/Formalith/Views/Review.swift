@@ -32,7 +32,7 @@ struct ReviewPage: View {
                 ForEach(desk.state.waiting.keys.sorted(by: { $0.uuidString < $1.uuidString }), id: \.self) { id in
                     VStack(alignment: .leading, spacing: 7) {
                         if let item = desk.state.current[id] {
-                            Button("Open \(item.title) · \(item.revision.shortDigest)") { desk.visit(.item(id)) }.buttonStyle(.link)
+                            Button("Open \(item.title)") { desk.visit(.item(id)) }.buttonStyle(.link)
                             Text("Edits use this last complete version. Formalith will compare them when the missing files arrive.")
                         } else { Text("No complete version yet · \(id)").fontWeight(.medium) }
                         DisclosureGroup("Missing data") {

@@ -96,7 +96,7 @@ struct AttentionMap: View {
                                     ForEach(graph.ancestors) { parent in
                                         Button(parent.title) { desk.visit(.map(parent.id)) }
                                     }
-                                } label: { Image(systemName: "ellipsis") }
+                                } label: { MenuGlyph("Parent maps", "ellipsis") }
                                     .menuStyle(.borderlessButton).fixedSize().help("Parent maps").accessibilityLabel("Parent maps")
                             }
                             Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.secondary)
@@ -125,7 +125,7 @@ struct AttentionMap: View {
                     Button("Keyboard shortcuts") {
                         desk.panel = .inspect("Map shortcuts", "Arrows move focus between neighbours. Return explores a node. Command-Return opens it. P pins or unpins it. Drag a node to place it, or drag the background to pan. Escape returns to the center.")
                     }
-                } label: { Image(systemName: "slider.horizontal.3") }
+                } label: { MenuGlyph("Map options", "slider.horizontal.3") }
                     .fixedSize().menuIndicator(.hidden).menuStyle(.borderlessButton)
                     .help("Map options").accessibilityLabel("Map options")
                 Glyph("Zoom out", "minus") { zoom(1 / 1.2) }

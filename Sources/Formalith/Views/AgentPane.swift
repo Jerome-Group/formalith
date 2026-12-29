@@ -127,9 +127,10 @@ struct AgentPane: View {
                 }
             }.disabled(running)
         } label: {
-            Image(systemName: "note.text")
+            MenuGlyph("Study record", "note.text")
         }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .help("Study record · " + (record?.title ?? (chat?.separateStudy == true ? "Separate draft" : "Goal default")))
+            .help("Study record").accessibilityLabel("Study record")
+            .accessibilityValue(record?.title ?? (chat?.separateStudy == true ? "Separate draft" : "Goal default"))
     }
 
     private func response(_ turn: Turn) -> some View {
@@ -288,9 +289,9 @@ struct AgentPane: View {
                 } label: {
                     Text(desk.mode.rawValue).font(.system(size: 12, weight: .medium))
                 }.fixedSize().menuStyle(.borderlessButton).help(desk.mode.instructions)
-                Glyph("Context and attachments", "paperclip", active: desk.attachment != nil) { desk.panel = .context }
+                Glyph("Attachments", "paperclip", active: desk.attachment != nil) { desk.panel = .context }
                 if let selected = desk.selected, selected.kind != .conversation, desk.attachment == nil {
-                    Glyph("Attach this document", "doc.badge.plus") { desk.attachment = selected.ref }
+                    Glyph("Attach document", "doc.badge.plus") { desk.attachment = selected.ref }
                 }
                 Spacer(minLength: 1)
                 if running {
@@ -389,11 +390,11 @@ private struct TurnView: View {
                 HStack(spacing: 1) {
                     Glyph("Copy Markdown", "doc.on.doc") { copyString(turn.answer) }
                     Glyph("Inspect request", "list.bullet.rectangle") { desk.inspectTrace(turn) }
-                    Glyph("Keep in a new note", "note.text.badge.plus") { saveNote() }.disabled(turn.answer.isEmpty)
+                    Glyph("Save note", "note.text.badge.plus") { saveNote() }.disabled(turn.answer.isEmpty)
                     if turn.status == .finished || turn.status == .stale, !turn.answer.isEmpty {
-                        Glyph("Discuss this answer in a new chat", "arrow.triangle.branch") { desk.continueDiscussion(turn) }
+                        Glyph("Branch chat", "arrow.triangle.branch") { desk.continueDiscussion(turn) }
                     }
-                    Glyph("Prepare retry with current context", "arrow.clockwise") {
+                    Glyph("Prepare retry", "arrow.clockwise") {
                         desk.composer = turn.question
                         desk.retryOf = turn.id
                         desk.mode = turn.mode
@@ -493,8 +494,8 @@ struct ContextPanel: View {
                     Label("\(missing.count) unavailable citations. Their passages are omitted.", systemImage: "icloud.slash")
                         .font(.callout).foregroundStyle(Color.rust)
                 }
-                if let digest = preview.textDigest {
-                    Button("Copy context digest · " + digest.shortDigest) { copyString(digest) }
+                if inspecting, let digest = preview.textDigest {
+                    Button("Copy context digest") { copyString(digest) }
                         .buttonStyle(.link).font(.caption.monospaced())
                 }
             }
@@ -569,12 +570,11 @@ struct ContextPanel: View {
                             if let revision = included[item.id] {
                                 if let readings = companions[item.id] {
                                     Badge("Companion")
-                                    Text(readings.map { $0.revision.shortDigest }.joined(separator: ", "))
-                                        .font(.caption.monospaced()).foregroundStyle(.secondary)
+                                        .help(readings.map { desk.state.caption($0) }.joined(separator: "\n"))
                                 } else {
                                     Badge(desk.extraContext.contains(item.id) ? "Attached" : "In context")
                                         .help(reasons[item.id] ?? "Included passage")
-                                    Text(revision.shortDigest).font(.caption.monospaced()).foregroundStyle(.secondary)
+                                    if revision != item.revision { Badge("Earlier version", .rust) }
                                 }
                             } else if request.excludes(item.id) { Badge("Excluded", .rust) }
                             else if desk.extraContext.contains(item.id) { Badge("Beyond limit", .rust) }

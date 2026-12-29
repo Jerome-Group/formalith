@@ -51,7 +51,7 @@ struct Dashboard: View {
         let goals = desk.state.records(.goal)
         if !goals.isEmpty {
             HStack {
-                SectionTitle("Work goals", goals.count)
+                SectionTitle("Work goals")
                 Spacer()
                 Button("New goal…") { desk.panel = .create(.goal) }.buttonStyle(.link)
             }

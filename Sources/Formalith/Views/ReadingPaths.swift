@@ -103,7 +103,7 @@ struct ReadingPathBuilder: View {
 
     private func choose(_ part: ReadingPart) -> some View {
         let added = selected.contains(part)
-        return Glyph(added ? "Remove from reading path" : "Choose reading", added ? "checkmark.circle.fill" : "plus.circle") {
+        return Glyph(added ? "Remove reading" : "Choose reading", added ? "checkmark.circle.fill" : "plus.circle") {
             if added { selected.removeAll { $0 == part } }
             else { selected.append(part) }
         }.disabled(!added && selected.count >= (together ? 4 : 40))

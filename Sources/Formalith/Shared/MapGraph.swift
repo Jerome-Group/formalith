@@ -63,7 +63,7 @@ struct MapGraph {
             anchor.flatMap { item.contains($0) ? $0 : nil } ?? item.ref
         }
         center = owner.flatMap { item in focus.map { item.mapNode($0, goal: goal) } }
-        ancestors = state.mapParents(of: owner, goal: goal, part: center?.isPart == true)
+        ancestors = state.lineage(of: owner, goal: goal, part: center?.isPart == true)
         let records = state.active.filter { ![.relation, .proposal].contains($0.kind) }
         let filter = query.trimmed
         var candidates: [String: Node] = [:]
@@ -149,10 +149,10 @@ extension Reference {
     }
 }
 
-private extension LibraryState {
-    func isExact(_ ref: Reference) -> Bool { current[ref.record]?.contains(ref) == true }
+extension LibraryState {
+    fileprivate func isExact(_ ref: Reference) -> Bool { current[ref.record]?.contains(ref) == true }
 
-    func mapParents(of item: Saved?, goal: UUID?, part: Bool) -> [Saved] {
+    func lineage(of item: Saved?, goal: UUID?, part: Bool) -> [Saved] {
         guard let item else { return [] }
         let home = goal.flatMap { item.record.belongs(to: $0) ? $0 : nil } ?? item.record.goals.first
         let goals = (item.kind == .goal ? ancestry(item.id) : home.map(ancestry) ?? []).reversed()
