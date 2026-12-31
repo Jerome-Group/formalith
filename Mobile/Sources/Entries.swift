@@ -345,12 +345,18 @@ struct ReferenceLink: View {
     var body: some View {
         let state = workspace.state
         let location = state.readingLocation(reference) ?? reference
-        let route = state.current[reference.record]?.record.content.source?.link(for: reference)
+        let current = state.current[reference.record]
+        let route = current?.record.content.source?.link(for: reference)
+        let name = current?.revision == location.revision ? current?.title : location.sourceTitle
+        let title = name ?? "Saved passage"
+        let short = [StudyLabel.make(title), location.locator.nonempty].compactMap { $0 }.joined(separator: " · ")
         Button { path.follow(location) } label: {
             VStack(alignment: .leading, spacing: 4) {
-                Label(MathLabel.plain(state.current[reference.record]?.title ?? "Saved passage"), systemImage: "link")
-                    .font(compact ? .subheadline : .body)
-                    .accessibilityHint(compact ? location.locator : "")
+                Label {
+                    Text(mathLabel: compact ? short : title).multilineTextAlignment(.leading)
+                } icon: { Image(systemName: compact ? "book" : "link") }
+                .font(compact ? .subheadline.weight(.medium) : .body)
+                .foregroundStyle(Theme.accent)
                 if !compact && location.locator.nonempty != nil { Subtitle(location.locator) }
                 if let route {
                     if let page = route.currentPage {

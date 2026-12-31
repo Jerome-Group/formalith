@@ -59,6 +59,21 @@ final class ReadingTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Question saved in Chats"].waitForExistence(timeout: 8))
     }
 
+    func testRoadmapOpensTheAssignedPage() {
+        let app = open("roadmap")
+        tap("All links", in: app)
+        XCTAssertTrue(app.buttons["Map options"].waitForExistence(timeout: 6))
+        tap("Roadmap", in: app)
+        tap("step-reading-1", in: app)
+        if app.frame.width >= 820 {
+            XCTAssertTrue(app.staticTexts["Page 2 of 2"].waitForExistence(timeout: 8))
+            tap("Close reference", in: app)
+            XCTAssertTrue(app.buttons["step-reading-1"].exists)
+        } else {
+            XCTAssertTrue(app.buttons["Page 2 of 2"].waitForExistence(timeout: 8))
+        }
+    }
+
     func testNotebookSourceAndCells() {
         let app = open("open-notebook", audit: true)
         XCTAssertTrue(app.buttons["Cells"].waitForExistence(timeout: 12))
