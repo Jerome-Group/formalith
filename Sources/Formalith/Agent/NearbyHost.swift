@@ -4,15 +4,18 @@ import Combine
 import Providers
 
 extension NearbyQuestion {
-    func prepare(workspace: UUID, state: LibraryState, excluding: Set<UUID>, options: AgentOptions) throws -> ShortResponse {
+    func prepare(workspace: UUID, state: LibraryState, excluding: Set<UUID>, options: AgentOptions,
+                 allowedModels: [HostModel] = []) throws -> ShortResponse {
         try validate(for: workspace)
         guard case .codexChatGPT = options.route else { throw NearbyFailure.account }
         guard let item = state.current[record], item.revision == revision, !item.record.archived,
               state.conflicts[record] == nil, state.waiting[record] == nil,
               !excluding.contains(record), !item.record.refers(to: excluding) else { throw NearbyFailure.unavailable }
+        if let model, !allowedModels.contains(model) { throw NearbyFailure.account }
         var choice = options
         choice.applyModels(workspace: workspace, chat: item.kind == .conversation ? item.id : nil,
-                           project: item.record.content.project == nil ? nil : item.id, goal: item.record.goals.first)
+                           project: item.record.content.project == nil ? nil : item.id, goal: item.record.goals.first,
+                           model: model?.id, effort: model?.effort)
         var input: [ProviderInput] = [.text(passage), .text(question)]
         if let sketchPNG {
             input.append(.text("Attached handwritten work. Ask if a symbol is unclear."))

@@ -63,7 +63,7 @@ struct ConflictReview: View {
             }
             ForEach(versions, id: \.revision) { version in
                 Panel {
-                    Text(version.title).font(.headline)
+                    Text(mathLabel: version.title).font(.headline)
                     Subtitle(version.author + " · " + version.date.formatted(date: .abbreviated, time: .shortened))
                     Text(version.record.text.clipped(900)).font(.callout).textSelection(.enabled)
                     NavigationLink("Open version", value: Destination.snapshot(version))
@@ -148,6 +148,9 @@ struct EntryDetail: View {
                         Section("Reading size") { ReadingSizeControls() }
                     }
                     if !isHistory && workspace.state.conflicts[saved.id] == nil {
+                        if saved.kind == .note {
+                            Button("Draw in note", systemImage: "pencil.tip.crop.circle") { workspace.editDrawing(saved) }
+                        }
                         Button("Edit", systemImage: "pencil") { edit(RecordDraft(record: saved.record, base: saved.revision)) }
                     }
                     if !isHistory {
@@ -176,7 +179,22 @@ struct EntryDetail: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            if let selection {
+            if !isHistory && saved.kind == .conversation && selection == nil {
+                Button {
+                    path.newConversation = RecordDraft(record: saved.record, base: saved.revision)
+                } label: {
+                    HStack {
+                        Image(systemName: "bubble.left.and.text.bubble.right")
+                        Text(saved.record.content.conversation?.turns.last?.isSavedQuestion == true ? "Open saved question" : "Reply in chat")
+                        Spacer()
+                        if let model = workspace.link.model, workspace.fromMac {
+                            Text(model.id).font(.caption).foregroundStyle(Theme.secondary).lineLimit(1).truncationMode(.middle)
+                        }
+                        Image(systemName: "arrow.up.circle.fill").font(.title2)
+                    }.font(.subheadline.weight(.medium))
+                        .padding(.horizontal, 16).frame(maxWidth: 740, minHeight: 52)
+                }.frame(maxWidth: .infinity).background(.regularMaterial)
+            } else if let selection {
                 HStack(spacing: 25) {
                     ask
                     Button("Annotate", systemImage: "highlighter") {
@@ -191,11 +209,11 @@ struct EntryDetail: View {
     }
 
     private var ask: some View {
-        Button("Ask on Mac", systemImage: "bubble.left") {
-            if let selection { path.excerpt = ReadingExcerpt(saved, text: selection.quote) }
+        Button("Ask about this", systemImage: "bubble.left") {
+            if let selection { path.excerpt = ReadingExcerpt(saved, text: selection.quote, origin: saved.reference(block: selection.block, quote: selection.quote)) }
             else {
                 Task {
-                    let text = await outline.excerpt()
+                    let text = saved.record.content.note?.sketch == nil ? await outline.excerpt() : (saved.record.text.nonempty ?? saved.title)
                     path.excerpt = ReadingExcerpt(saved, text: text)
                 }
             }
@@ -206,7 +224,7 @@ struct EntryDetail: View {
         VStack(alignment: .leading, spacing: 10) {
             let label = saved.record.content.goal.map { [$0.kind.rawValue, $0.grouping.nonempty].compactMap { $0 }.joined(separator: " · ") }
             Label(label ?? saved.kind.label, systemImage: saved.kind.glyph).font(.subheadline.weight(.medium)).foregroundStyle(Theme.accent)
-            Text(saved.title).font(.system(.title2, design: .serif)).accessibilityAddTraits(.isHeader)
+            Text(mathLabel: saved.title).font(.system(.title2, design: .serif)).accessibilityAddTraits(.isHeader)
             if !isHistory, let group = workspace.usage?.group(saved.id) {
                 CostDisclosure(value: group.totals)
             }

@@ -3,7 +3,7 @@ import SwiftUI
 extension MobileWorkspace {
     func newDrawing(goal: UUID? = nil, origin: Reference? = nil) -> SketchDraft? {
         guard let folder else { return nil }
-        let label = origin.flatMap { state.current[$0.record]?.title }
+        let label = origin.flatMap { state.current[$0.record]?.record.displayTitle }
         return SketchDraft(workspace: folder.id, title: label.map { "Sketch · " + $0 } ?? "Sketch",
                            grid: UserDefaults.standard.object(forKey: "ink.grid") as? Bool ?? true, goal: goal, origin: origin)
     }
@@ -90,6 +90,7 @@ struct SketchNote: View {
                     Button("Edit drawing", systemImage: "pencil.tip.crop.circle") { workspace.editDrawing(item) }
                         .buttonStyle(.bordered)
                 }
+                Button("Ask about this", systemImage: "bubble.left") { path.excerpt = ReadingExcerpt(item, text: item.record.text.nonempty ?? item.title) }
             }
             if let note = item.record.content.note {
                 let parts = note.blocks.filter { $0.text.nonempty != nil }.map { MathPart($0).linking($0.inlineLinks, in: workspace.state) }
@@ -98,7 +99,7 @@ struct SketchNote: View {
                 }
                 ForEach(note.sources, id: \.self) { source in
                     NavigationLink(value: Destination.record(source.record, source)) {
-                        Label(source.sourceTitle ?? workspace.state.current[source.record]?.title ?? "Original question", systemImage: "link")
+                        Label(MathLabel.plain(source.sourceTitle ?? workspace.state.current[source.record]?.title ?? "Original question"), systemImage: "link")
                     }
                 }
             }
