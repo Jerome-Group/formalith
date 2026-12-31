@@ -1,0 +1,109 @@
+:root {
+  color-scheme: light dark;
+  --paper:#faf9f5; --card:#fff; --ink:#132e2d; --quiet:#455f5b; --rule:#d7dfda;
+  --teal:#006653; --tint:#e6f2ec; --wash:#d9e8de; --line:1px solid var(--rule);
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+  font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  background:var(--paper); color:var(--ink);
+}
+@media(prefers-color-scheme:dark) {
+  :root {
+    --paper:#102122; --ink:#fbf7eb; --card:#182f2e; --quiet:#b3cac5; --rule:#324948;
+    --teal:#89dfc8; --tint:#183e38; --wash:#213c39;
+  }
+}
+* { box-sizing:border-box }
+[hidden] { display:none!important }
+body { width:min(1220px,91%); margin:0 auto }
+a { color:var(--teal); text-decoration-thickness:1px; text-underline-offset:.25em }
+a:hover { text-decoration-thickness:2px }
+button,input,select { font:inherit; color:inherit }
+button,select { cursor:pointer }
+:focus-visible { outline:3px solid var(--teal); outline-offset:4px }
+.skip { position:absolute; top:-6em; background:var(--card); padding:1em; z-index:2 }
+.skip:focus { top:0 }
+header,nav,footer,.brand,.actions,.switch { display:flex; align-items:center; gap:24px; flex-wrap:wrap }
+header { justify-content:space-between; padding:24px 0; border-bottom:var(--line) }
+.brand { font:600 25px/1 var(--serif); gap:11px; letter-spacing:-.04em }
+.brand img { border-radius:9px }
+header a { text-decoration:none; color:var(--ink) }
+nav a,footer a,.actions a,article a,.switch,.links { font-size:.91rem; font-weight:560 }
+nav a:hover,nav a[aria-current] { color:var(--teal); text-decoration:underline }
+footer { border-top:var(--line); padding:27px 0 38px; color:var(--quiet) }
+footer span { margin-right:auto; font:600 19px var(--serif) }
+h1,h2,h3,p,figure { margin:0 }
+h1,h2 { font-family:var(--serif); font-weight:500; line-height:1.03; letter-spacing:-.04em; text-wrap:balance }
+h1 { font-size:clamp(3rem,4.85vw,4.6rem); margin:18px 0 22px }
+h1 em { color:var(--teal) }
+h2 { font-size:clamp(1.6rem,2.4vw,2rem); letter-spacing:-.027em }
+p { color:var(--quiet); text-wrap:pretty }
+.hero { display:grid; grid-template-columns: .87fr 1.27fr; align-items:center; gap:5%; padding:60px 0 64px }
+.eyebrow { font:600 .73rem/1.4 ui-monospace,monospace; letter-spacing:.12em; text-transform:uppercase; color:var(--teal) }
+.lead { font-size:clamp(1.05rem,1.37vw,1.22rem); max-width:58ch; line-height:1.55 }
+.actions { gap:15px 23px; margin-top:29px }
+.primary { color:var(--paper); background:var(--teal); padding:12px 19px; border-radius:10px; text-decoration:none }
+.primary:hover { box-shadow:0px 4px 20px var(--rule) }
+.primary span { padding-left:6px }
+.fine,figcaption { font-size:.82rem; color:var(--quiet) }
+.intro .fine { margin-top:23px }
+figure { min-width:0; text-align:center }
+.switch { gap:3px; margin:0 auto 19px; justify-content:center }
+.switch button { border:0; padding:.48em .87em; background:none; color:var(--quiet); border-radius:100px }
+.switch button:hover { color:var(--teal) }
+.switch button[aria-pressed=true] { background:var(--tint); color:var(--teal); box-shadow:inset 0 0 0 1px var(--rule) }
+.stage { width:100%; aspect-ratio: 1.22; display:block; cursor:zoom-in; position:relative; isolation:isolate }
+.stage::before { content:""; position:absolute; inset:7% 3%; border-radius:55%; background:var(--wash); filter:blur(35px); z-index:-1 }
+.stage img { display:block; width:100%; height:100%; object-fit:contain; filter:drop-shadow(0 10px 16px #05272828) }
+figcaption { margin-top:20px; min-height:1.6em }
+.features { display:grid; grid-template-columns:repeat(3,1fr); gap:6%; border-top:var(--line); padding:48px 0 58px }
+article p { margin:14px 0 }
+.usage { max-width:735px; margin:66px auto 86px }
+.usage h1 { font-size:clamp(2.55rem,5.1vw,4rem) }
+.usage p + p { margin-top:12px }
+.chart { margin:32px 0 21px; font-size:.94rem; font-variant-numeric:tabular-nums }
+.chart div + div { margin-top:15px }
+.chart strong { display:inline-block; width:92px }
+.chart span { float:right }
+.chart i { display:block; height:10px; border-radius:6px; margin:6px 0; background:var(--wash) }
+.chart i::before { content:""; display:block; background:var(--teal); width:var(--pct); height:10px; border-radius:6px }
+.estimator { padding:clamp(18px,4vw,36px); margin:37px 0; border:var(--line); border-radius:18px; background:var(--card) }
+.estimator h2 { margin-bottom:15px }
+.estimator h3 { margin:25px 0 6px; border-top:var(--line); padding-top:23px }
+.fields,.meters { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:13px; margin:19px 0; align-items:center }
+label,.meters { font-weight:570; font-size:.9rem }
+label select,label input { display:block; margin-top:6px }
+select,input { min-height:44px; width:100%; padding:7px 10px; font-weight:400; font-size:1rem; background:var(--paper); border:var(--line); border-radius:8px }
+#equivalent,.meters output { color:var(--teal); font-weight:600 }
+.meters output { grid-column:1 / -1 }
+@media(max-width:930px) {
+  .hero { grid-template-columns:1fr; gap:32px; max-width:720px; padding:46px 0; margin:auto }
+  .intro { text-align:center }
+  h1 br { display:none }
+  .lead { margin:auto }
+  .actions { justify-content:center }
+  .features { gap:3.5% }
+}
+@media(max-width:690px) {
+  body { width:90% }
+  header,nav,footer { gap:14px }
+  .brand { font-size:21px; gap:7px }
+  .brand img { width:28px; height:28px }
+  header { padding:18px 0 }
+  nav a,footer a { font-size:.82rem }
+  .features { grid-template-columns:1fr; gap:32px; padding:34px 0 }
+  .intro { text-align:left }
+  .hero { padding-top:36px; gap:25px }
+  h1 { font-size:clamp(2.7rem,10.5vw,3.5rem); margin:14px 0 18px }
+  .actions { justify-content:start; margin-top:21px }
+  .intro .fine { margin-top:15px }
+  .switch { font-size:.8rem; gap:0; margin-bottom:12px }
+  .switch button { padding:10px 2% }
+  .stage:has(img[src*="ipad"]),.stage:has(img[src*="iphone"]) { aspect-ratio:.85 }
+  .usage { margin:38px auto 48px }
+  .fields { grid-template-columns:1fr; margin-top:15px }
+  .fields label { display:grid; grid-template-columns:35% 65%; align-items:center }
+  label input,label select { margin:0 }
+  .meters { gap:8px }
+  .chart { font-size:.88rem }
+  .chart strong { width:82px }
+}
