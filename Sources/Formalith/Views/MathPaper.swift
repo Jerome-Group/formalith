@@ -159,10 +159,18 @@ private struct PaperFrame: NSViewRepresentable {
                   let library = frame.library else { return }
             let earlier = frame.citations.joined().first(where: { $0.target == citation })?.status.isEmpty == false
             let desk = frame.desk
-            hover.show(at: rect, in: view) {
-                ReferenceCard(ref: ref, library: library, label: citation.label, earlier: earlier)
+            let paragraph = value["paragraph"] as? String ?? ""
+            hover.show(at: rect, in: view) { [weak self] in
+                ReferenceCard(ref: ref, library: library, label: citation.label, earlier: earlier,
+                              paragraph: paragraph, open: { [weak self] in self?.follow(citation, in: row) })
                     .environmentObject(desk)
             }
+        }
+
+        private func follow(_ citation: InlineLink, in row: PaperSection) {
+            dismissPreview()
+            if let id = row.key { frame.paper.onPick?(id, false) }
+            frame.open(citation)
         }
 
         func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {
@@ -217,12 +225,10 @@ private struct PaperFrame: NSViewRepresentable {
                 if let value = body["value"] as? [String: Any], let web = message.webView { show(value, in: web) }
             case "hidePreview": hover.leave()
             case "citation":
-                dismissPreview()
                 if let value = body["value"] as? [String: String], let key = value["id"], let text = value["text"],
                    let row = frame.paper.sections.first(where: { ($0.key?.uuidString ?? "") == key }),
                    let link = row.links?.first(where: { $0.text == text }) {
-                    if let id = row.key { frame.paper.onPick?(id, false) }
-                    frame.open(link)
+                    follow(link, in: row)
                 }
             case "link":
                 if let link = body["value"] as? String, let url = URL(string: link),

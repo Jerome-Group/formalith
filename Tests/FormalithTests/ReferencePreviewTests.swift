@@ -15,6 +15,25 @@ final class ReferencePreviewTests: XCTestCase {
         try FileManager.default.removeItem(at: folder)
     }
 
+    func testPreviewRespondsToTheHoveredParagraphWithoutHidingDifferentMath() throws {
+        let body = #"If $H$ is normal in $G$, then $b^{-1}hb\in H$."#
+        let block = Block(text: "**Lemma 2.1.** " + body + "\nProof. Apply the definition.")
+        let note = try library.save(Record(title: "Conjugation", content: .note(Note(blocks: [block]))))
+        let preview = try ReferencePreview.load(note.reference(block: block.id, quote: "Lemma 2.1"), in: library)
+        let quote = "Lemma 2.1. " + body
+        XCTAssertEqual(preview.presentation(in: quote), .quoted)
+        XCTAssertEqual(preview.presentation(in: quote.replacingOccurrences(of: " then", with: "\nthen")), .quoted)
+        XCTAssertEqual(preview.presentation(in: "Use Lemma 2.1 here."), .excerpt)
+        XCTAssertEqual(preview.presentation(in: "Lemma 2.1."), .excerpt)
+        XCTAssertEqual(preview.presentation(in: quote.replacingOccurrences(of: "2.1", with: "2.10")), .excerpt)
+        XCTAssertEqual(preview.presentation(in: quote.replacingOccurrences(of: #"\in"#, with: #"\notin"#)), .excerpt)
+        XCTAssertEqual(preview.presentation(in: quote.replacingOccurrences(of: "$H$", with: "$h$")), .excerpt)
+        XCTAssertEqual(preview.presentation(in: ""), .excerpt)
+        XCTAssertEqual(ReferencePreview(text: quote, source: "A", continues: true).presentation(in: quote), .excerpt)
+        XCTAssertEqual(ReferencePreview(text: "Lemma 2.1.", source: "A").presentation(in: "Lemma 2.1"), .location)
+        XCTAssertEqual(preview.text, "**Lemma 2.1.** " + body)
+    }
+
     func testPreviewUsesVerbatimStatementInOriginalRevisionAndDropsProof() throws {
         let statement = "Lemma 6.1 (Choices). Every panel contains\nq + 1 chambers."
         let original = statement + "\nProof. Here is the argument.\nTheorem 6.2. Another claim."

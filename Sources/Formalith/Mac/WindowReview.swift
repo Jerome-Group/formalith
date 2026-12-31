@@ -11,6 +11,7 @@ enum WindowReviewAction: String, CaseIterable {
     case sources, openSource = "open-source"
     case hoverPDF = "hover-pdf", model, attachDrawing = "attach-drawing"
     case hoverCitation = "hover-citation", followCitation = "follow-citation"
+    case compareQuote = "compare-quote", openQuote = "open-quote"
     case hoverSymbol = "hover-symbol", hoverSource = "hover-source", followSource = "follow-source"
 }
 
@@ -46,11 +47,15 @@ extension Desk {
         case .audit:
             guard let route else { throw Problem.message("Choose a view from bin/verify-learning --audit.") }
             try await reviewDestination(route, window: window)
-        case .capture, .preview:
+        case .capture, .preview, .compareQuote, .openQuote:
             let owner: NSWindow
-            if action == .preview {
+            if action != .capture {
                 guard let preview = NSApp.windows.first(where: { $0.isVisible && $0.identifier?.rawValue == "reference-preview" }) else {
                     throw Problem.message("The named reference preview is not visible.")
+                }
+                if action == .compareQuote || action == .openQuote {
+                    try await preview.pressReviewButton(action.rawValue)
+                    return try .success(["action": action.rawValue])
                 }
                 owner = preview
             } else { owner = window.attachedSheet ?? window }
@@ -450,7 +455,11 @@ private extension NSView {
             pages.append((snapshot, rect))
         }
         surface.lockFocus()
-        bitmap.draw(in: bounds)
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            NSColor.windowBackgroundColor.setFill()
+            bounds.fill()
+        }
+        bitmap.draw(in: bounds, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: false, hints: nil)
         for (page, rect) in pages {
             let y = isFlipped ? bounds.height - rect.maxY : rect.minY
             page.draw(in: NSRect(x: rect.minX, y: y, width: rect.width, height: rect.height))
