@@ -403,7 +403,7 @@ struct PDFControls: View {
                     Button { reader.choose(mode) } label: {
                         if reader.fit == mode { Label(mode.rawValue, systemImage: "checkmark") }
                         else { Text(mode.rawValue) }
-                    }.disabled(mode == .pair && (reader.document?.pageCount ?? 0) < 2)
+                    }
                 }
                 Divider()
                 PDFPaperPicker()

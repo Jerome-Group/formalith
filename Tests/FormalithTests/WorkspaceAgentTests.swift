@@ -310,7 +310,7 @@ final class WorkspaceAgentTests: XCTestCase {
         let point = CGPoint(x: 42, y: 390)
         desk.readingViewport = { ref in
             guard ref == page else { return nil }
-            return ReadingViewport(page: 2, point: point, fit: nil, scale: 2.03, paired: true, continuous: false)
+            return ReadingViewport(page: 2, point: point, fit: nil, scale: 2.03, continuous: false)
         }
         desk.visit(.item(problem.id))
         desk.follow(page)
@@ -318,7 +318,6 @@ final class WorkspaceAgentTests: XCTestCase {
         let returned = try XCTUnwrap(desk.returningViewport)
         XCTAssertEqual(returned.scale, 2.03)
         XCTAssertEqual(returned.point, point)
-        XCTAssertTrue(returned.paired)
         XCTAssertFalse(returned.continuous)
         XCTAssertEqual(desk.forwardStack.last?.destination.screen, .item(problem.id))
         desk.forward()
