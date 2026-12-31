@@ -2,10 +2,11 @@ import CryptoKit
 import Foundation
 import Vault
 
-extension CommandService {
-    func executeOnce(_ request: Invocation, args: CommandArguments, goal: UUID?) async throws -> Reply {
-        let id = request.operation
-        let signature = try Codec.encode(args.values).digest
+struct RunReceipt: Sendable {
+    let id: UUID
+    let signature: String
+
+    func previous(in library: Library) throws -> Saved? {
         if let receipt = try library.vault.receipt(id) {
             let original = try Saved(receipt)
             guard original.id == id, case .result(let started) = original.record.content, started.runRequest == signature else {
@@ -15,9 +16,43 @@ extension CommandService {
             guard case .result(let result) = current.record.content, result.runRequest == signature else {
                 throw Problem.message("The result changed. Inspect the saved history before starting another run.")
             }
+            return current
+        }
+        return nil
+    }
+
+    func perform(in library: Library, target: Saved?, source: String, action: String, goal: UUID? = nil,
+                 work: @Sendable (Runner) async throws -> RunOutput) async throws -> Saved {
+        if let saved = try previous(in: library) { return saved }
+        var initial = ResultRecord(input: target?.ref, source: source, action: action, state: .incomplete,
+                                   diagnostics: "Execution requested. No final output has been saved. Check active jobs before starting another run.",
+                                   runRequest: signature)
+        var record = Record(id: id, title: target?.title ?? source.clipped(66), content: .result(initial),
+                            goals: target?.record.goals ?? goal.map { [$0] } ?? [])
+        let started = try library.save(record, author: "Tool", operation: id)
+        do {
+            try Task.checkCancellation()
+            let output = try await work(Runner(library))
+            try Task.checkCancellation()
+            var result = output.result
+            result.runRequest = signature
+            record.content = .result(result)
+        } catch {
+            initial.state = Task.isCancelled || error is CancellationError ? .cancelled : .failed
+            initial.diagnostics = error.localizedDescription
+            initial.finished = Date()
+            record.content = .result(initial)
+        }
+        return try library.save(record, base: started.revision, author: "Tool")
+    }
+}
+
+extension CommandService {
+    func executeOnce(_ request: Invocation, args: CommandArguments, goal: UUID?) async throws -> Reply {
+        let receipt = try RunReceipt(id: request.operation, signature: Codec.encode(args.values).digest)
+        if let current = try receipt.previous(in: library) {
             return try .success(RecordSummary(current, full: true))
         }
-
         let target: Saved?
         let source: String
         let action: String
@@ -36,30 +71,12 @@ extension CommandService {
             action = project.language.rawValue
         }
 
-        var initial = ResultRecord(input: target?.ref, source: source, action: action, state: .incomplete,
-                                   diagnostics: "Execution requested. No final output has been saved. Check active jobs before starting another run.",
-                                   runRequest: signature)
-        var record = Record(id: id, title: target?.title ?? source.clipped(66), content: .result(initial),
-                            goals: target?.record.goals ?? goal.map { [$0] } ?? [])
-        let started = try library.save(record, author: "Tool", operation: id)
-        do {
-            try Task.checkCancellation()
-            let runner = Runner(library)
-            let output: RunOutput
+        let final = try await receipt.perform(in: library, target: target, source: source, action: action, goal: goal) { runner in
             if let target, request.command == "fix-build" {
-                output = try await runner.repair(target, review: args.values.contains("--review"), prepare: prepare)
-            } else if let target { output = try await runner.execute(target, kernel: args.option("kernel")) }
-            else { output = try await runner.calculate(source, goal: goal) }
-            var result = output.result
-            result.runRequest = signature
-            record.content = .result(result)
-        } catch {
-            initial.state = Task.isCancelled || error is CancellationError ? .cancelled : .failed
-            initial.diagnostics = error.localizedDescription
-            initial.finished = Date()
-            record.content = .result(initial)
+                return try await runner.repair(target, review: args.values.contains("--review"), prepare: prepare)
+            } else if let target { return try await runner.execute(target, kernel: args.option("kernel")) }
+            else { return try await runner.calculate(source, goal: goal) }
         }
-        let final = try library.save(record, base: started.revision, author: "Tool")
         return try .success(RecordSummary(final, full: true))
     }
 }

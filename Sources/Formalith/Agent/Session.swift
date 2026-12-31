@@ -19,6 +19,7 @@ struct Question: Sendable {
     var workspaceChat = false
     var linkedWorkspaces: [WorkspaceBrief] = []
     var sketch: Reference?
+    var draft: Reference?
 }
 
 struct Answer: Sendable {
@@ -91,7 +92,16 @@ struct Session: Sendable {
         turn.chatID = question.chat
         turn.consultedRecords = manifest.inventoryRecords
         turn.sketch = manifest.sketch
-        turn.submittedExcerpt = dialogue.turns.first { $0.id == question.id }?.submittedExcerpt
+        if let draft = question.draft {
+            guard draft.record == question.chat, draft.revision == chat?.revision,
+                  let saved = dialogue.turns.first(where: { $0.id == draft.block }), saved.isSavedQuestion,
+                  saved.passage == question.selection, !saved.intersects(question.excluded) else {
+                throw Problem.message("The saved question changed. Reopen it before sending.")
+            }
+            turn.submittedExcerpt = saved.submittedExcerpt
+        } else {
+            turn.submittedExcerpt = dialogue.turns.first { $0.id == question.id }?.submittedExcerpt
+        }
         let request = try makeRequest(question, manifest: manifest, history: discussion, excerpt: turn.submittedExcerpt)
         var usage = UsageEntry(request: request, purpose: question.retryOf == nil ? .answer : .retry,
                                chat: question.chat, goal: question.goal, material: question.selection?.record)

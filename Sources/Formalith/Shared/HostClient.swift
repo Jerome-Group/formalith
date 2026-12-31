@@ -22,6 +22,8 @@ struct HostDirectory: Codable, Equatable, Sendable {
     let name: String
     let workspaces: [HostedSpace]
     let cursor: UUID
+    var services: HostServices?
+    var answering: [UUID]?
 }
 
 enum HostFailure: String, Codable, LocalizedError, Sendable {
@@ -49,11 +51,15 @@ enum HostFailure: String, Codable, LocalizedError, Sendable {
 enum HostRequest: Codable, Sendable {
     case pair(ClientKind)
     case list, follow
+    case work(HostWork)
+    case cancel(UUID)
     case sync(UUID, String)
     case create(String, UUID)
 }
 
 enum HostReply: Codable, Sendable {
+    case event(HostEvent)
+    case result(HostResult)
     case unchanged
     case compare
     case parts(Int)
