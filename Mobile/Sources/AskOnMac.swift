@@ -307,7 +307,7 @@ struct AskOnMac: View {
             if directions, let options = exchange.turn.nextQuestions {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Where next?").font(.subheadline.weight(.medium)).foregroundStyle(Theme.secondary)
-                    ForEach(options.directions, id: \.self) { prompt in
+                    ForEach(Array(options.directions.enumerated()), id: \.offset) { index, prompt in
                         Divider()
                         Button {
                             follow(prompt, after: exchange)
@@ -316,6 +316,7 @@ struct AskOnMac: View {
                                 .fixedSize(horizontal: false, vertical: true)
                                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
                         }.buttonStyle(.plain).disabled(request != nil)
+                            .accessibilityIdentifier("next-question-\(index)")
                     }
                 }
             }
@@ -347,7 +348,8 @@ struct AskOnMac: View {
                 }
                 TextField("Ask about the passage…", text: $question, axis: .vertical)
                     .lineLimit(compact ? 1...2 : 2...5).focused($focus, equals: .question)
-                    .accessibilityLabel("Question").disabled(request != nil).padding(.horizontal, 4)
+                    .accessibilityLabel("Question").accessibilityIdentifier("passage-question")
+                    .disabled(request != nil).padding(.horizontal, 4)
                     .onKeyPress(.tab) {
                         guard let suggestion, let last = thread.last else { return .ignored }
                         follow(suggestion, after: last)
@@ -423,13 +425,14 @@ struct AskOnMac: View {
                 if case .host = workspace.tutor { HostModelMenu(link: workspace.link).font(.subheadline) }
                 PlanControls(direct: $direct)
             }
-            if !compact && !direct {
-                Text(sketch != nil
-                     ? "Codex sees the passage, question and sketch image. Editable strokes stay in Notes."
-                     : workspace.tutor == nil
-                     ? "You can draw and save in Notes before pairing."
-                     : "Only the passage and your question go to Codex through your Mac.")
+            if !compact && !direct && focus == nil {
+                Text(workspace.tutor == nil
+                     ? "You can save questions and drawings before pairing."
+                     : sketch == nil
+                     ? "Only the passage and your question go to Codex through your Mac."
+                     : "Codex sees the passage, question and sketch image. Editable strokes stay in Notes.")
                     .font(.footnote).foregroundStyle(Theme.secondary).padding(.horizontal, 6)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }

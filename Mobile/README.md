@@ -56,6 +56,8 @@ If a Files provider is still downloading the workspace, wait for its files to be
 
 ## Verify
 
+Run `bin/mobile interact "$SIMULATOR_UDID"` to exercise the chat controls on a booted iPhone or iPad simulator. Xcode taps through saving, relaunching, reopening a drawing and choosing a follow-up. Each test uses its own example workspace. The sample plan works without signing in or spending tokens.
+
 With a dedicated booted simulator, run `bin/mobile verify "$SIMULATOR_UDID"`. The Debug app uses a separate sample store and disposable folders. Its receipt covers bundled fonts and formulas, citation and accepted-work labels, token counts, reading excerpts, native PDF jumps, text selections and regions, map links, a hint and exercise history, independent edits, conflicting titles and clean LaTeX export. It checks an incomplete transfer before restoring the missing bytes. These transfers use app-owned folders. Keep separate evidence for Files picker transfers, staged Drive copies and direct Drive provider access.
 
 For a presentation check, open the sample note **Counting a symmetry orbit** and the PDF **Symmetry and group actions**. Compare the sidebar and reading area on phone and tablet, verify the heading stays visible when opening previews, test selection and region annotation, and inspect **Rotate the square → Saved results** for the saved Python transcript.
