@@ -256,7 +256,7 @@ final class CodexWire: @unchecked Sendable {
             throw ProviderError.protocolFailure("Codex did not confirm isolated tools, read-only operation, and selected effort.")
         }
 
-        let turnParams: ProviderJSON = .object([
+        var turnParams: [String: ProviderJSON] = [
             "threadId": .string(threadID), "model": .string(choice.id),
             "environments": .array([]), "clientUserMessageId": .string(request.id.uuidString),
             "sandboxPolicy": .object(["type": .string("readOnly"), "networkAccess": .bool(false)]),
@@ -267,12 +267,12 @@ final class CodexWire: @unchecked Sendable {
                 case .image(let value): return .object(["type": .string("image"), "url": .string(value.dataURL)])
                 }
             })
-        ])
-        let turnRPC = try begin("turn/start", turnParams, evidence: (request, .codexTurn, emitter))
+        ]
+        turnParams["outputSchema"] = request.outputSchema
+        let turnRPC = try begin("turn/start", .object(turnParams), evidence: (request, .codexTurn, emitter))
         var execution: ProviderExecution?
         var meter = CodexMeter()
-        var finalMessages: [String] = []
-        var streamedText = ""
+        var answer = CodexAnswer()
         var handledCalls: [String: ProviderToolResult] = [:]
         while true {
             let frame = try await read()
@@ -310,16 +310,15 @@ final class CodexWire: @unchecked Sendable {
                 emitter.yield(.usage(meter.slices))
             case "model/rerouted":
                 throw ProviderError.modelRejected
+            case "item/started":
+                answer.started(params["item"])
             case "item/agentMessage/delta":
-                if let delta = params["delta"].string {
-                    streamedText += delta
-                    emitter.yield(.textDelta(delta))
+                if let delta = params["delta"].string, let id = params["itemId"].string,
+                   let text = answer.delta(delta, id: id) {
+                    emitter.yield(.textDelta(text))
                 }
             case "item/completed":
-                let item = params["item"]
-                if item["type"].string == "agentMessage", let text = item["text"].string {
-                    finalMessages.append(text)
-                }
+                if let text = answer.completed(params["item"]) { emitter.yield(.textDelta(text)) }
             case "item/tool/call":
                 guard let name = params["tool"].string, let callID = params["callId"].string,
                       params["namespace"] == .null, frame["id"] != .null else {
@@ -345,10 +344,10 @@ final class CodexWire: @unchecked Sendable {
             case "turn/completed":
                 switch params["turn"]["status"].string {
                 case "completed":
-                    let text = finalMessages.isEmpty ? streamedText : finalMessages.joined(separator: "\n\n")
+                    let text = try answer.result()
                     return ProviderCompletion(execution: execution, text: text, finishReason: "completed", reportedTokens: meter.slices.reportedTotal)
                 case "interrupted": throw CancellationError()
-                default: throw ProviderError.protocolFailure("Codex could not complete the turn. Check model and account access.")
+                default: throw CodexAnswer.failure(params["turn"]["error"])
                 }
             default: continue
             }

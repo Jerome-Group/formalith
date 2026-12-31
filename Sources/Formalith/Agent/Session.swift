@@ -27,6 +27,9 @@ struct Answer: Sendable {
 struct Session: Sendable {
     let library: Library
     var hooks = AgentHooks()
+    var stream: @Sendable (ProviderRequest, @escaping ProviderToolHandler) -> AsyncThrowingStream<ProviderEvent, Error> = {
+        ProviderClient(codexExecutable: Device.codex).stream($0, handleTool: $1)
+    }
 
     func ask(_ question: Question, createChat: Bool = false) async throws -> Answer {
         try await hooks.prepare()
@@ -96,10 +99,9 @@ struct Session: Sendable {
                 if let mark { await hooks.changed(mark) }
             }
             await hooks.progress("Connecting")
-            let client = ProviderClient(codexExecutable: Device.codex)
-            let stream = client.stream(request) { call in try await tools.handle(call) }
-            var completed = false
-            for try await event in stream {
+            let events = stream(request) { call in try await tools.handle(call) }
+            var completed: ProviderCompletion?
+            for try await event in events {
                 usage.observe(event)
                 try Task.checkCancellation()
                 switch event {
@@ -111,21 +113,20 @@ struct Session: Sendable {
                     turn.provider = Self.provider(info)
                     await hooks.progress(turn.provider)
                 case .textDelta(let text):
-                    turn.answer += text
                     await hooks.delta(text)
                 case .toolCall(let call):
                     await hooks.progress(call.name.replacingOccurrences(of: "_", with: " ").capitalized)
                 case .completed(let completion):
                     trace.execution = .init(completion.execution)
                     turn.provider = Self.provider(completion.execution)
-                    turn.answer = completion.text
                     turn.reportedTokens = completion.reportedTokens
                     turn.trace = [completion.execution.sessionID, completion.execution.turnID, completion.finishReason].compactMap { $0 }.joined(separator: " · ")
-                    completed = true
+                    completed = completion
                 }
             }
             try Task.checkCancellation()
-            guard completed else { throw Problem.message("The connection closed without a final answer.") }
+            guard let completed else { throw Problem.message("The connection closed without a final answer.") }
+            turn.answer = completed.text
             turn.status = .finished
         } catch {
             turn.status = Task.isCancelled || error is CancellationError ? .cancelled : .failed
