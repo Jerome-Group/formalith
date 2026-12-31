@@ -15,6 +15,11 @@ struct EditRecord: View {
     @State private var pendingTemplate: ProjectTemplate?
     private let newProject: Project.Kind?
     private var newPaper: Bool { newProject == .manuscript }
+    private var title: String {
+        if draft.heads != nil { return "Resolve changes" }
+        let kind = draft.record.kind
+        return (draft.base == nil ? "New " : "Edit ") + (kind == .manuscript ? "paper" : kind.label)
+    }
     private let original: RecordDraft
 
     init(draft: RecordDraft) {
@@ -60,7 +65,7 @@ struct EditRecord: View {
             }
             .scrollContentBackground(.hidden)
             .background(Theme.paper)
-            .navigationTitle(draft.heads != nil ? "Resolve changes" : (draft.base == nil ? "New " : "Edit ") + draft.record.kind.label)
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
