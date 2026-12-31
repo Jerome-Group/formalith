@@ -96,7 +96,7 @@ struct PairMac: View {
                 Button("Connect") { pair(PairingCode(code)) }.buttonStyle(ActionStyle()).disabled(code.trimmed.isEmpty)
             }
             Subtitle("Open a workspace to keep it available offline. Changes return to the Mac when you reconnect.")
-            if !fromHome { Subtitle("For questions only, you can also scan a guest code from the same workspace.") }
+            if !fromHome { Subtitle("For questions only, you can also use a guest code from the same workspace.") }
         }
     }
 

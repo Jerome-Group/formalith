@@ -39,7 +39,7 @@ struct StarterPicker: View {
                 ForEach(language.starters) { item in
                     Label(item.name, systemImage: item.symbol).tag(item)
                 }
-            }.pickerStyle(.navigationLink)
+            }.pickerStyle(.navigationLink).accessibilityIdentifier("project-template")
         } footer: {
             Text(choice.detail(language))
         }

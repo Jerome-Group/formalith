@@ -120,6 +120,32 @@ final class ReadingTests: XCTestCase {
         }
     }
 
+    func testBlankPaperHasEditableLaTeXAfterRelaunch() {
+        let app = open("create-manuscript", audit: true)
+        let picker = app.descendants(matching: .any)["project-template"].firstMatch
+        XCTAssertTrue(picker.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["New paper"].exists)
+        picker.tap()
+        let blank = app.descendants(matching: .any)["Blank"].firstMatch
+        XCTAssertTrue(blank.waitForExistence(timeout: 6))
+        blank.tap()
+        let title = app.descendants(matching: .any)["record-title"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 6))
+        title.tap()
+        title.typeText("Counting fixed points")
+        tap("Save", in: app)
+        XCTAssertTrue(title.waitForNonExistence(timeout: 8))
+        app.terminate()
+
+        let reopened = open("open-manuscript", audit: true)
+        let source = reopened.staticTexts.matching(NSPredicate(format: "label CONTAINS %@",
+            #"\documentclass[11pt]{article}"#)).firstMatch
+        XCTAssertTrue(source.waitForExistence(timeout: 10))
+        for part in [#"\title{Counting fixed points}"#, #"\author{}"#, #"\maketitle"#, #"\section{Introduction}"#] {
+            XCTAssertTrue(source.label.contains(part))
+        }
+    }
+
     func testNotebookSourceAndCells() {
         let app = open("open-notebook", audit: true)
         XCTAssertTrue(app.buttons["Cells"].waitForExistence(timeout: 12))
