@@ -122,6 +122,11 @@ extension Record {
             if subject.parent == id { throw Problem.message("A subject cannot contain itself.") }
         case .note(let note):
             guard !note.blocks.isEmpty else { throw Problem.message("Keep at least one note section.") }
+            if let sketch = note.sketch {
+                guard sketch.preview.count == 64, sketch.drawing.count == 64, sketch.preview != sketch.drawing else {
+                    throw Problem.message("A sketch requires both its editable strokes and a preview.")
+                }
+            }
             try unique(note.blocks)
             for block in note.blocks { try unique(block.premises) }
         case .project(let project):

@@ -35,6 +35,9 @@ struct ShelfPage: View {
             if shelf == .library || shelf == .overview {
                 Button("Import PDF", systemImage: "doc.badge.plus") { workspace.transfer = .source }
             }
+            if shelf == .notes || shelf == .overview {
+                Button("New drawing", systemImage: "pencil.tip") { workspace.drawing = workspace.newDrawing() }
+            }
             ForEach(shelf == .overview ? [.note, .goal, .manuscript] : shelf.create, id: \.self) { kind in
                 Button("New " + kind.label, systemImage: kind.glyph) { create(kind, nil) }
             }

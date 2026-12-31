@@ -103,6 +103,8 @@ struct EntryDetail: View {
             } else if let build, !showingFiles {
                 SourceReader(saved: saved, digest: build, anchor: nil, showFiles: { showingFiles = true })
                     .id(build)
+            } else if let sketch = saved.record.content.note?.sketch {
+                SketchNote(item: saved, sketch: sketch, history: isHistory) { selection = $0 }
             } else if saved.kind == .note || saved.kind == .conversation {
                 StudyReader(outline: outline, saved: saved, anchor: anchor, isHistory: isHistory,
                             open: { path.follow($0, in: workspace.state) }) { selection = $0 }

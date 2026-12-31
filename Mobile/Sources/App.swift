@@ -56,27 +56,6 @@ enum Shelf: String, CaseIterable, Identifiable {
     }
 }
 
-enum Theme {
-    static let paper = adaptive(0xF7F5EF, 0x121F25)
-    static let card = adaptive(0xFEFDF9, 0x1A2D34)
-    static let ink = adaptive(0x152F38, 0xE9EEEA)
-    static let secondary = adaptive(0x4E6261, 0xAFBFBC)
-    static let border = adaptive(0xDADCD2, 0x324950)
-    static let accent = adaptive(0x17666A, 0x94D0CA)
-    static let mist = adaptive(0xE3EFEB, 0x253E43)
-    static let navy = Color(red: 0.06, green: 0.20, blue: 0.25)
-    static let cream = Color(red: 0.98, green: 0.96, blue: 0.90)
-    static let seafoam = Color(red: 0.67, green: 0.84, blue: 0.80)
-
-    static func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {
-        Color(uiColor: UIColor { style in
-            let value = style.userInterfaceStyle == .dark ? dark : light
-            return UIColor(red: Double((value >> 16) & 255) / 255, green: Double((value >> 8) & 255) / 255,
-                           blue: Double(value & 255) / 255, alpha: 1)
-        })
-    }
-}
-
 struct Page<Content: View>: View {
     var maxWidth: CGFloat = 940
     @ViewBuilder var content: Content
@@ -310,6 +289,12 @@ struct Workbench: View {
             case .success(let url): workspace.perform(transferAction, url: url)
             case .failure(let error): workspace.alert = error.localizedDescription
             }
+        }
+        .fullScreenCover(item: $workspace.drawing) { draft in
+            MobileSketchPad(draft: draft, label: "Save") { saved in
+                workspace.drawing = nil
+                if let saved, draft.base == nil { path.pages.append(.record(saved.id)) }
+            }.environment(workspace)
         }
         .sheet(item: $path.excerpt) { AskOnMac(excerpt: $0) }
         .sheet(isPresented: $path.showNavigator) {

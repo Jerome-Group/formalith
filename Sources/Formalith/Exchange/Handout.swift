@@ -64,6 +64,7 @@ struct Handout {
         var project = Project.manuscript(formattedTitle: title(item.title), abstract: contents.abstract, body: contents.body)
         project.basis = item.ref
         project.paperReadings = contents.readings.isEmpty ? nil : contents.readings
+        if let sketch = note.sketch { project.files["figures/handwriting.png"] = .asset(sketch.preview) }
         return project
     }
 
@@ -74,7 +75,7 @@ struct Handout {
     private func typeset(_ note: Note, in state: LibraryState, separateAbstract: Bool = false) throws
         -> (abstract: String?, body: String, readings: [Reference]) {
         let blocks = note.blocks.filter { !$0.text.trimmed.isEmpty }
-        guard !blocks.isEmpty else { throw Problem.message("Write something before making a handout.") }
+        guard !blocks.isEmpty || note.sketch != nil else { throw Problem.message("Write something before making a handout.") }
         var copy = ReadingCopy(in: state, format: .handout)
         let links = blocks.flatMap { $0.inlineLinks ?? [] }.filter { $0.text.hasPrefix("[[") }
         let common = links.first?.resolved.flatMap { ref in
@@ -101,6 +102,13 @@ struct Handout {
             if separateAbstract && ((explicit && index == 1) || (lead && index == 0)) {
                 summary = text
             } else { parts.append(text) }
+        }
+        if note.sketch != nil {
+            parts.append(#"""
+            \begin{center}
+            \includegraphics[width=\linewidth,height=.72\textheight,keepaspectratio]{figures/handwriting.png}
+            \end{center}
+            """#)
         }
         let marked = copy.sources.count
         copy.include(note.sources + blocks.flatMap(\.citations) + (common.map { [$0] } ?? []))

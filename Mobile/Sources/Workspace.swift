@@ -163,6 +163,20 @@ actor MobileDisk {
         return try activate(current)
     }
 
+    func drawing(for item: Saved) throws -> SketchDraft {
+        try requireLibrary().sketchDraft(for: item)
+    }
+
+    func saveDrawing(_ draft: SketchDraft) throws -> (WorkspaceSession, Saved) {
+        let library = try requireLibrary()
+        let item = try library.saveSketch(draft)
+        return (try activate(library), item)
+    }
+
+    func preview(_ sketch: Sketch, dark: Bool) throws -> CGImage {
+        try requireLibrary().preview(sketch, dark: dark)
+    }
+
     func data(_ digest: String) throws -> Data {
         try requireLibrary().vault.data(digest)
     }
@@ -271,6 +285,7 @@ final class MobileWorkspace {
     var notice: String?
     var transfer: Transfer?
     var nearbySession: NearbySession?
+    var drawing: SketchDraft?
     private let preferences: UserDefaults
     private(set) var recent: [UUID] = []
     private var started = false
