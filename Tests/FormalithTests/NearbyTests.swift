@@ -180,6 +180,37 @@ final class NearbyTests: XCTestCase {
         XCTAssertTrue(try UsageJournal(library.id).read().isEmpty)
     }
 
+    func testCalculatorOnSimulator() async throws {
+        guard let device = ProcessInfo.processInfo.environment["FORMALITH_TEST_SIMULATOR"], UUID(uuidString: device) != nil else {
+            throw XCTSkip("Use bin/mobile paired with a booted simulator.")
+        }
+        let simulator = try SimulatorApp(device)
+        let nonce = UUID().uuidString
+        let root = simulator.cache.appendingPathComponent(nonce)
+        let code = root.appendingPathExtension("pair")
+        let reply = root.appendingPathExtension("result")
+        defer { for file in [root, code, reply] { try? FileManager.default.removeItem(at: file) } }
+        try simulator.launch(["--check-pairing", nonce, "--formalith-audit", "--formalith-shelf-calculator"])
+        let marker = try await simulator.waitFor(root)
+        let id = try XCTUnwrap(UUID(uuidString: String(decoding: marker, as: UTF8.self)))
+        var requests = 0
+        let host = try NearbyHost(workspace: id, loopback: true, calculator: { message in
+            requests += 1
+            guard case .evaluate("integrate(x^3, (x, 0, 1))") = message.calculation else { throw NearbyFailure.expression }
+            return try await message.perform(in: id, options: .init())
+        }) { _ in throw NearbyFailure.reply }
+        defer { host.stop() }
+        try host.session.code.utf8Data.write(to: code, options: .atomic)
+        let bytes = try await simulator.waitFor(reply)
+        guard let receipt = try? Codec.decode(ComputedValue.self, bytes) else {
+            return XCTFail(String(decoding: bytes, as: UTF8.self))
+        }
+        XCTAssertEqual(requests, 1)
+        XCTAssertEqual(receipt.value, "1/4")
+        XCTAssertEqual(receipt.latex, #"\frac{1}{4}"#)
+        XCTAssertTrue(receipt.work?.contains(#"x^{3}"#) == true)
+    }
+
     func testPairedRequestAndStop() async throws {
         let host = try NearbyHost(workspace: workspace, loopback: true) { message in
             XCTAssertEqual(message, self.request)

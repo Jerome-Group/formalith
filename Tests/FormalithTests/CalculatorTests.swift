@@ -39,8 +39,13 @@ final class CalculatorTests: XCTestCase {
         ] {
             XCTAssertEqual(CalculationInput(text: question).local, expected, question)
         }
-        for (_, example) in CalculationInput.examples {
-            XCTAssertNotNil(CalculationInput(text: example).local, example)
+        for (_, example) in CalculationInput.arithmeticExamples {
+            XCTAssertNotNil(CalculationInput(text: example).local.flatMap(ComputedValue.local), example)
+        }
+        for (_, example) in CalculationInput.symbolicExamples {
+            let formula = CalculationInput(text: example).local
+            XCTAssertNotNil(formula, example)
+            XCTAssertNil(formula.flatMap(ComputedValue.local), example)
         }
         XCTAssertNil(CalculationInput(text: "1+1", image: Data()).local)
         let ambiguous = CalculationInput(text: "Differentiate x*y")

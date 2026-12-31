@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 enum Shelf: String, CaseIterable, Identifiable {
     case overview = "Overview", map = "Map", library = "Library", goals = "Goals", notes = "Notes"
+    case calculator = "Calculator"
     case projects = "Projects", conversations = "Conversations", results = "Results", workspace = "Workspace"
 
     var id: Self { self }
@@ -10,6 +11,7 @@ enum Shelf: String, CaseIterable, Identifiable {
         switch self {
         case .overview: "square.grid.2x2"
         case .map: "point.3.connected.trianglepath.dotted"
+        case .calculator: "plus.forwardslash.minus"
         case .library: "books.vertical"
         case .goals: "scope"
         case .notes: "note.text"
@@ -22,7 +24,7 @@ enum Shelf: String, CaseIterable, Identifiable {
 
     var kinds: [Kind] {
         switch self {
-        case .overview, .map, .workspace: []
+        case .overview, .map, .workspace, .calculator: []
         case .library: [.source, .subject]
         case .goals: [.goal]
         case .notes: [.note, .annotation, .exercise, .relation]
@@ -277,6 +279,7 @@ struct Workbench: View {
             let args = ProcessInfo.processInfo.arguments
             if args.contains("--formalith-demo"), let item = workspace.state.records(.note).first {
                 switch args.last {
+                case "--formalith-calculator-review", "--formalith-shelf-calculator": shelf = .calculator
                 case "--formalith-new-chat", "--formalith-plan-chat": beginRecord(.conversation)
                 case "--formalith-chat":
                     if let chat = workspace.state.records(.conversation).first { path.pages = [.record(chat.id)] }

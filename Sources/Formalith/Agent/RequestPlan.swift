@@ -3,7 +3,7 @@ import Providers
 
 extension MathProfile {
     static let key = "agent.profile"
-    static let routine = ModelPick(model: MathProfile.light.model, effort: "low")
+    static let routine = ModelPick(model: routineModel, effort: routineEffort)
 
     var choice: ModelPick {
         self == .balanced ? ModelPick() : ModelPick(model: model, effort: effort)

@@ -9,5 +9,8 @@ enum MathProfile: String, CaseIterable, Sendable {
         }
     }
 
+    static let routineModel = MathProfile.light.model
+    static let routineEffort = "low"
+
     var effort: String { self == .light ? "max" : "medium" }
 }

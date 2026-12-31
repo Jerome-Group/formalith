@@ -51,7 +51,7 @@ Run `swift test --filter 'Plan(SignIn|Accounts|Answer|Conversation)Tests'` for l
 
 With installed Python in `FORMALITH_TEST_PYTHON` and authorized Codex usage, run `bin/mobile hosted "$IPAD_UDID" "$IPHONE_UDID"`. Each simulator makes one live host request. Standalone plan replies use a local provider fixture. Verify the question stays visible while disconnected, exact revisions return on reconnect and an approved program is run once. Exercise two active Mac desks with `swift test --filter MacHostTests.testTwoDesks`. Compare a real LAN connection and background recovery separately.
 
-Run `bin/mobile interact "$SIMULATOR_UDID"` on dedicated iPhone and iPad simulators. The native UI tests save an offline workspace question, reopen a passage with its drawing across a cold launch and check the follow-up controls with a local plan fixture. Check all three results in the Xcode test report.
+Run `bin/mobile interact "$SIMULATOR_UDID"` on dedicated iPhone and iPad simulators. The native UI tests save an offline workspace question, reopen a passage with its drawing across a cold launch and check the follow-up controls with a local plan fixture. Check that Count saves the exact answer without pairing and opens the saved result. Inspect the Xcode test report. Exercise `bin/mobile paired "$SIMULATOR_UDID"` with SymPy for the two-step calculation.
 
 For [mobile pairing](../../../Mobile/README.md#verify), check the installed Mac bundle. Local Network access and permission to accept incoming connections can differ between builds. Keep pairing codes out of evidence. Compare `usage` before pairing, after replacing a stopped code and after an explicit question.
 
