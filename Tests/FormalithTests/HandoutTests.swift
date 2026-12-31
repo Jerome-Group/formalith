@@ -3,6 +3,21 @@ import XCTest
 @testable import Formalith
 
 final class HandoutTests: XCTestCase {
+    func testNewManuscriptOpensForWritingAndSuppliesItsOwnStructure() throws {
+        let empty = Project.newPaper(title: "Orbits & stabilizers")
+        XCTAssertEqual(empty.writingFile, "sections/introduction.tex")
+        XCTAssertEqual(empty.files["sections/abstract.tex"]?.text, "")
+        XCTAssertEqual(empty.files[empty.writingFile]?.text, "\\section{Introduction}\n")
+        XCTAssertEqual(TeX.heading(#"Compare $G_x$ & 3^4-1"#), #"Compare \(G_x\) \& \(3^{4}-1\)"#)
+        XCTAssertEqual(TeX.heading("https://example.org/3^4"), TeX.literal("https://example.org/3^4"))
+        let paper = Project.newPaper(title: "Counting", abstract: "Count the orbits.", introduction: "Let $G$ act.")
+        XCTAssertEqual(paper.files["sections/abstract.tex"]?.text, "\\begin{abstract}\nCount the orbits.\n\\end{abstract}\n")
+        XCTAssertEqual(paper.files[paper.writingFile]?.text, "\\section{Introduction}\nLet $G$ act.\n")
+        var custom = paper
+        custom.files[paper.root] = .text("A different main file")
+        XCTAssertEqual(custom.writingFile, custom.root)
+    }
+
     func testStarterUsesTheActualTitleAndStillAcceptsTheFirstCitation() throws {
         let record = try Record.make(kind: .manuscript, title: #"Sets & maps_1 at 50%: \alpha"#)
         var project = try XCTUnwrap(record.content.project)

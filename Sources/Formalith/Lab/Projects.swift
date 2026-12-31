@@ -70,7 +70,12 @@ extension Project {
                 main.insert(contentsOf: "\n\\printbibliography\n", at: end.lowerBound)
             }
         } else if let end = main.range(of: "\\end{document}") {
-            let style = main.contains("\\bibliographystyle{") ? "" : "\\bibliographystyle{plain}\n"
+            let bibliography: String
+            if main.contains(#/\\documentclass(?:\[[^\]]+\])?\{IEEEtran\}/#) { bibliography = "IEEEtran" }
+            else if main.contains(#/\\documentclass(?:\[[^\]]+\])?\{elsarticle\}/#) { bibliography = "elsarticle-num" }
+            else if main.contains(#/\\documentclass(?:\[[^\]]+\])?\{amsart\}/#) { bibliography = "amsplain" }
+            else { bibliography = "plain" }
+            let style = main.contains("\\bibliographystyle{") ? "" : "\\bibliographystyle{\(bibliography)}\n"
             main.insert(contentsOf: "\n\(style)\\bibliography{references}\n", at: end.lowerBound)
         } else { throw Problem.message("Add a bibliography to the root file first.") }
         let path = relative + destination

@@ -113,6 +113,25 @@ EOF
     lake env lean --version
 }
 
+install_paper_classes() {
+    local bin="$root/TinyTeX/bin/universal-darwin" tree="$root/TinyTeX/texmf-dist"
+    local archive=https://mirror.ctan.org/systems/texlive/tlnet/archive
+    local changed=no
+    if [[ ! -f "$tree/tex/latex/ieeetran/IEEEtran.cls" || ! -f "$tree/bibtex/bst/ieeetran/IEEEtran.bst" ]]; then
+        fetch "$archive/ieeetran.tar.xz" 112b81e841a71978ebf0b98f68d6a20542c66e16aa9f8c0fe7fb073b91f8c529
+        tar -xf "$stage/archive" -C "$tree" tex/latex/ieeetran bibtex/bst/ieeetran
+        changed=yes
+    fi
+    if [[ ! -f "$tree/tex/latex/elsarticle/elsarticle.cls" || ! -f "$tree/bibtex/bst/elsarticle/elsarticle-num.bst" ]]; then
+        fetch "$archive/elsarticle.tar.xz" f03c00d5353b77ebcb5dd0a6cf680074d80148f0546cea66617a62512ea04d78
+        tar -xf "$stage/archive" -C "$tree" tex/latex/elsarticle bibtex/bst/elsarticle
+        changed=yes
+    fi
+    if [[ "$changed" == yes ]] || ! "$bin/kpsewhich" IEEEtran.bst >/dev/null || ! "$bin/kpsewhich" elsarticle-num.bst >/dev/null; then
+        "$bin/mktexlsr" "$tree"
+    fi
+}
+
 install_tex() {
     echo 'Checking LaTeX and SyncTeX'
     local folder file found
@@ -122,13 +141,15 @@ install_tex() {
             1f247bb78b7ddd43e32b4adc7995c41c594b0eef012a2abc545deadf9c2f7f47
         tar -xf "$stage/archive" -C "$root/TinyTeX" bin/universal-darwin/synctex
     fi
+    if [[ -x "$bin/mktexlsr" ]]; then install_paper_classes; fi
     for folder in "$root/TinyTeX/bin/universal-darwin" "$HOME/Library/TinyTeX/bin/universal-darwin" /Library/TeX/texbin; do
         found=yes
         for file in latexmk pdflatex synctex kpsewhich bibtex; do
             if [[ ! -x "$folder/$file" ]]; then found=no; break; fi
         done
         if [[ "$found" == yes ]]; then
-            for file in amsmath.sty amsthm.sty amssymb.sty geometry.sty xcolor.sty; do
+            for file in amsart.cls IEEEtran.cls elsarticle.cls amsplain.bst IEEEtran.bst elsarticle-num.bst plain.bst natbib.sty amsmath.sty amsthm.sty amssymb.sty geometry.sty xcolor.sty lmodern.sty graphicx.sty \
+                        tabularx.sty booktabs.sty mathtools.sty microtype.sty enumitem.sty needspace.sty hyperref.sty; do
                 if ! "$folder/kpsewhich" "$file" >/dev/null; then found=no; break; fi
             done
             if [[ "$found" == yes ]]; then echo "Ready at $folder"; return; fi

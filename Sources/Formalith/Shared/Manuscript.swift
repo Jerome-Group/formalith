@@ -1,69 +1,75 @@
 import Foundation
 
 extension Project {
-    static func manuscript(title: String, body: String) -> Project {
-        manuscript(formattedTitle: TeX.literal(title), body: body)
+    static func newPaper(title: String, author: String = "", abstract: String = "", introduction: String = "") -> Project {
+        manuscript(formattedTitle: TeX.heading(title), author: author, abstract: abstract.nonempty,
+                   body: introduction.nonempty ?? #"\section{Introduction}"#)
     }
 
-    static func manuscript(formattedTitle: String, body: String) -> Project {
+    var writingFile: String {
+        let path = "sections/introduction.tex"
+        guard language == .manuscript, files[path]?.text != nil,
+              files[root]?.text?.contains(#"\input{sections/introduction}"#) == true else { return root }
+        return path
+    }
+
+    static func manuscript(formattedTitle: String, author: String = "", abstract: String? = nil, body: String) -> Project {
         let main = #"""
-        \documentclass[11pt]{article}
+        \documentclass[11pt,a4paper,oneside]{amsart}
         \input{preamble}
         \title{\#(formattedTitle)}
+        \author{\#(TeX.literal(author.trimmed))}
         \begin{document}
+        \input{sections/abstract}
         \maketitle
+        \tableofcontents
         \input{sections/introduction}
         \end{document}
         """#
+        let summary = abstract.map { "\\begin{abstract}\n" + $0 + "\n\\end{abstract}\n" } ?? ""
+        let headed = body.contains(#/^\s*(?:\\Needspace\{[^}]+\}\s*)?\\section\s*\{/#)
+        let text = headed ? body : "\\section{Introduction}\n" + body
         return Project(language: .manuscript, root: "main.tex", files: [
             "main.tex": .text(main + "\n"),
             "preamble.tex": .text(preamble + "\n"),
-            "sections/introduction.tex": .text(body + "\n")
+            "sections/abstract.tex": .text(summary),
+            "sections/introduction.tex": .text(text + "\n")
         ])
     }
 
     private static let preamble = #"""
-    \usepackage[a4paper,margin=1.9cm]{geometry}
+    \ifdefined\pdfinfoomitdate\pdfinfoomitdate=1\fi
+    \ifdefined\pdftrailerid\pdftrailerid{}\fi
+    \ifdefined\pdfsuppressptexinfo\pdfsuppressptexinfo=15\fi
+    \usepackage[left=34mm,right=34mm,top=24mm,bottom=29mm,headheight=15pt]{geometry}
     \usepackage[T1]{fontenc}
-    \usepackage{amsmath,amssymb,amsthm,xcolor,tabularx}
-    \IfFileExists{lmodern.sty}{\usepackage{lmodern}}{}
-    \IfFileExists{mathtools.sty}{\usepackage{mathtools}}{}
-    \IfFileExists{microtype.sty}{\usepackage{microtype}}{}
-    \IfFileExists{enumitem.sty}{\usepackage{enumitem}\setlist{nosep,leftmargin=1.4em}}{}
-    \IfFileExists{booktabs.sty}{\usepackage{booktabs}}{\let\toprule\hline\let\midrule\hline\let\bottomrule\hline}
-    \IfFileExists{titlesec.sty}{
-      \usepackage{titlesec}
-      \titleformat{\section}{\large\bfseries}{\thesection.}{0.5em}{}
-      \titlespacing*{\section}{0pt}{1em}{0.35em}
-      \titleformat{\subsection}{\normalsize\bfseries}{\thesubsection.}{0.5em}{}
-      \titlespacing*{\subsection}{0pt}{0.8em}{0.3em}
-    }{}
-    \IfFileExists{hyperref.sty}{\usepackage[hidelinks]{hyperref}}{}
-    \providecommand{\href}[2]{#2}
-    \providecommand{\hyperlink}[2]{#2}
-    \providecommand{\hypertarget}[2]{#2}
+    \usepackage{lmodern,amssymb,graphicx,xcolor,tabularx,booktabs}
+    \usepackage{mathtools,microtype,enumitem,needspace}
     \definecolor{warnred}{HTML}{8C1D18}
-    \definecolor{referenceink}{HTML}{135D58}
-    \makeatletter
-    \renewcommand{\maketitle}{\begingroup\centering\Large\bfseries\@title\par\endgroup\medskip}
-    \makeatother
+    \definecolor{referenceink}{HTML}{145D58}
+    \usepackage[pdfusetitle,pdfdisplaydoctitle=true,pdfpagelayout=OneColumn,
+      bookmarksnumbered=true,linktoc=all,colorlinks=true,allcolors=referenceink]{hyperref}
+    \newcommand{\namedref}[2]{\hyperref[#2]{#1~\ref*{#2}}}
+    \pagestyle{plain}
+    \date{}
+    \setcounter{tocdepth}{1}
+    \numberwithin{equation}{section}
+    \setlist{topsep=.5em,itemsep=.25em,parsep=0pt,leftmargin=1.8em}
+    \setlength{\parindent}{1.4em}
+    \setlength{\parskip}{2pt plus 1pt}
     \setlength{\emergencystretch}{2em}
-    \AtBeginDocument{
-      \setlength{\abovedisplayskip}{0.5em plus 2pt minus 1pt}
-      \setlength{\belowdisplayskip}{0.5em plus 2pt minus 1pt}
-      \setlength{\abovedisplayshortskip}{0pt plus 1pt}
-      \setlength{\belowdisplayshortskip}{0.35em plus 1pt}
-    }
-    \IfFileExists{needspace.sty}{\usepackage{needspace}}{\newcommand{\Needspace}[1]{}}
+    \linespread{1.075}
+    \renewcommand{\arraystretch}{1.14}
     \AddToHook{env/question/after}{\nopagebreak[4]}
-    \clubpenalty=4000
-    \widowpenalty=4000
+    \clubpenalty=8000
+    \widowpenalty=8000
+    \displaywidowpenalty=8000
     \raggedbottom
-    \newtheoremstyle{result}{0.45em}{0.45em}{\itshape}{}{\bfseries}{.}{0.5em}{}
-    \newtheoremstyle{statement}{0.45em}{0.45em}{}{}{\bfseries}{.}{0.5em}{}
+    \newtheoremstyle{result}{.85em}{.6em}{\itshape}{}{\bfseries}{.}{.55em}{}
+    \newtheoremstyle{statement}{.85em}{.6em}{}{}{\bfseries}{.}{.55em}{}
     \theoremstyle{result}
     \newtheorem{thm}{Theorem}[section]
-    \renewcommand{\thethm}{\ifnum\value{section}>0\thesection.\fi\arabic{thm}}
+    \renewcommand{\thethm}{\ifnum\value{section}>0 \thesection.\fi\arabic{thm}}
     \newtheorem{theorem}[thm]{Theorem}
     \newtheorem{prop}[thm]{Proposition}
     \newtheorem{proposition}[thm]{Proposition}
@@ -80,7 +86,7 @@ extension Project {
     \newtheorem{question}{Question}
     \newtheorem*{warning}{\textcolor{warnred}{Warning}}
     \newtheorem*{solution}{Solution}
-    \newtheorem*{reasoning}{\normalfont\itshape Proof}
+    \newenvironment{reasoning}{\begin{proof}}{\end{proof}}
     \newenvironment{checkyourself}{\par\medskip\noindent\textbf{Check yourself.}\begin{enumerate}}{\end{enumerate}}
     \providecommand{\R}{\mathbb{R}}
     \providecommand{\C}{\mathbb{C}}
@@ -112,6 +118,52 @@ enum TeX {
         "Σ": "Sigma", "Υ": "Upsilon", "Φ": "Phi", "Ψ": "Psi", "Ω": "Omega"
     ]
 
+    static let inlineSymbols = Dictionary(uniqueKeysWithValues: symbols.map { ($0.value, String($0.key)) })
+
+    static func heading(_ title: String) -> String {
+        let pieces = title.matches(of: #/\$([^\s$](?:[^$\n]*[^\s$])?)\$|\\\(([^\n]+?)\\\)|\b([A-Za-z]|\d+)\^([+-]?\d+)([+-]\d+)?\b/#)
+        var result = ""
+        var cursor = title.startIndex
+        for piece in pieces {
+            result += literal(String(title[cursor..<piece.range.lowerBound]))
+            cursor = piece.range.upperBound
+            if let value = piece.1 ?? piece.2 {
+                let math = String(value)
+                if !validHeadingMath(math) {
+                    result += literal(String(piece.0))
+                } else {
+                    result += "\\(\(math)\\)"
+                }
+            } else if let base = piece.3, let power = piece.4,
+                      !title[..<piece.range.lowerBound].reversed().prefix(while: { !$0.isWhitespace }).contains("/"),
+                      !title[cursor...].contains(#/^\.[a-zA-Z]/#) {
+                result += "\\(\(base)^{\(power)}\(piece.5 ?? "")\\)"
+            } else {
+                result += literal(String(piece.0))
+            }
+        }
+        return result + literal(String(title[cursor...]))
+    }
+
+    private static func validHeadingMath(_ math: String) -> Bool {
+        let allowed = ["mathbb", "mathcal", "mathrm", "mathbf", "mathit", "operatorname", "text",
+                       "frac", "tfrac", "dfrac", "sqrt", "overline", "bar", "hat", "binom", "circ",
+                       "cdot", "times", "otimes", "oplus", "cong", "leq", "geq", "neq", "mid",
+                       "lim", "sup", "inf", "log", "exp", "cos", "sin", "int", "left", "right", "langle", "rangle"]
+        guard !math.contains(#/[#%&$]|\\(?:[^A-Za-z ,;!:{}|]|$)|\^\^/#),
+              math.matches(of: #/\\([A-Za-z]+)/#).allSatisfy({
+                  let command = String($0.1)
+                  return inlineSymbols[command] != nil || allowed.contains(command)
+              }) else { return false }
+        var depth = 0
+        for symbol in math.replacing(#/\\[{}]/#, with: "") {
+            if symbol == "{" { depth += 1 }
+            if symbol == "}" { depth -= 1 }
+            if depth < 0 { return false }
+        }
+        return depth == 0
+    }
+
     static func literal(_ text: String) -> String {
         text.map { symbol in
             if let command = symbols[symbol] { return "\\ensuremath{\\\(command)}" }
@@ -134,6 +186,8 @@ extension LibraryState {
     }
 
     func readingPDF(for item: Saved, at anchor: Reference?) -> String? {
+        if let anchor, !item.contains(anchor) { return nil }
+        if let source = item.record.content.source, source.isPDF { return source.original }
         guard anchor?.file == nil, anchor?.line == nil, anchor?.block == nil,
               anchor?.quote.nonempty == nil, conflicts[item.id] == nil, waiting[item.id] == nil,
               current[item.id]?.revision == item.revision else { return nil }
@@ -158,13 +212,25 @@ extension LibraryState {
         }
     }
 
+    private func manuscript(for item: Saved) -> Project? {
+        let manuscript: Saved
+        if case .result(let result) = item.record.content {
+            guard let input = result.input, let parent = current[input.record],
+                  parent.revision == input.revision else { return nil }
+            manuscript = parent
+        } else { manuscript = item }
+        return manuscript.kind == .manuscript ? manuscript.record.content.project : nil
+    }
+
+    func paperLinks(for item: Saved) -> [Reference] {
+        guard let project = manuscript(for: item) else { return [] }
+        let links = [project.basis].compactMap { $0 } + (project.paperReadings ?? []) + project.citations.map(\.current)
+        var seen = Set<Reference>()
+        return links.filter { available($0) && seen.insert($0).inserted }
+    }
+
     func sourceNote(for item: Saved) -> Reference? {
-        let project: Saved?
-        if case .result(let result) = item.record.content, let input = result.input,
-           let parent = current[input.record], parent.revision == input.revision {
-            project = parent
-        } else { project = item }
-        guard let basis = project?.record.content.project?.basis,
+        guard let basis = manuscript(for: item)?.basis,
               current[basis.record]?.kind == .note, available(basis) else { return nil }
         return basis
     }

@@ -19,7 +19,7 @@ final class AgentProjectTests: XCTestCase {
         }
         let state = try library.read()
         let units = try XCTUnwrap(state.records(.manuscript).first { $0.title == "Units" }?.record.content.project)
-        XCTAssertEqual(units.files["sections/introduction.tex"]?.text?.trimmed, body)
+        XCTAssertEqual(units.files["sections/introduction.tex"]?.text?.trimmed, "\\section{Introduction}\n" + body)
         XCTAssertTrue(units.files[units.root]?.text?.contains(#"\title{Units}"#) == true)
         let article = try XCTUnwrap(state.records(.manuscript).first { $0.title == "Article" }?.record.content.project)
         XCTAssertEqual(article.files, ["main.tex": .text(full)])
