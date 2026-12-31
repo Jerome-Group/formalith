@@ -1,9 +1,159 @@
 import Engines
 import Foundation
+import PDFKit
 import XCTest
 @testable import Formalith
 
 final class ManuscriptTests: XCTestCase {
+    func testGeneratedPaperBuildsReproduciblyWithLinkedStatementsAndSourceNavigation() async throws {
+        guard Device.canTypeset else { throw XCTSkip("TeX Live required") }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let library = try Library(dir, create: true)
+        let paper = try Project.generatedPaper(formattedTitle: "Counting an Orbit with Cosets", abstract: #"""
+        The orbit of a point can be counted without listing its elements. We identify the repetitions
+        in the orbit map and use them to count the symmetries of a square.
+        """#, body: #"""
+        \section{The orbit map}
+        Let a finite group \(G\) act on a set \(X\). Fix a point \(x \in X\).
+        Different elements of \(G\) may take \(x\) to the same point.
+        \begin{definition}
+        The stabilizer of \(x\) is the subgroup \(H = \{g \in G : gx = x\}\).
+        \end{definition}
+        \begin{lemma}\label{lem:fibres}
+        For \(g,k\in G\), the equality \(gx=kx\) holds exactly when \(gH=kH\).
+        \end{lemma}
+        \begin{proof}
+        Applying \(k^{-1}\) to both points gives \(gx=kx\) if and only if \(k^{-1}g\in H\).
+        This is the criterion for equality of the two left cosets.
+        \end{proof}
+        \begin{theorem}[Orbit--stabilizer]\label{thm:orbit}
+        The map \(gH\mapsto gx\) is a bijection from \(G/H\) to the orbit \(Gx\). Consequently
+        \begin{equation}\label{eq:orbit}
+            |Gx| = [G:H] = \frac{|G|}{|H|}.
+        \end{equation}
+        \end{theorem}
+        \begin{proof}
+        \namedref{Lemma}{lem:fibres} gives both well-definedness and injectivity.
+        Every point in the orbit has the form \(gx\), which gives surjectivity.
+        \end{proof}
+        \section{The square}
+        \namedref{Theorem}{thm:orbit} applies to the eight symmetries of a square.
+        Each row evaluates \eqref{eq:orbit} for a different choice of point.
+        \begin{center}
+        \begin{tabular}{lrr}\toprule
+        Point & Stabilizer order & Orbit size \\ \midrule
+        Vertex & 2 & 4 \\
+        Edge midpoint & 2 & 4 \\
+        Centre & 8 & 1 \\ \bottomrule
+        \end{tabular}
+        \end{center}
+        """#)
+        let saved = try library.save(Record(title: "Orbit", content: .project(paper)))
+        let run = try await Runner(library).execute(saved)
+        let digest = try XCTUnwrap(run.result.builtPDF, run.result.diagnostics)
+        let bytes = try library.vault.data(digest)
+        let pdf = try XCTUnwrap(PDFDocument(data: bytes))
+        let page = try XCTUnwrap(pdf.page(at: 0))
+        let first = try XCTUnwrap(page.string).lowercased()
+        XCTAssertTrue(first.contains("contents"), first)
+        XCTAssertTrue(first.contains("abstract"))
+        XCTAssertTrue(page.string?.contains("Lemma 1.2") == true)
+        XCTAssertTrue(page.string?.contains("Theorem 1.3") == true)
+        XCTAssertFalse(page.string?.contains("??") == true)
+        let references = page.annotations.compactMap { ($0.action as? PDFActionGoTo)?.destination ?? $0.destination }
+        XCTAssertGreaterThanOrEqual(references.count, 3)
+        XCTAssertTrue(references.allSatisfy { $0.page === page })
+        let navigation = try run.result.navigation(saved, library: library)
+        let jump = try await Device.engines.texToPDF(build: navigation, path: "sections/introduction.tex", line: 8)
+        XCTAssertEqual(jump?.page, 1)
+        let second = try await Runner(library).execute(saved)
+        XCTAssertEqual(digest, second.result.builtPDF)
+        if let path = ProcessInfo.processInfo.environment["FORMALITH_PAPER_FIXTURE"] {
+            try bytes.write(to: URL(fileURLWithPath: path), options: .withoutOverwriting)
+        }
+    }
+
+    @MainActor
+    func testPaperContentsCitationsAndBackLandOnExactPages() async throws {
+        guard Device.canTypeset else { throw XCTSkip("TeX Live required") }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let library = try Library(dir, create: true)
+        let source = try library.save(Record(title: "Symmetry and group actions",
+            content: .source(Source(type: .notes, authors: "Formalith", year: "2026", pages: 2))))
+        let tests = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let fixture = tests.deletingLastPathComponent().appendingPathComponent("Resources/Examples/Orbit.tex")
+        var paper = try Project.generatedPaper(formattedTitle: "Orbits, stabilizers and the symmetries of a square",
+            abstract: #"""
+            A symmetry can move a vertex to four positions, yet a square has eight symmetries.
+            We explain this discrepancy by identifying the fibers of the orbit map. The same
+            argument counts the orbit of any point under an action of a finite group.
+            """#, body: String(contentsOf: fixture, encoding: .utf8))
+        let example = try library.save(Record(title: "Orbit", content: .project(paper)))
+        let sample = try await Runner(library).execute(example)
+        let file = try XCTUnwrap(sample.result.builtPDF, sample.result.diagnostics)
+        let data = try library.vault.data(file)
+        if let path = ProcessInfo.processInfo.environment["FORMALITH_ORBIT_EXAMPLE"] {
+            try data.write(to: URL(fileURLWithPath: path), options: .withoutOverwriting)
+        }
+        let document = try XCTUnwrap(PDFDocument(data: data))
+        XCTAssertEqual(document.pageCount, 2)
+        let selected = try XCTUnwrap(document.findString("An orbit has one point for each left coset of the stabilizer.").first)
+        XCTAssertEqual(selected.pages.first, document.page(at: 1))
+        let key = try paper.cite(source)
+        let path = "sections/introduction.tex"
+        let text = try XCTUnwrap(paper.files[path]?.text)
+        paper.files[path] = .text(text + "For the orbit map in the accompanying study notes, see \\cite[p.~2]{\(key)}.\n")
+        let saved = try library.save(Record(title: "Symmetry", content: .project(paper)))
+        let build = try await Runner(library).execute(saved)
+        let digest = try XCTUnwrap(build.result.builtPDF, build.result.diagnostics)
+        let bytes = try library.vault.data(digest)
+        let pdf = try XCTUnwrap(PDFDocument(data: bytes))
+        if let path = ProcessInfo.processInfo.environment["FORMALITH_CITATION_FIXTURE"] {
+            try bytes.write(to: URL(fileURLWithPath: path), options: .withoutOverwriting)
+        }
+        XCTAssertEqual(pdf.pageCount, 2)
+        let first = try XCTUnwrap(pdf.page(at: 0)), second = try XCTUnwrap(pdf.page(at: 1))
+        XCTAssertTrue(first.string?.contains("References") == true, first.string ?? "")
+        XCTAssertTrue(second.string?.contains("Symmetry and group actions") == true)
+        XCTAssertFalse((pdf.string ?? "").contains("??"))
+        let contents = first.annotations.compactMap { $0.action as? PDFActionGoTo }
+        let next = try XCTUnwrap(contents.first { $0.destination.page === second })
+        let links = second.annotations.compactMap { $0.action as? PDFActionGoTo }
+        let previous = try XCTUnwrap(links.first { $0.destination.page === first })
+        XCTAssertTrue(links.contains(where: { $0.destination.page === second }))
+        let preview = try XCTUnwrap(second.annotations.compactMap(ReferencePreview.linkedStatement).first)
+        XCTAssertEqual(preview.source, "Lemma 2.1 · p. 1")
+        XCTAssertTrue(preview.text.contains("left coset"))
+        XCTAssertFalse(preview.text.contains("Proof"))
+        XCTAssertNotNil(preview.image)
+        let definitions = first.annotations.compactMap(ReferencePreview.linkedStatement)
+        XCTAssertEqual(definitions.map(\.source), ["Definition 1.1 · p. 1"])
+        XCTAssertFalse(definitions.contains { $0.text.contains("Which motions") })
+        let reader = ReaderController()
+        let view = CapturePDF(frame: CGRect(x: 0, y: 0, width: 720, height: 780))
+        reader.connect(view)
+        reader.document = pdf
+        view.document = pdf
+        defer { reader.disconnect(view) }
+        reader.go(1)
+        view.perform(next)
+        XCTAssertEqual(reader.page, 2)
+        view.perform(previous)
+        XCTAssertEqual(reader.page, 1)
+        reader.back()
+        XCTAssertEqual(reader.page, 2)
+        let navigation = try build.result.navigation(saved, library: library)
+        let sourceLine = text.components(separatedBy: "\n").firstIndex { $0.contains("The two motions") }
+        let jump = try await Device.engines.texToPDF(build: navigation, path: path, line: XCTUnwrap(sourceLine) + 1)
+        let target = try XCTUnwrap(jump)
+        XCTAssertEqual(target.page, 2)
+        let origin = try await Device.engines.pdfToTeX(build: navigation, page: target.page, x: target.x, y: target.y)
+        XCTAssertEqual(origin?.path, path)
+        XCTAssertEqual(try library.read().paperLinks(for: saved), [source.ref])
+    }
+
     func testReviewShowsOnlyChangedFilesAndDetectsANewerEdit() throws {
         let chapter = "notes/flags.tex"
         let root = "main.tex"
@@ -34,7 +184,7 @@ final class ManuscriptTests: XCTestCase {
     }
 
     func testBuildRepairKeepsTheOriginalAndReopensWithSyncTeX() async throws {
-        guard Device.installed["latexmk"] != nil else { throw XCTSkip("TeX Live required") }
+        guard Device.canTypeset else { throw XCTSkip("TeX Live required") }
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
         let lib = try Library(dir, create: true)

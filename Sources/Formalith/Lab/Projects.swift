@@ -184,10 +184,7 @@ extension Library {
     func develop(_ item: Saved, as kind: Project.Kind, id: UUID = UUID()) throws -> Record {
         if kind == .manuscript {
             guard case .note(let note) = item.record.content else { throw Problem.message("Choose a note to make a handout.") }
-            let renderer = try Handout()
-            let body = try renderer.render(note, in: read())
-            var project = Project.manuscript(formattedTitle: renderer.title(item.title), body: body)
-            project.basis = item.ref
+            let project = try Handout().manuscript(item, note: note, in: read())
             return Record(id: id, title: item.title + " · Handout", content: .project(project),
                           goals: item.record.goals, subjects: item.record.subjects)
         }

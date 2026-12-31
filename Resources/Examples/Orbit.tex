@@ -1,0 +1,75 @@
+\section{Introduction}\label{sec:intro}
+Imagine a square with one red vertex. Rotate or reflect the square, then record
+the position of the red vertex. The record loses information. Both the identity
+and the reflection across the diagonal through the red vertex leave the mark
+where it started. Our aim is to measure exactly how much information is lost.
+
+Let a finite group \(G\) act on a set \(X\), and fix \(x\in X\). Its orbit
+\(Gx=\{gx:g\in G\}\) is the set of possible observations. The function
+\[
+  \pi_x:G\longrightarrow Gx,\qquad g\longmapsto gx
+\]
+deliberately forgets which motion produced the observation.
+\begin{definition}\label{def:stabilizer}
+The \emph{stabilizer} of \(x\) is \(H=\{h\in G:hx=x\}\).
+\end{definition}
+This is a subgroup. The identity fixes \(x\). If \(hx=x\), applying \(h^{-1}\)
+gives \(h^{-1}x=x\). Finally, if \(h\) and \(k\) both fix \(x\), then
+\((hk)x=h(kx)=hx=x\).
+
+\section{Which motions are indistinguishable?}
+\begin{lemma}\label{lem:fiber}
+For any \(g\in G\), the fiber \(\pi_x^{-1}(gx)\) is the left coset \(gH\).
+\end{lemma}
+\begin{proof}
+Let \(k\in G\). Undo the motion \(g\) on both sides of \(kx=gx\). This gives
+\[
+  kx=gx\quad\Longleftrightarrow\quad g^{-1}kx=x
+  \quad\Longleftrightarrow\quad g^{-1}k\in H
+  \quad\Longleftrightarrow\quad k\in gH .
+\]
+The middle equivalence is \namedref{Definition}{def:stabilizer}.
+\end{proof}
+The order matters here. A motion \(gh\) first applies \(h\), which leaves \(x\)
+fixed, and then \(g\). Reversing the order would require \(h\) to fix \(gx\).
+
+\newpage
+\section{Orbits and stabilizers}
+\noindent An orbit has one point for each left coset of the stabilizer.
+\begin{theorem}[Orbit--stabilizer]\label{thm:orbit}
+If \(G\) is finite, then
+\begin{equation}\label{eq:orbit}
+  |Gx|=\frac{|G|}{|H|}.
+\end{equation}
+\end{theorem}
+\begin{proof}
+The fibers partition \(G\). Each has precisely \(|H|\) elements by
+\namedref{Lemma}{lem:fiber}, since \(h\mapsto gh\) is a bijection from \(H\)
+to \(gH\). There is one fiber per point in \(Gx\). Thus \(|G|=|Gx|\,|H|\).
+\end{proof}
+
+\section{The square revisited}
+For a vertex, choose its image in four ways. The image of a neighboring vertex
+must be adjacent to it, giving two choices. The images of these two vertices
+determine the symmetry, and each choice is realized by a rotation or reflection.
+This accounts for all eight motions.
+
+\begin{example}
+The two motions fixing a vertex are the identity and reflection across the
+diagonal through that vertex. Thus \eqref{eq:orbit} gives \(8/2=4\) possible
+positions. The table compares other choices of the marked point.
+\end{example}
+
+\begin{center}
+\begin{tabular}{lrr}
+\toprule
+Marked point & Stabilizer order & Orbit size \\ \midrule
+Vertex & 2 & 4 \\
+Edge midpoint & 2 & 4 \\
+Centre & 8 & 1 \\ \bottomrule
+\end{tabular}
+\end{center}
+
+The centre is fixed by every motion. At the other extreme, a point strictly
+inside the square and off all four reflection axes, other than the centre,
+has trivial stabilizer. Its eight images tell us exactly which symmetry occurred.

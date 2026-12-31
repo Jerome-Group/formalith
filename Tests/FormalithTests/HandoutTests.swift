@@ -3,6 +3,37 @@ import XCTest
 @testable import Formalith
 
 final class HandoutTests: XCTestCase {
+    func testBarePowersInHeadingsBecomeMathWithoutRewritingCodeOrLinks() throws {
+        let handout = try Handout()
+        XCTAssertEqual(handout.title("Why 3^4-1?"), #"Why \(3^4-1\)?"#)
+        XCTAssertEqual(handout.title("Scale x^12 by $x^{-2}$"), #"Scale \(x^{12}\) by \(x^{-2}\)"#)
+        XCTAssertFalse(handout.title("Use `3^4-1`").contains(#"\("#))
+        XCTAssertFalse(handout.title("Copy https://example.org/q/3^4").contains(#"\("#))
+        XCTAssertFalse(handout.title("Work with abc^2, mask ^2 or a^2.py").contains(#"\("#))
+    }
+
+    func testNoteMakesARealAbstractOnlyWhenItHasOneAndNeverRepeatsIt() throws {
+        let library = try Handout()
+        let heading = Block(role: .heading, text: "Introduction")
+        let summary = Block(text: "We count orbits of a finite group $G$.")
+        let statement = Block(role: .theorem, text: "The orbit is finite.")
+        let state = LibraryState()
+        for body in [[summary, heading, statement], [Block(role: .heading, text: "Abstract"), summary, heading, statement],
+                     [statement]] {
+            let note = Note(blocks: body)
+            let saved = Saved(record: Record(title: "Counting", content: .note(note)), revision: "1", date: .now, author: "You")
+            let paper = try library.manuscript(saved, note: note, in: state)
+            let main = try XCTUnwrap(paper.files[paper.root]?.text)
+            XCTAssertTrue(main.contains(#"\tableofcontents"#))
+            let first = try XCTUnwrap(paper.files["sections/abstract.tex"]?.text)
+            let introduction = try XCTUnwrap(paper.files["sections/introduction.tex"]?.text)
+            XCTAssertEqual(first.contains(#"finite group \(G\)"#), body.count > 1)
+            XCTAssertFalse(introduction.contains("We count"))
+            XCTAssertEqual(introduction.components(separatedBy: #"\section{Introduction}"#).count, 2)
+            XCTAssertFalse(introduction.contains("References"))
+        }
+    }
+
     func testNewManuscriptOpensForWritingAndSuppliesItsOwnStructure() throws {
         let empty = Project.newPaper(title: "Orbits & stabilizers")
         XCTAssertEqual(empty.writingFile, "sections/introduction.tex")
@@ -58,6 +89,11 @@ final class HandoutTests: XCTestCase {
         let savedCopy = try library.save(copy)
         let state = try library.read()
         XCTAssertEqual(state.sourceNote(for: savedCopy), study.ref)
+        XCTAssertEqual(state.paperLinks(for: savedCopy), [study.ref, page])
+        let shared = try XCTUnwrap(Project.starter(.manuscript).files["preamble.tex"]?.text)
+        XCTAssertEqual(draft.files["preamble.tex"]?.text, shared)
+        XCTAssertTrue(shared.contains("pdfpagelayout=OneColumn"))
+        XCTAssertTrue(shared.contains(#"\begin{proof}"#))
         XCTAssertNil(state.sourceNote(for: source))
         XCTAssertEqual(try library.get(study.id).record, study.record)
         let body = try XCTUnwrap(draft.files["sections/introduction.tex"]?.text)
