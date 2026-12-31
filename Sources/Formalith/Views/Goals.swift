@@ -7,7 +7,7 @@ struct GoalPage: View {
     @State private var section = "Overview"
     @State private var editing: UUID?
     @State private var newStep = ""
-    private var sources: [Saved] { desk.state.records(.source, goal: item.id) }
+    private var sources: [Saved] { GoalMaterials(item, in: desk.state).sources }
     private var reviews: [ReviewStep] { desk.state.reviewSteps.filter { desk.state.current[$0.note]?.record.goals.contains(item.id) == true } }
     private var work: [Saved] {
         desk.state.active.filter { record in
@@ -31,7 +31,7 @@ struct GoalPage: View {
                 Badge(goal.kind.rawValue)
                 if let id = desk.lastDocument, let last = desk.state.current[id], last.canPin {
                     Button { desk.visit(.item(id), goal: item.id) } label: {
-                        Label("Resume “" + last.title.clipped(33) + "”", systemImage: "arrow.turn.down.right")
+                        Label("Resume “" + MathLabel.plain(last.title).clipped(33) + "”", systemImage: "arrow.turn.down.right")
                     }.buttonStyle(.link).lineLimit(1)
                 }
                 if !goal.grouping.isEmpty { Text(goal.grouping).font(.caption).foregroundStyle(.secondary) }
@@ -51,7 +51,7 @@ struct GoalPage: View {
                         Button {
                             if let note = desk.state.current[review.note] { desk.visit(.item(note.id), anchor: note.reference(block: review.block)) }
                         } label: {
-                            Text("\(desk.state.name(review.note)) · \(review.reason)").lineLimit(3).multilineTextAlignment(.leading)
+                            Text(mathLabel: "\(desk.state.name(review.note)) · \(review.reason)").lineLimit(3).multilineTextAlignment(.leading)
                         }.buttonStyle(.link)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).tableSurface()
@@ -72,10 +72,10 @@ struct GoalPage: View {
             } else {
                 MathPaper(goal.objective, size: 16, reading: true)
             }
-            if let first = goal.path.first(where: { $0.stage == .reading }) ?? goal.path.first(where: { $0.stage == .next }) {
+            if let first = goal.resumeStep {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(first.stage.rawValue).subhead()
-                    Text(first.title).serif(19)
+                    Text(mathLabel: first.title).serif(19)
                     if !first.reason.isEmpty { Text(first.reason).lineSpacing(3) }
                     HStack {
                         if let source = first.source { ReferenceButton(ref: source, title: "Read") }
@@ -120,7 +120,7 @@ struct GoalPage: View {
             LabeledText("Notation and assumptions", $goal.notation, "Include any local conventions", lines: 3)
             Picker("Guided study record", selection: $goal.study) {
                 Text("Automatic").tag(nil as UUID?)
-                ForEach(desk.state.studyRecords(in: item.id)) { entry in Text(entry.title).tag(Optional(entry.id)) }
+                ForEach(desk.state.studyRecords(in: item.id)) { entry in Text(mathLabel: entry.title).tag(Optional(entry.id)) }
             }
             Text("Guided chats share a draft for this goal. Change the destination in a chat to keep that reading separate.")
                 .font(.caption).foregroundStyle(.secondary)
@@ -154,7 +154,7 @@ struct GoalPage: View {
             Button {
                 desk.visit(.item(exercise.id), goal: item.id)
             } label: {
-                Label(exercise.title, systemImage: "checklist").lineLimit(2)
+                Label(MathLabel.plain(exercise.title), systemImage: "checklist").lineLimit(2)
             }.buttonStyle(.link).accessibilityLabel("Practice · " + exercise.title)
         }
     }
@@ -194,7 +194,7 @@ struct GoalPage: View {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(alignment: .firstTextBaseline) {
                         Text(String(format: "%02d", index + 1)).font(.caption.monospaced()).foregroundStyle(Color.jade)
-                        Text(step.title).fontWeight(.medium)
+                        Text(mathLabel: step.title).fontWeight(.medium)
                         Spacer()
                         Menu {
                             ForEach(Milestone.Stage.allCases, id: \.self) { stage in Button(stage.rawValue) { change(step.id) { $0.stage = stage } } }
@@ -306,19 +306,33 @@ struct SourceMenu: View {
     let sources: [Saved]
     var title = "Link source"
     var select: (Reference) -> Void
+
     var body: some View {
-        Menu(title) {
-            if let ref = desk.clip, title == "Link source" || sources.contains(where: { $0.id == ref.record }) { Button("Last selected passage") { select(ref) }; Divider() }
-            ForEach(sources) { item in
-                Menu(item.title) {
-                    Button("Whole source") { select(item.ref) }
-                    ForEach(item.record.content.source?.units ?? []) { unit in
-                        Button("\(unit.title) · \(unit.label)") { select(item.reference(page: unit.first, unit: unit.id)) }
+        let last = desk.clip.flatMap { ref in title == "Link source" || sources.contains(where: { $0.id == ref.record }) ? ref : nil }
+        if sources.isEmpty && last == nil {
+            Button("Import source…", systemImage: "square.and.arrow.down") { desk.chooseImport() }
+        } else {
+            Menu(title) {
+                if let last {
+                    Button("Last selected passage") { select(last) }
+                    Divider()
+                }
+                ForEach(sources) { item in
+                    if let units = item.record.content.source?.units, !units.isEmpty {
+                        Menu(MathLabel.plain(item.title)) {
+                            Button("Whole source") { select(item.ref) }
+                            ForEach(units) { unit in
+                                Button(MathLabel.plain("\(unit.title) · \(unit.label)")) { select(item.reference(page: unit.first, unit: unit.id)) }
+                            }
+                        }
+                    } else {
+                        Button(MathLabel.plain(item.title)) { select(item.ref) }
                     }
                 }
-            }
-            if sources.isEmpty { Text("Import a source first") }
-        }.fixedSize()
+                Divider()
+                Button("Import source…") { desk.chooseImport() }
+            }.fixedSize()
+        }
     }
 }
 

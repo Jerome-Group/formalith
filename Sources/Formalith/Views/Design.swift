@@ -189,7 +189,7 @@ struct ReferenceButton: View {
     var body: some View {
         if let digest = ref.sourceDigest, !desk.state.available(ref) {
             VStack(alignment: .leading, spacing: 5) {
-                Label(desk.state.caption(ref), systemImage: "icloud.slash").lineLimit(2).foregroundStyle(Color.rust)
+                Label(MathLabel.plain(desk.state.caption(ref)), systemImage: "icloud.slash").lineLimit(2).foregroundStyle(Color.rust)
                 Text("Original unavailable").font(.caption)
                 Button("Restore exact copy…") { desk.restoreOriginal(ref) }.buttonStyle(.link)
             }.help(digest)

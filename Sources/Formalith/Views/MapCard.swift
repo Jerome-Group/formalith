@@ -40,7 +40,7 @@ struct MapCard: View {
                 if pinned { Image(systemName: "pin.fill") }
                 if node?.emphasis == 5 { Image(systemName: "star.fill") }
             }.font(.system(size: 11, weight: .medium)).foregroundStyle(tint)
-            Text(node?.title ?? "All work")
+            Text(mathLabel: node?.displayTitle ?? "All work")
                 .font(.system(size: center ? 15 : 13, weight: center ? .semibold : .medium, design: center ? .serif : .default))
                 .foregroundStyle(Color.ink).lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -53,7 +53,7 @@ struct MapCard: View {
                                   style: StrokeStyle(lineWidth: selected || hover ? 1.7 : 0.85, dash: edge?.tentative == true ? [5, 3] : []))
             }
             .onHover { hover = $0 }
-            .help(center ? "Open" : "Explore")
+            .help(node?.title ?? "Open workspace")
     }
 }
 
@@ -106,7 +106,7 @@ struct MapEvidence: View {
     }
 
     private func endpoint(_ ref: Reference) -> some View {
-        Button(desk.state.caption(ref)) {
+        Button(MathLabel.plain(desk.state.caption(ref))) {
             dismiss()
             desk.follow(ref)
         }.buttonStyle(.link).lineLimit(3).multilineTextAlignment(.leading)

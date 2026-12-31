@@ -121,7 +121,7 @@ struct Switcher: View {
                             Button { choose(row) } label: {
                                 HStack(spacing: 10) {
                                     Image(systemName: row.icon).frame(width: 18).foregroundStyle(Color.jade)
-                                    Text(row.title).lineLimit(1).truncationMode(.middle)
+                                    Text(mathLabel: row.title).lineLimit(1).truncationMode(.middle)
                                     Spacer(minLength: 8)
                                     Text(row.detail).font(.callout).foregroundStyle(.secondary).lineLimit(1)
                                     if selected == index { Image(systemName: "return").foregroundStyle(Color.jade) }
@@ -134,7 +134,7 @@ struct Switcher: View {
             }.frame(height: min(420, desk.viewport.height * 0.53))
             Divider()
             HStack {
-                Text(scope == .document ? desk.selected?.title ?? "Open tabs and bookmarks" : "Workspace actions").lineLimit(1)
+                Text(mathLabel: scope == .document ? desk.selected?.title ?? "Open tabs and bookmarks" : "Workspace actions").lineLimit(1)
                 Spacer()
                 Text("↑ ↓  Select      ↵  Open      Esc  Cancel")
             }.font(.caption).foregroundStyle(.secondary)

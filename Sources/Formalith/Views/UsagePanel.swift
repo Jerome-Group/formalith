@@ -50,7 +50,7 @@ struct UsagePanel: View {
                             if !showsSidebar {
                                 Picker("Work", selection: $selection) {
                                     Text("Workspace").tag(nil as UUID?)
-                                    ForEach(report.groups) { Text($0.title).tag(Optional($0.id)) }
+                                    ForEach(report.groups) { Text(mathLabel: $0.title).tag(Optional($0.id)) }
                                 }
                             }
                             summary(report, group: group, window: window)
@@ -121,7 +121,7 @@ struct UsagePanel: View {
                 Image(systemName: item?.kind.symbol ?? "square.grid.2x2.fill")
                     .foregroundStyle(Color.jade).frame(width: 17)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(item?.title ?? "Whole workspace").fontWeight(.medium).lineLimit(2)
+                    Text(mathLabel: item?.title ?? "Whole workspace").fontWeight(.medium).lineLimit(2)
                     if let item { Text(kind(item)).font(.callout).foregroundStyle(.secondary) }
                 }
                 Spacer(minLength: 0)
@@ -147,7 +147,7 @@ struct UsagePanel: View {
                         totals(value)
                     }
                 }
-                Text(group?.title ?? desk.title).font(.title2.weight(.medium))
+                Text(mathLabel: group?.title ?? desk.title).font(.title2.weight(.medium))
                 let value = window.totals
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .top, spacing: 24) {

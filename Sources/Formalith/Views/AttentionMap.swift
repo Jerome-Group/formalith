@@ -85,22 +85,22 @@ struct AttentionMap: View {
                         HStack(spacing: 6) {
                             ForEach(graph.ancestors) { parent in
                                 Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.secondary)
-                                Button(parent.title) { desk.visit(.map(parent.id)) }.buttonStyle(.link)
+                                Button(MathLabel.plain(parent.title)) { desk.visit(.map(parent.id)) }.buttonStyle(.link)
                             }
                             Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.secondary)
-                            Text(home.title).fontWeight(.semibold)
+                            Text(mathLabel: home.title).fontWeight(.semibold)
                         }.fixedSize()
                         HStack(spacing: 6) {
                             if !graph.ancestors.isEmpty {
                                 Menu {
                                     ForEach(graph.ancestors) { parent in
-                                        Button(parent.title) { desk.visit(.map(parent.id)) }
+                                        Button(MathLabel.plain(parent.title)) { desk.visit(.map(parent.id)) }
                                     }
                                 } label: { MenuGlyph("Parent maps", "ellipsis") }
                                     .menuStyle(.borderlessButton).fixedSize().help("Parent maps").accessibilityLabel("Parent maps")
                             }
                             Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.secondary)
-                            Text(home.title).lineLimit(1).fontWeight(.semibold).help(home.title)
+                            Text(mathLabel: home.title).lineLimit(1).fontWeight(.semibold).help(home.title)
                         }
                     }
                 }
@@ -289,7 +289,7 @@ struct AttentionMap: View {
         if let item = selected ?? graph.center {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Text(item.title).fontWeight(.semibold).lineLimit(1).help(item.title)
+                    Text(mathLabel: item.title).fontWeight(.semibold).lineLimit(1).help(item.title)
                     Spacer()
                     if !item.connections.isEmpty || !graph.nodes.isEmpty || !graph.missing.isEmpty {
                         Button("Connections") { evidence = true }

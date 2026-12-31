@@ -7,11 +7,11 @@ struct ArrangementMenu: View {
     var body: some View {
         Menu {
             if let current = desk.selected, current.canPin, current.id != desk.layout.pinned {
-                Button("Pin “" + current.title.clipped(30) + "”") { desk.pin(current.id) }
+                Button("Pin “" + MathLabel.plain(current.title).clipped(30) + "”") { desk.pin(current.id) }
             }
             Button("Choose a companion…") { selecting = true }
             if let pinned = desk.layout.pinned {
-                Button("Unpin “" + desk.state.name(pinned).clipped(30) + "”") { desk.layout.pinned = nil }
+                Button("Unpin “" + MathLabel.plain(desk.state.name(pinned)).clipped(30) + "”") { desk.layout.pinned = nil }
                 if desk.sideDocument != nil {
                     Button(desk.layout.leading ? "Place companion last" : "Place companion first") { desk.layout.leading.toggle() }
                     if desk.selected?.canPin == true { Button("Make companion active") { desk.swapPanes() } }
@@ -25,7 +25,7 @@ struct ArrangementMenu: View {
             Button(desk.focusMode ? "Exit focus" : "Focus active document") { desk.focusMode.toggle() }
             if !desk.fullScreen { Button("Fit workspace to display") { desk.attempt { try desk.fitWindow() } } }
             Button("Automatic panels · " + desk.windowBand.rawValue) { desk.panelChoices = PanelChoices(); desk.focusMode = false }
-            Button("Reset panes for " + desk.state.name(desk.goal).clipped(36)) { desk.layout = PaneLayout() }
+            Button("Reset panes for " + MathLabel.plain(desk.state.name(desk.goal)).clipped(36)) { desk.layout = PaneLayout() }
         } label: {
             MenuGlyph("Arrange documents", desk.layout.axis == .rows ? "rectangle.split.1x2" : "rectangle.split.2x1")
                 .foregroundStyle(desk.sideDocument == nil ? Color.ink : .jade).frame(width: 24)
@@ -65,7 +65,7 @@ private struct CompanionPicker: View {
                                 Image(systemName: item.kind.symbol).frame(width: 20).foregroundStyle(Color.jade)
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(mathLabel: item.title).lineLimit(2)
-                                    Text(item.kind.label + " · " + desk.state.name(item.record.goals.first)).subhead().lineLimit(1)
+                                    Text(mathLabel: item.kind.label + " · " + desk.state.name(item.record.goals.first)).subhead().lineLimit(1)
                                 }
                                 Spacer()
                                 if item.id == desk.layout.pinned { Image(systemName: "pin.fill") }

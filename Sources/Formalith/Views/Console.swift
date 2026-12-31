@@ -178,7 +178,7 @@ struct ManuscriptPreview: View {
                     } else if !stale, !links.isEmpty {
                         Menu {
                             ForEach(links, id: \.self) { ref in
-                                Button(desk.state.caption(ref)) { desk.openReference(ref) }
+                                Button(MathLabel.plain(desk.state.caption(ref))) { desk.openReference(ref) }
                             }
                         } label: {
                             Label("Sources · \(links.count)", systemImage: "books.vertical")

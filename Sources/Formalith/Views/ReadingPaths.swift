@@ -32,7 +32,7 @@ struct ReadingPathBuilder: View {
                         }
                         ForEach(sources) { source in
                             if let book = source.record.content.source {
-                                Text(source.title).fontWeight(.medium)
+                                Text(mathLabel: source.title).fontWeight(.medium)
                                 HStack {
                                     Text(book.type.rawValue + " · p.")
                                     let page = pages[source.id] ?? 1
@@ -45,7 +45,7 @@ struct ReadingPathBuilder: View {
                                 }.foregroundStyle(.secondary)
                                 ForEach(book.units) { unit in
                                     HStack {
-                                        Text(unit.title).lineLimit(2)
+                                        Text(mathLabel: unit.title).lineLimit(2)
                                         Spacer()
                                         Text(unit.label).font(.caption).foregroundStyle(.secondary)
                                         choose(ReadingPart(record: source.id, revision: source.revision, unit: unit.id))
@@ -74,7 +74,7 @@ struct ReadingPathBuilder: View {
                                 }
                                 if let pair = try? part.resolve(in: desk.state) {
                                     Text(pair.1)
-                                    if part.unit != nil { Text(desk.state.caption(pair.0)).font(.caption).foregroundStyle(.secondary) }
+                                    if part.unit != nil { Text(mathLabel: desk.state.caption(pair.0)).font(.caption).foregroundStyle(.secondary) }
                                 } else { Text("Edition changed. Reselect this unit.").foregroundStyle(Color.rust) }
                             }
                         }
@@ -136,7 +136,7 @@ struct ReadingHistory: View {
                     ForEach(rows) { row in
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
-                                Text(row.title).fontWeight(.medium).lineLimit(2)
+                                Text(mathLabel: row.title).fontWeight(.medium).lineLimit(2)
                                 Spacer()
                                 if row.earlierEdition { Badge("Different edition", .rust) }
                             }

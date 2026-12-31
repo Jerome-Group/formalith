@@ -224,7 +224,7 @@ struct ReturnPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             SheetTop("Compare returned copy").disabled(busy)
-            Text(item.title + " · " + (item.record.content.project?.root ?? "")).fontWeight(.medium)
+            Text(mathLabel: item.title + " · " + (item.record.content.project?.root ?? "")).fontWeight(.medium)
             HStack {
                 if !copies.isEmpty {
                     Menu("Working copies on this Mac") {
