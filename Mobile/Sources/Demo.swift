@@ -1,6 +1,6 @@
-import PencilKit
 import Foundation
 import PDFKit
+import PencilKit
 import UIKit
 
 extension MobileDisk {
@@ -18,16 +18,16 @@ extension MobileDisk {
     #endif
 
     func makeDemo() async throws -> WorkspaceSession {
-        let parser = await DemoPaper.make()
+        let pdf = try DemoPaper.data()
         let opened = try create("Algebra notebook")
         let store = try Library(libraryURL(for: opened.folder.id))
-        let sourceAsset = try store.vault.put(parser)
+        let sourceAsset = try store.vault.put(pdf)
         let algebra = try store.save(Record(title: "Algebra", content: .subject(Subject())))
         let groups = try store.save(Record(title: "Group actions", content: .subject(Subject(parent: algebra.id))))
-        let units = [SourceUnit(title: "Finite groups and actions", first: 1, last: 1),
+        let units = [SourceUnit(title: "Motions of a square", first: 1, last: 1),
                      SourceUnit(title: "Orbits and stabilizers", first: 2, last: 2)]
-        let paper = try store.save(Record(title: "Symmetry and group actions", content: .source(Source(
-            type: .notes, filename: "Symmetry and group actions.pdf", original: sourceAsset, authors: "Formalith",
+        let paper = try store.save(Record(title: "Orbits, stabilizers and the symmetries of a square", content: .source(Source(
+            type: .notes, filename: "Orbits, stabilizers and the symmetries of a square.pdf", original: sourceAsset, authors: "Formalith",
             abstract: "Two short pages on group actions, orbits, and stabilizers.", provenance: "Built-in sample", pages: 2, units: units
         )), subjects: [groups.id]))
         let reference = paper.reference(page: 2, unit: units[1].id, quote: "An orbit has one point for each left coset of the stabilizer.")
@@ -42,6 +42,8 @@ extension MobileDisk {
                 Milestone(title: "Read Burnside’s lemma after the counting proof")
             ], primarySource: paper.id
         )), subjects: [groups.id]))
+        try store.save(Record(title: "Find the stabilizer of a vertex", content: .exercise(Exercise(
+            prompt: "Which symmetries of a square fix the upper left vertex?", source: reference)), goals: [goal.id]))
         try store.save(Record(title: "Counting a symmetry orbit", content: .note(Note(type: .argument, originGoal: goal.id, blocks: [
             Block(role: .heading, text: "The orbit map"),
             Block(role: .definition, text: #"Let $G$ act on a set $X$. The **stabilizer** of $x$ is $G_x=\{g\in G:g\cdot x=x\}$."#),
@@ -63,65 +65,105 @@ extension MobileDisk {
             input: experiment.reference(file: project.root), source: "Built-in sample", action: "Python example",
             state: .completed, output: "Orbit: [0, 1, 2, 3]\nStabilizer: [0]", environment: "Example transcript"
         )), goals: [goal.id]))
+        let lemma = paper.reference(page: 1, unit: units[0].id, quote: "Lemma 2.1.")
+        let next = ReplySuggestions(directions: [
+            "Which two symmetries fix the top left vertex?",
+            "Show where a right coset gives the wrong destination.",
+            "Let me count the possible positions of an edge midpoint."
+        ], draft: "Can we see the two moves on the square?", title: "Left cosets")
         try store.save(Record(title: "Why the coset matters", content: .conversation(Dialogue(turns: [
-            Turn(mode: .discuss, question: "Why do we use left cosets here?",
-                 answer: #"The fiber through $g$ consists of the elements $gh$ with $h\in G_x$. This is the left coset $gG_x$."#,
-                 passage: reference, status: .finished, provider: "Built-in sample")
+            Turn(mode: .teach, question: "Why do we use left cosets here?",
+                 answer: #"""
+                 Mark one corner of a square. Two different motions can carry the mark to **the same place**. Which motions have that effect?
+
+                 ## 1. Undo the last move
+
+                 Fix a motion $g$. We want every $k$ with $kx=gx$. Apply $g^{-1}$ to both sides.
+
+                 $$kx=gx \iff g^{-1}kx=x.$$
+
+                 So $g^{-1}k$ belongs to the stabilizer $H=G_x$, the group of motions fixing $x$.
+
+                 ## 2. Read the product in order
+
+                 Write $h=g^{-1}k$. Then $k=gh$, and
+
+                 $$(gh)x=g(hx)=gx.$$
+
+                 The rightmost motion $h$ acts first. It leaves the mark alone, so $g$ has the same starting point every time.
+
+                 **Lemma 2.1** identifies the full set of matches as $gH$. We call it a left coset because $g$ sits on the left.
+
+                 **What if we reverse the order?** In $hg$, the motion $h$ would need to fix the new corner $gx$. We only know it fixes $x$.
+                 """#,
+                 passage: reference, status: .finished, provider: "Built-in sample",
+                 inlineLinks: [InlineLink(text: "Lemma 2.1", label: "Lemma 2.1", targets: [lemma])], suggestions: next)
         ])), goals: [goal.id]))
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--formalith-audit") {
-            try store.save(Record.make(kind: .notebook, title: "Counting orbits", goal: goal.id))
+            try store.save(Record(title: "Counting 3^4-1 nonzero vectors", content: .conversation(Dialogue(turns: [
+                Turn(mode: .teach, question: "Why start with 3^4-1?",
+                     answer: #"Each of four coordinates has three choices. Omit the one zero vector to get $3^4-1 = 80$."#,
+                     status: .finished, provider: "Built-in sample")
+            ])), goals: [goal.id]))
+            for kind in [Kind.lean, .sage, .notebook, .manuscript] {
+                try store.save(Record.make(kind: kind, title: "Counting orbits", goal: goal.id))
+            }
+            try store.save(Record(title: "Count the fibers", content: .annotation(Annotation(passage: reference,
+                idea: "Fibers of the orbit map", question: "Which elements fix this point?")), goals: [goal.id]))
+            try store.save(Record(title: "The orbit map", content: .relation(Relation(from: goal.ref, to: reference,
+                kind: .cites, reason: "The proof uses the orbit map.")), goals: [goal.id]))
+            try store.save(Record(title: "An example to check", content: .proposal(Proposal(target: goal.ref,
+                title: "An example to check", change: "Try the symmetries of a triangle.", explanation: "Compare stabilizers.")), goals: [goal.id]))
         }
         #endif
         return try refresh()
     }
 }
 
-@MainActor
 private enum DemoPaper {
-    static func make() -> Data {
-        let page = CGRect(x: 0, y: 0, width: 612, height: 792)
-        let renderer = UIGraphicsPDFRenderer(bounds: page)
-        return renderer.pdfData { context in
-            let pages = [
-                ("Symmetry and group actions", "An action turns abstract multiplication into transformations of a set.",
-                ["A group action of G on X assigns to each g in G a transformation of X. The identity acts as the identity map, and multiplying elements agrees with composing transformations.",
-                 "Example. Rotate a square through multiples of a quarter-turn. Adding the number of quarter-turns gives the same result as applying the rotations in sequence.",
-                 "For a fixed point x, its orbit is the set of points reachable by applying every group element. The stabilizer is the set of group elements that fix x."]),
-                ("Orbits and stabilizers", "Fibers of the orbit map give the counting formula.",
-                ["An orbit has one point for each left coset of the stabilizer.",
-                 "To see this, fix x. Group elements g and h have the same value at x exactly when the element h⁻¹g fixes x. Therefore the fiber of g is the coset gGₓ.",
-                 "If G is finite, each of these cosets has the same number of elements. Counting all fibers yields |G| = |Gₓ| · |G·x|."])
-            ]
-            for (index, (title, subtitle, paragraphs)) in pages.enumerated() {
-                context.beginPage()
-                UIColor(red: 0.99, green: 0.983, blue: 0.95, alpha: 1).setFill()
-                context.fill(page)
-                word("FORMALITH  /  STUDY NOTES", at: CGRect(x: 64, y: 62, width: 480, height: 24),
-                     font: .systemFont(ofSize: 12, weight: .semibold), color: .systemTeal)
-                word(title, at: CGRect(x: 64, y: 110, width: 480, height: 90),
-                     font: UIFont(name: "Georgia", size: 36) ?? .systemFont(ofSize: 36), color: .black)
-                word(subtitle, at: CGRect(x: 64, y: 167, width: 480, height: 70),
-                     font: .systemFont(ofSize: 17), color: .darkGray)
-                for (line, paragraph) in paragraphs.enumerated() {
-                    word(paragraph, at: CGRect(x: 64, y: 235 + line * 122, width: 480, height: 117),
-                         font: UIFont(name: "Georgia", size: 18) ?? .systemFont(ofSize: 18), color: .black)
-                }
-                word("\(index + 1)", at: CGRect(x: 64, y: 723, width: 470, height: 30),
-                     font: .systemFont(ofSize: 14), color: .darkGray)
-            }
+    static func data() throws -> Data {
+        guard let url = Bundle.main.url(forResource: "Orbit", withExtension: "pdf") else {
+            throw Problem.message("The sample paper is missing from the app.")
         }
-    }
-
-    private static func word(_ text: String, at rect: CGRect, font: UIFont, color: UIColor) {
-        let layout = NSMutableParagraphStyle()
-        layout.lineSpacing = 5
-        (text as NSString).draw(in: rect, withAttributes: [.font: font, .foregroundColor: color, .paragraphStyle: layout])
+        return try Data(contentsOf: url)
     }
 }
 
 #if DEBUG
 extension MobileDisk {
+    static func verifyTransfer(_ id: UUID) async {
+        let folder = URL.cachesDirectory.appendingPathComponent("Formalith-transfer-" + id.uuidString)
+        let external = folder.appendingPathComponent("Shared")
+        let local = MobileDisk(directory: folder.appendingPathComponent("Local"))
+        let receipt: [String: String]
+        do {
+            let session = try await local.transfer(.open, url: external)
+            guard session.folder.id == id, let item = session.state.records(.note).first,
+                  let sketch = item.record.content.note?.sketch,
+                  let origin = item.record.content.note?.sources.first,
+                  try await local.exact(origin).kind == .exercise,
+                  try await readableInk(local.preview(sketch, dark: false), dark: false),
+                  try await readableInk(local.preview(sketch, dark: true), dark: true) else {
+                throw Problem.message("The imported page, its origin or its ink was lost.")
+            }
+            _ = try await local.transfer(.link, url: external)
+            var draft = try await local.drawing(for: item)
+            let count = draft.drawing.strokes.count
+            draft.drawing.append(inkSample(y: CGFloat(180 + count * 210)))
+            let (_, saved) = try await local.saveDrawing(draft)
+            let result = try await local.sync(id)
+            guard result.state.pending.isEmpty, result.state.conflicts.isEmpty,
+                  try await local.drawing(for: local.exact(item.ref)).drawing.strokes.count == count else {
+                throw Problem.message("The linked copy lost the original version or contains unresolved changes.")
+            }
+            receipt = ["base": item.revision, "revision": saved.revision]
+        } catch {
+            receipt = ["error": error.localizedDescription]
+        }
+        try? Codec.encode(receipt).write(to: folder.appendingPathComponent("receipt.json"), options: .atomic)
+    }
+
     func verifyJourney() async throws -> [String: String] {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent("Formalith-verification-" + UUID().uuidString, isDirectory: true)
@@ -134,8 +176,19 @@ extension MobileDisk {
         try fm.createDirectory(at: clean, withIntermediateDirectories: true)
 
         let workspace = try await local.create("Verification")
-        try await Self.checkSourceInput()
-        let data = await DemoPaper.make()
+        var calculator = CalculationDraft()
+        calculator.input.text = "Integrate x² from 0 to 1"
+        guard let formula = calculator.formula, formula == "integrate(x^2, (x, 0, 1))" else {
+            throw Problem.message("Editing a calculation lost its local reading.")
+        }
+        calculator.input.text = "Differentiate x*y"
+        guard calculator.formula == nil, calculator.reading?.variables == ["x", "y"] else {
+            throw Problem.message("An ambiguous derivative reused a stale expression.")
+        }
+        let result = ComputedValue(expression: formula, value: "1/3", latex: #"\frac{1}{3}"#,
+                                   environment: "Fixture", started: Date(), finished: Date())
+        let (_, receipt) = try await local.saveCalculation(result, in: workspace.folder.id)
+        let data = try DemoPaper.data()
         let pdf = root.appendingPathComponent("Chapter 1 notes.pdf")
         try data.write(to: pdf)
         let imported = try await local.transfer(.source, url: pdf)
@@ -176,6 +229,7 @@ extension MobileDisk {
         }
 
         try await Self.checkPractice(in: local)
+        try await Self.checkSourceInput()
         var project = try Record.make(kind: .manuscript, title: "Draft")
         if case .project(var value) = project.content {
             value.remarks.append(Project.Remark(file: value.root, line: 1, text: "private review comment"))
@@ -189,6 +243,18 @@ extension MobileDisk {
             throw Problem.message("Clean export contains review remarks or lacks project files.")
         }
 
+        var page = SketchDraft(workspace: workspace.folder.id, title: "My orbit", grid: true, goal: nil, origin: paper.reference(page: 2))
+        page.drawing = Self.inkSample(y: 190)
+        let (_, sketch) = try await local.saveDrawing(page)
+        let context = "One point for each coset of the stabilizer."
+        guard let preview = sketch.record.content.note?.sketch?.preview else { throw Problem.message("Missing drawing.") }
+        let request = NearbyQuestion(workspace: workspace.folder.id, record: paper.id, revision: paper.revision,
+                                     passage: context, question: "Which side?", sketchPNG: try await local.data(preview))
+        let response = NearbyReply(answer: "Use a left coset.", model: "fixture", effort: nil, receivedSketch: true)
+        let chat = UUID()
+        let turn = try request.exchange(response, in: chat, origin: passage, sketch: sketch.ref)
+        let record = Record(id: chat, title: "A question about cosets", content: .conversation(Dialogue(turns: [turn])))
+        _ = try await local.save(record, base: nil)
         _ = try await local.transfer(.send, url: exchange)
         let clone = exchange.appendingPathComponent("Formalith-" + workspace.folder.id.uuidString)
         let object = clone.appendingPathComponent("objects/\(original.prefix(2))/\(original)")
@@ -201,6 +267,23 @@ extension MobileDisk {
         let recovered = try await local.transfer(.send, url: exchange)
         guard recovered.state.pending.isEmpty else { throw Problem.message("The restored copy still reported a missing file.") }
         _ = try await remote.transfer(.open, url: clone)
+        guard let answer = try await remote.refresh().state.current[chat]?.record.content.conversation?.turns.first,
+              answer.submittedExcerpt == context, answer.passage == passage, answer.sketch == sketch.ref,
+              answer.nextQuestions?.directions.count == 3 else {
+            throw Problem.message("A mobile exchange lost its edited text, original passage, sketch or next questions.")
+        }
+        let openedSketch = try await remote.exact(sketch.ref)
+        guard let persisted = openedSketch.record.content.note?.sketch,
+              try await Self.readableInk(remote.preview(persisted, dark: false), dark: false),
+              try await Self.readableInk(remote.preview(persisted, dark: true), dark: true) else {
+            throw Problem.message("The automatic pen lost contrast when the synced note reopened.")
+        }
+        var editedPage = try await remote.drawing(for: openedSketch)
+        editedPage.drawing.append(Self.inkSample(y: 390))
+        let (_, revisedSketch) = try await remote.saveDrawing(editedPage)
+        var staleBlocked = false
+        do { _ = try await remote.saveDrawing(editedPage) }
+        catch { staleBlocked = true }
 
         var localEdit = note
         try localEdit.edit(text: "Revised proof", block: secondBlock(note))
@@ -210,6 +293,14 @@ extension MobileDisk {
         _ = try await remote.save(remoteEdit, base: base.revision)
         _ = try await remote.transfer(.send, url: exchange)
         let combined = try await local.transfer(.receive, url: clone)
+        let originalSketch = try await local.drawing(for: local.exact(sketch.ref))
+        let returnedSketch = try await local.drawing(for: local.exact(revisedSketch.ref))
+        guard staleBlocked, originalSketch.drawing.strokes.count == 1, returnedSketch.drawing.strokes.count == 2,
+              combined.state.current[sketch.id]?.revision == revisedSketch.revision,
+              let digest = revisedSketch.record.content.note?.sketch?.preview,
+              try await Sketch.isPreview(local.data(digest)) else {
+            throw Problem.message("A sketch lost strokes, its opening revision, or its preview after sync.")
+        }
         guard let merged = combined.state.current[note.id], merged.record.tags == ["orbit"],
               merged.record.text.contains("Revised proof"), combined.state.conflicts.isEmpty else {
             throw Problem.message("Workspace round trip lost a disjoint change.")
@@ -235,15 +326,47 @@ extension MobileDisk {
             throw Problem.message("Resolving the conflict erased an original revision.")
         }
 
+        let syncSource = try await local.transfer(.link, url: clone)
+        guard syncSource.linked else { throw Problem.message("No connection saved for the selected copy.") }
+        let reopened = MobileDisk(directory: root.appendingPathComponent("Local"))
+        let opened = try await reopened.open(workspace.folder.id)
+        let synchronized = try await reopened.sync(workspace.folder.id)
+        guard opened.linked, synchronized.state.current[note.id]?.revision == resolved.state.current[note.id]?.revision,
+              synchronized.state.pending.isEmpty, synchronized.state.conflicts.isEmpty else {
+            throw Problem.message("Reopening a linked folder did not preserve resolved work.")
+        }
+        _ = try await remote.transfer(.receive, url: clone)
+        let syncedResult = try await remote.exact(receipt.ref)
+        guard case .result(let computation) = syncedResult.record.content, computation.source == formula,
+              let typeset = computation.files["value.tex"], try await remote.data(typeset) == result.latex.utf8Data else {
+            throw Problem.message("A saved calculation lost its exact expression or formatted output.")
+        }
+        let syncedSketch = try await remote.exact(revisedSketch.ref)
+        guard try await remote.refresh().state.conflicts.isEmpty, syncedSketch.record.content.note?.sketch?.preview == digest else {
+            throw Problem.message("The other device did not see the resolved revision and sketch.")
+        }
+        let wrong = try await MobileDisk(directory: root.appendingPathComponent("Other")).create("Unrelated")
+        let other = root.appendingPathComponent("Other").appendingPathComponent(wrong.folder.id.uuidString)
+        var refused = false
+        do { _ = try await reopened.transfer(.link, url: other) } catch { refused = true }
+        guard refused, try await reopened.sync(workspace.folder.id).linked,
+              try await !reopened.disconnect(workspace.folder.id).linked else {
+            throw Problem.message("A different workspace replaced the sync link, or disconnect failed.")
+        }
         return [
+            "calculator": "Local interpretation, variable choice, expression and typeset result synced",
+            "comparison": "Exact citation beside original or push and return",
+            "mobileTurn": "Edited text, original passage, sketch and three directions reopened",
+            "folderSync": "Reopened and merged, unrelated folder refused, disconnected",
+            "ink": "One stroke reopened, two synced, stale edit blocked",
+            "contrast": "Black on white export, white on dark preview",
             "sourceType": source.type.rawValue, "asset": original, "assetBytes": String(admittedBytes.count), "sourcePages": String(source.pages),
             "nativePDFPage": String(passage.page ?? 0),
             "annotationQuote": passage.quote, "disjointNote": merged.record.text, "disjointTag": merged.record.tags.first ?? "",
             "annotationImageBytes": String(snapshot.count),
             "resolvedTitle": resolved.state.current[note.id]?.record.title ?? "", "historyCount": String(history.count),
-            "cleanEntry": cleanSource.components(separatedBy: .newlines)[0],
             "completion": "Seven local insertions, stale selection refused, notebook cell edited",
-            "comparison": "Exact citation beside original or push and return",
+            "cleanEntry": cleanSource.components(separatedBy: .newlines)[0],
             "practiceLink": "Current exercise and earlier version after a hint",
             "negativeControl": "Overlapping title edits surfaced two heads"
         ]
@@ -280,6 +403,38 @@ extension MobileDisk {
         guard NotebookDocument.lines(opened.cells[1]["source"]) == "print(1)" else {
             throw Problem.message("A notebook cell edit was lost.")
         }
+    }
+
+    private static func readableInk(_ image: CGImage, dark: Bool) -> Bool {
+        let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        guard let canvas = CGContext(data: nil, width: image.width, height: image.height,
+                                     bitsPerComponent: 8, bytesPerRow: image.width,
+                                     space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue),
+              let bytes = canvas.data else { return false }
+        canvas.setFillColor(gray: dark ? 0 : 1, alpha: 1)
+        canvas.fill(bounds)
+        canvas.draw(image, in: bounds)
+        let pixels = UnsafeRawBufferPointer(start: bytes, count: image.width * image.height)
+        return dark ? pixels[0] < 20 && pixels.contains { $0 > 230 } : pixels[0] > 230 && pixels.contains { $0 < 20 }
+    }
+
+    static var paletteSample: PKDrawing {
+        var drawing = PKDrawing()
+        for (index, tint) in InkTools.Tint.allCases.enumerated() {
+            drawing.append(inkSample(y: CGFloat(110 + 150 * index), color: UIColor(tint.color)))
+        }
+        return drawing
+    }
+
+    static func inkSample(y: CGFloat, color: UIColor = .black) -> PKDrawing {
+        let points = (0..<120).map { index -> PKStrokePoint in
+            let x = CGFloat(index) * 5 + 140
+            let point = CGPoint(x: x, y: y + sin(Double(index) / 12) * 68)
+            return PKStrokePoint(location: point, timeOffset: Double(index) / 90, size: CGSize(width: 4, height: 4),
+                                 opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)
+        }
+        let stroke = PKStroke(ink: PKInk(.pen, color: color), path: PKStrokePath(controlPoints: points, creationDate: Date()))
+        return PKDrawing(strokes: [stroke])
     }
 
     @MainActor
@@ -419,74 +574,6 @@ extension MobileDisk {
     private func secondBlock(_ note: Record) -> UUID? {
         guard case .note(let value) = note.content else { return nil }
         return value.blocks.dropFirst().first?.id
-    }
-}
-#endif
-
-#if DEBUG
-extension MobileDisk {
-    static func verifyTransfer(_ id: UUID) async {
-        let folder = URL.cachesDirectory.appendingPathComponent("Formalith-transfer-" + id.uuidString)
-        let external = folder.appendingPathComponent("Shared")
-        let local = MobileDisk(directory: folder.appendingPathComponent("Local"))
-        let receipt: [String: String]
-        do {
-            let session = try await local.transfer(.open, url: external)
-            guard session.folder.id == id, let item = session.state.records(.note).first,
-                  let sketch = item.record.content.note?.sketch,
-                  let origin = item.record.content.note?.sources.first,
-                  try await local.exact(origin).kind == .exercise,
-                  try await readableInk(local.preview(sketch, dark: false), dark: false),
-                  try await readableInk(local.preview(sketch, dark: true), dark: true) else {
-                throw Problem.message("The imported page, its origin or its ink was lost.")
-            }
-            _ = try await local.transfer(.link, url: external)
-            var draft = try await local.drawing(for: item)
-            let count = draft.drawing.strokes.count
-            draft.drawing.append(inkSample(y: CGFloat(180 + count * 210)))
-            let (_, saved) = try await local.saveDrawing(draft)
-            let result = try await local.sync(id)
-            guard result.state.pending.isEmpty, result.state.conflicts.isEmpty,
-                  try await local.drawing(for: local.exact(item.ref)).drawing.strokes.count == count else {
-                throw Problem.message("The linked copy lost the original version or contains unresolved changes.")
-            }
-            receipt = ["base": item.revision, "revision": saved.revision]
-        } catch {
-            receipt = ["error": error.localizedDescription]
-        }
-        try? Codec.encode(receipt).write(to: folder.appendingPathComponent("receipt.json"), options: .atomic)
-    }
-
-    private static func readableInk(_ image: CGImage, dark: Bool) -> Bool {
-        let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
-        guard let canvas = CGContext(data: nil, width: image.width, height: image.height,
-                                     bitsPerComponent: 8, bytesPerRow: image.width,
-                                     space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue),
-              let bytes = canvas.data else { return false }
-        canvas.setFillColor(gray: dark ? 0 : 1, alpha: 1)
-        canvas.fill(bounds)
-        canvas.draw(image, in: bounds)
-        let pixels = UnsafeRawBufferPointer(start: bytes, count: image.width * image.height)
-        return dark ? pixels[0] < 20 && pixels.contains { $0 > 230 } : pixels[0] > 230 && pixels.contains { $0 < 20 }
-    }
-
-    static var paletteSample: PKDrawing {
-        var drawing = PKDrawing()
-        for (index, tint) in InkTools.Tint.allCases.enumerated() {
-            drawing.append(inkSample(y: CGFloat(110 + 150 * index), color: UIColor(tint.color)))
-        }
-        return drawing
-    }
-
-    static func inkSample(y: CGFloat, color: UIColor = .black) -> PKDrawing {
-        let points = (0..<120).map { index -> PKStrokePoint in
-            let x = CGFloat(index) * 5 + 140
-            let point = CGPoint(x: x, y: y + sin(Double(index) / 12) * 68)
-            return PKStrokePoint(location: point, timeOffset: Double(index) / 90, size: CGSize(width: 4, height: 4),
-                                 opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)
-        }
-        let stroke = PKStroke(ink: PKInk(.pen, color: color), path: PKStrokePath(controlPoints: points, creationDate: Date()))
-        return PKDrawing(strokes: [stroke])
     }
 }
 #endif
