@@ -121,25 +121,6 @@ struct DocumentPage: View {
     }
 }
 
-struct Brand: View {
-    var size: CGFloat
-    var body: some View {
-        Canvas { context, bounds in
-            context.scaleBy(x: bounds.width / 100, y: bounds.height / 100)
-            func draw(_ points: [(CGFloat, CGFloat)], _ color: Color) {
-                var path = Path()
-                path.addLines(points.map { CGPoint(x: $0.0, y: $0.1) })
-                path.closeSubpath()
-                context.fill(path, with: .color(color))
-            }
-            draw([(12,25),(51,3),(90,25),(51,47)], .jade)
-            draw([(12,33),(47,53),(47,97),(12,75)], .ink)
-            draw([(55,53),(90,33),(90,50),(55,70)], .jade)
-            draw([(55,78),(73,68),(73,83),(55,94)], .rust)
-        }.frame(width: size, height: size).accessibilityHidden(true)
-    }
-}
-
 struct Welcome: View {
     @EnvironmentObject var desk: Desk
 

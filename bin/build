@@ -35,7 +35,7 @@ cp node_modules/katex/dist/fonts/*.woff2 "$resources/Math/fonts/"
 python3 bin/notices "$resources/Notices"
 cp .build/checkouts/ZIPFoundation/LICENSE "$resources/Notices/ZIPFoundation.txt"
 if [[ -x bin/install-tools ]]; then cp bin/install-tools "$resources/"; fi
-swift bin/icon.swift Resources/Mark.svg "$workspace/Formalith.iconset"
+swift bin/icon.swift Resources/Mark.svg "$workspace/Formalith.iconset" "$resources/FormalithMark.png"
 iconutil -c icns "$workspace/Formalith.iconset" -o "$resources/Formalith.icns"
 codesign --force --sign - "$mac/formalith-search"
 codesign --force --sign - "$app"

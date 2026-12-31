@@ -1,32 +1,50 @@
 import AppKit
+import ImageIO
+import UniformTypeIdentifiers
 
-let input = CommandLine.arguments[1]
-let destination = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)
-guard let mark = NSImage(contentsOfFile: input) else { fatalError("Missing icon artwork") }
-for size in [16, 32, 128, 256, 512] {
-    for scale in [1, 2] {
-        let width = size * scale
-        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: width, bitsPerSample: 8,
-            samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 32),
-              let context = NSGraphicsContext(bitmapImageRep: rep) else { fatalError("Unable to draw icon") }
-        NSGraphicsContext.current = context
-        context.imageInterpolation = .high
-        context.cgContext.scaleBy(x: CGFloat(width) / 1024, y: CGFloat(width) / 1024)
-        let box = NSRect(x: 92, y: 92, width: 840, height: 840)
+let args = CommandLine.arguments
+guard (3...4).contains(args.count), let mark = NSImage(contentsOfFile: args[1]) else {
+    fatalError("Usage: swift bin/icon.swift Resources/Mark.svg <output.iconset or output.png> [brand.png]")
+}
+let destination = URL(fileURLWithPath: args[2])
+
+func render(_ url: URL, width: Int, mac: Bool) throws {
+    let info: CGImageAlphaInfo = mac ? .premultipliedLast : .noneSkipLast
+    guard let rgb = CGColorSpace(name: CGColorSpace.sRGB),
+          let canvas = CGContext(data: nil, width: width, height: width, bitsPerComponent: 8, bytesPerRow: 0,
+                                 space: rgb, bitmapInfo: info.rawValue),
+          let output = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) else {
+        fatalError("Cannot create \(url.lastPathComponent)")
+    }
+    NSGraphicsContext.saveGraphicsState()
+    defer { NSGraphicsContext.restoreGraphicsState() }
+    NSGraphicsContext.current = NSGraphicsContext(cgContext: canvas, flipped: false)
+    canvas.interpolationQuality = .high
+    canvas.scaleBy(x: CGFloat(width) / 1024, y: CGFloat(width) / 1024)
+    let box = CGRect(x: 0, y: 0, width: 1024, height: 1024).insetBy(dx: mac ? 92 : 0, dy: mac ? 92 : 0)
+    if mac {
         let path = NSBezierPath(roundedRect: box, xRadius: 184, yRadius: 184)
-        let shadow = NSShadow()
-        shadow.shadowBlurRadius = 24
-        shadow.shadowOffset = NSSize(width: 0, height: -11)
-        shadow.shadowColor = NSColor.black.withAlphaComponent(0.26)
-        shadow.set()
-        NSColor.black.set()
+        canvas.saveGState()
+        canvas.setShadow(offset: CGSize(width: 0, height: -11), blur: 24, color: CGColor(gray: 0, alpha: 0.26))
         path.fill()
+        canvas.restoreGState()
         path.addClip()
-        mark.draw(in: box)
-        context.flushGraphics()
-        let suffix = scale == 1 ? "" : "@2x"
-        let url = destination.appendingPathComponent("icon_\(size)x\(size)\(suffix).png")
-        guard let bytes = rep.representation(using: .png, properties: [:]) else { fatalError("Unable to encode icon") }
-        try bytes.write(to: url)
+    }
+    mark.draw(in: box)
+    guard let image = canvas.makeImage() else { fatalError("Cannot render the app icon.") }
+    CGImageDestinationAddImage(output, image, nil)
+    guard CGImageDestinationFinalize(output) else { fatalError("Cannot save \(url.lastPathComponent)") }
+}
+
+if args.count == 4 { try render(URL(fileURLWithPath: args[3]), width: 256, mac: false) }
+if destination.pathExtension == "png" {
+    try render(destination, width: 1024, mac: false)
+} else {
+    try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+    for size in [16, 32, 128, 256, 512] {
+        for scale in [1, 2] {
+            let suffix = scale == 1 ? "" : "@2x"
+            try render(destination.appendingPathComponent("icon_\(size)x\(size)\(suffix).png"), width: size * scale, mac: true)
+        }
     }
 }
