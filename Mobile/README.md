@@ -47,6 +47,7 @@ Open [Formalith.xcodeproj](Formalith.xcodeproj) and select **FormalithMobile** t
 ## Move work between devices
 
 - **Open a workspace copy** in the mobile app, then select the Files folder containing `workspace.json`. Formalith copies it into its app storage for offline use.
+- For ongoing sync, choose **Workspace → Link a sync folder** and select another copy of the same workspace. Formalith merges both ways after a save and when you return to the app. Check the status before changing devices. Disconnecting keeps both copies.
 - **Merge changes from a copy** pulls changes from another folder with the same workspace ID. Independent changes merge automatically. Open **Workspace → Conflicting changes** when changes overlap. Compare the saved versions and resolve from either version. The earlier revisions remain available.
 - **Export or update a workspace copy** asks for a destination parent folder. Formalith writes a child folder named `Formalith-<workspace UUID>`. Selecting the same parent again pulls in changes from the existing copy and publishes the merged workspace there. Open or merge that child folder on desktop.
 - Choose **Export clean files** inside a LaTeX, Lean, or computation project to write its file tree. Remarks stay in Formalith’s workspace history.
@@ -62,3 +63,5 @@ For a presentation check, open the sample note **Counting a symmetry orbit** and
 Check mathematical titles, questions, proofs and aligned equations. Confirm that numbered citations reach their saved passages, a repeated reference keeps its number within the section and a distinct edition still shows a warning. Expand saved work, open a link and return. Check the input and output counts below the answer.
 
 On a large phone in portrait and a 13-inch iPad in landscape, import a multi-turn study and a proof. Follow a citation, open a different record through search and return twice. Check the page and paragraph, rotate, close and reopen. Try a saved exercise and a plan link under a reply. When testing pairing, send a synthetic passage, check the Mac usage entry, revoke access and retry. Check that the phone and iPad show both permission checks and offer a retry. Replace the code and confirm that the passage and question remain intact and no new request was sent. A disconnected reader should still work.
+
+Run `bin/mobile shared "$IPAD_UDID" "$IPHONE_UDID"` to edit a disposable drawing on both simulators and check every saved revision on the Mac.
