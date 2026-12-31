@@ -288,6 +288,13 @@ final class MacHostTests: XCTestCase {
             main.state.current[added.id]?.title == "Laptop edit" && guest.state.current[first.id]?.title == "Desktop edit"
         }
         XCTAssertTrue(main.dirty.isEmpty && guest.dirty.isEmpty)
+        guest.access = .full
+        guest.visit(.item(added.id))
+        XCTAssertEqual(guest.link.services?.fullAccess, false)
+        XCTAssertFalse(guest.nextContext.fullWorkspace)
+        XCTAssertNil(guest.openMaterial)
+        XCTAssertNil(guest.nextContext.selection)
+        XCTAssertEqual(guest.access, .full)
         guest.newChat(expanded: true)
         let chat = try XCTUnwrap(guest.chat?.id)
         let chosen = Turn(mode: .discuss, question: "How many pairs?", passage: added.reference(),

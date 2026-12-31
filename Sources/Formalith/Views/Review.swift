@@ -16,7 +16,7 @@ struct ReviewPage: View {
                     Label("Unsaved edits", systemImage: "exclamationmark.triangle").foregroundStyle(Color.rust)
                     Text(problem)
                     ForEach(Array(desk.dirty), id: \.self) { id in
-                        Text(desk.state.name(id)).fontWeight(.medium)
+                        Text(mathLabel: desk.state.name(id)).fontWeight(.medium)
                         HStack {
                             Button("Save a separate copy") { desk.recover(id, copy: true) }
                             Button("Retry") { desk.attempt { try desk.flush() } }
@@ -203,7 +203,7 @@ struct ProposalPage: View {
                 Spacer()
                 Toggle("Full record", isOn: $showAll)
             }
-            Text(proposal.title).serif(26)
+            Text(mathLabel: proposal.title).serif(26)
             if let explanation = proposal.reviewExplanation { Text(explanation).lineSpacing(3) }
             if let obstacle {
                 Label(obstacle.message, systemImage: "exclamationmark.triangle").foregroundStyle(Color.rust)
@@ -238,7 +238,7 @@ struct ProposalPage: View {
             if proposal.state == .waiting {
                 if let chat {
                     Toggle("File the starting chat here", isOn: $includeChat)
-                    Text(chat.title).font(.callout).foregroundStyle(.secondary)
+                    Text(mathLabel: chat.title).font(.callout).foregroundStyle(.secondary)
                 }
                 HStack {
                     Button("Decline") { decide(false) }
@@ -271,8 +271,12 @@ struct ProposalPage: View {
             MathPaper(sections: note.blocks.map(PaperSection.init), size: TextSize.note, current: nil)
             let sources = note.reviewSources
             if !sources.isEmpty {
-                DisclosureGroup("Sources") {
-                    ForEach(sources, id: \.self) { ReferenceButton(ref: $0) }
+                if sources.count == 1, let source = sources.first {
+                    ReferenceButton(ref: source)
+                } else {
+                    DisclosureGroup("Sources · \(sources.count)") {
+                        ForEach(sources, id: \.self) { ReferenceButton(ref: $0) }
+                    }.disclosureGroupStyle(SourceDisclosureStyle())
                 }
             }
         } else {

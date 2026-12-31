@@ -124,6 +124,9 @@ struct SketchPad: View {
                 Button("Cancel", action: requestClose).buttonStyle(.borderless).keyboardShortcut(.cancelAction)
                 #endif
                 Button(saveLabel) { save(draft) }.buttonStyle(ActionStyle(.primary)).fixedSize()
+                    #if os(macOS)
+                    .reviewControl("save-sketch")
+                    #endif
                     .disabled(draft.title.nonempty == nil || draft.drawing.strokes.isEmpty)
             }
             ViewThatFits(in: .horizontal) {

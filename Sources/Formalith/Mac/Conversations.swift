@@ -116,10 +116,10 @@ extension Desk {
             guard let chat, activity[chat.id] == nil else { throw Problem.message("Wait for this response, or start a separate conversation.") }
             var options = AgentOptions.load()
             options.applyModels(workspace: try store().id, chat: chat.id, project: modelProject, goal: modelGoal)
-            options.access = remote && link.services?.fullAccess != true ? .scoped : access
+            options.access = effectiveAccess
             options.literature = literature
             let outlines = isWorkspaceChat ? linkedWorkspaces : []
-            if !outlines.isEmpty, access != .full {
+            if !outlines.isEmpty, effectiveAccess != .full {
                 throw Problem.message("Remove the outlines or choose Full access before sending.")
             }
             let prepared = preparedQuestion
