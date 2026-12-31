@@ -639,7 +639,7 @@ extension PDFView {
     }
 }
 
-final class ReadingPDFView: PDFView {
+final class ReadingPDFView: SinglePagePDFView {
     override var currentDestination: PDFDestination? {
         guard document != nil, !bounds.isEmpty,
               let page = page(for: CGPoint(x: bounds.midX, y: bounds.minY + 1), nearest: true) else {

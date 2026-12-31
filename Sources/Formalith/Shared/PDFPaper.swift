@@ -1,4 +1,14 @@
+import PDFKit
 import SwiftUI
+
+class SinglePagePDFView: PDFView {
+    override var displayMode: PDFDisplayMode {
+        get { super.displayMode }
+        set {
+            super.displayMode = newValue == .singlePage || newValue == .twoUp ? .singlePage : .singlePageContinuous
+        }
+    }
+}
 
 enum PDFPaper: String {
     case automatic, original, dark

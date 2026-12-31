@@ -14,21 +14,17 @@ enum ReaderTool: String, CaseIterable {
 }
 
 enum ReadingFit: String, CaseIterable {
-    case automatic = "Automatic", page = "Fit page", width = "Fit width", pair = "Two pages"
+    case automatic = "Automatic", page = "Fit page", width = "Fit width"
 
-    func layout(in pane: CGSize, paper: CGSize, neighbor: CGSize?) -> (paired: Bool, scale: CGFloat) {
-        let doubleWidth = paper.width + (neighbor?.width ?? 0)
-        let canPair = neighbor != nil && paper.height > paper.width && (neighbor?.height ?? 0) > (neighbor?.width ?? 0)
-        let paired = (self == .pair && neighbor != nil)
-            || (self == .automatic && canPair && pane.width >= 32 + max(1350, 1.12 * doubleWidth) && pane.height >= 830)
-        let width = paired ? (pane.width - 32) / doubleWidth : (pane.width - 22) / paper.width
-        let height = (pane.height - 20) / max(paper.height, paired ? (neighbor?.height ?? 0) : 0)
+    func scale(in pane: CGSize, paper: CGSize) -> CGFloat {
+        let width = (pane.width - 22) / paper.width
+        let height = (pane.height - 20) / paper.height
         let limit: CGFloat = switch self {
         case .automatic: max(1.22, height)
         case .width: width
-        case .page, .pair: height
+        case .page: height
         }
-        return (paired, min(6, max(0.12, min(width, limit))))
+        return min(6, max(0.12, min(width, limit)))
     }
 }
 
@@ -54,7 +50,6 @@ struct ReadingViewport {
     let point: CGPoint
     let fit: ReadingFit?
     let scale: CGFloat
-    let paired: Bool
     let continuous: Bool
 }
 
@@ -141,13 +136,7 @@ final class ReaderController: NSObject, ObservableObject, PDFNavigation, @precon
             return box.width > 0 && box.height > 0 ? box.size : nil
         }
         guard let paper = size(number - 1) else { return }
-        let other = number.isMultiple(of: 2) || number == document.pageCount ? number - 2 : number
-        let neighbor = document.pageCount > 1 ? size(other) : nil
-        let layout = (fit ?? .automatic).layout(in: pane, paper: paper, neighbor: neighbor)
-        let currentPair = view.displayMode == .twoUp || view.displayMode == .twoUpContinuous
-        let paired = manualScale == nil ? layout.paired : resuming?.paired ?? currentPair
-        let mode: PDFDisplayMode = paired ? (continuous ? .twoUpContinuous : .twoUp)
-            : (continuous ? .singlePageContinuous : .singlePage)
+        let mode: PDFDisplayMode = continuous ? .singlePageContinuous : .singlePage
         let reveal = jump != nil || mode != view.displayMode
         arranging = true
         defer { arranging = false }
@@ -155,7 +144,7 @@ final class ReaderController: NSObject, ObservableObject, PDFNavigation, @precon
         fittedSize = pane
         view.autoScales = false
         if view.displayMode != mode { view.displayMode = mode }
-        let scale = manualScale ?? layout.scale
+        let scale = manualScale ?? (fit ?? .automatic).scale(in: pane, paper: paper)
         if abs(view.scaleFactor - scale) > 0.0001 { view.scaleFactor = scale }
         if reveal { go(number) }
         if let pending { show(pending); self.pending = nil }
@@ -179,10 +168,6 @@ final class ReaderController: NSObject, ObservableObject, PDFNavigation, @precon
     @objc private func pageChanged() {
         guard jump == nil, !arranging, let view, let document = view.document, let current = view.currentPage else { return }
         let number = document.index(for: current) + 1
-        if view.displayMode == .twoUp || view.displayMode == .twoUpContinuous {
-            if page > 0, page <= document.pageCount, (number - 1) / 2 == (page - 1) / 2, let selected = document.page(at: page - 1),
-               view.visiblePages.contains(selected) { return }
-        }
         if number > 0 && number <= document.pageCount && page != number { page = number }
     }
 
@@ -240,7 +225,6 @@ final class ReaderController: NSObject, ObservableObject, PDFNavigation, @precon
     var viewport: ReadingViewport? {
         guard let view, view.document === document, jump == nil, let position else { return nil }
         return ReadingViewport(page: position.page, point: position.point, fit: fit, scale: view.scaleFactor,
-                               paired: view.displayMode == .twoUp || view.displayMode == .twoUpContinuous,
                                continuous: continuous)
     }
 
@@ -384,7 +368,7 @@ final class ReaderController: NSObject, ObservableObject, PDFNavigation, @precon
     }
 }
 
-final class CapturePDF: PDFView {
+final class CapturePDF: SinglePagePDFView {
     weak var reader: ReaderController?
     var passageAction: ((PassageAction) -> Void)?
 

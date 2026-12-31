@@ -6,14 +6,18 @@ import XCTest
 
 final class CatalogTests: XCTestCase {
     @MainActor
-    func testHistoryFollowsTheActivePageWithinASpread() async throws {
+    func testWideReaderKeepsOnePageEvenWhenPDFKitRequestsASpread() async throws {
         let reader = ReaderController()
         let view = CapturePDF(frame: CGRect(x: 0, y: 0, width: 1400, height: 940))
         let document = PDFDocument()
         for index in 0..<4 { document.insert(PDFPage(), at: index) }
         reader.connect(view)
         reader.document = document
+        XCTAssertNil(ReadingFit(rawValue: "Two pages"))
+        view.displayMode = .twoUp
+        XCTAssertEqual(view.displayMode, .singlePage)
         view.displayMode = .twoUpContinuous
+        XCTAssertEqual(view.displayMode, .singlePageContinuous)
         view.displaysAsBook = false
         view.document = document
         defer { reader.disconnect(view) }
