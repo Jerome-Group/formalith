@@ -16,7 +16,7 @@ struct ModelControls: View {
                     }
                 }
             } label: {
-                Text(choice.model ?? "Choose model").lineLimit(1)
+                Text(choice.model ?? "Select API model").lineLimit(1).truncationMode(.middle)
             }.disabled(models.isEmpty).accessibilityLabel(label + " model").accessibilityValue(choice.model ?? "Choose").help("Choose model")
             if let model = models.first(where: { $0.id == choice.model }), !model.efforts.isEmpty {
                 Menu {
@@ -53,6 +53,24 @@ extension ProviderCatalog.Window {
     var summary: String {
         let when = reset?.formatted(.dateTime.month(.abbreviated).day().hour().minute()) ?? "unavailable"
         return "\(period) · \(remainingPercent)% left · reset \(when)"
+    }
+}
+
+struct MathProfilePicker: View {
+    @Binding var profile: MathProfile
+    let pinned: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Math profile").fontWeight(.medium)
+            Picker("Math profile", selection: $profile) {
+                ForEach(MathProfile.allCases, id: \.self) { value in
+                    Text(value.rawValue).tag(value)
+                }
+            }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 375)
+            Text(profile.detail + (pinned ? " Your pinned model takes priority." : ""))
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 

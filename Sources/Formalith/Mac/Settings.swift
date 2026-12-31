@@ -85,6 +85,7 @@ struct AgentOptions: Sendable {
     var instructions = ""
     var suggestionsModel: String?
     var suggestionEffort: String?
+    var profile = MathProfile.balanced
 
     static var defaultAccess: Access {
         Device.option("agent.access").flatMap(Access.init(rawValue:)) ?? .full
@@ -93,12 +94,13 @@ struct AgentOptions: Sendable {
     static func load() -> AgentOptions {
         let defaults = UserDefaults.standard
         var options = AgentOptions(access: defaultAccess)
+        options.profile = .read(defaults)
         options.model = Device.option("agent.model")
         options.effort = Device.option("agent.effort")
         options.reviewChanges = defaults.bool(forKey: "agent.review")
         options.reviewDrafts = defaults.bool(forKey: "agent.drafts")
         options.instructions = Device.option("agent.instructions") ?? ""
-        options.suggestionsModel = Device.option("agent.suggestions") ?? "gpt-6-luna"
+        options.suggestionsModel = Device.option("agent.suggestions") ?? MathProfile.routine.model
         options.suggestionEffort = (defaults.string(forKey: "agent.suggestionEffort") ?? "low").nonempty
         if defaults.bool(forKey: "agent.useAPI") {
             let configured = Device.option("agent.endpoint") ?? "https://api.openai.com/v1"

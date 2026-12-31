@@ -73,7 +73,7 @@ struct Session: Sendable {
         await tools.prepareCitations(references)
         var trace = AgentTrace(turn: question.id, manifest: manifest, access: options.access.rawValue,
                                reviewChanges: options.reviewChanges, reviewDrafts: options.reviewDrafts,
-                               requested: .init(options.route, model: options.model, effort: options.effort))
+                               requested: .init(options.route, model: options.main.model, effort: options.main.effort))
         var turn = Turn(id: question.id, mode: question.mode, question: prompt, passage: question.selection, annotation: question.replyingTo,
                         companions: companions.isEmpty ? nil : companions,
                         context: ((manifest.passages ?? []) + manifest.excerpts).map(\.reference))
@@ -239,7 +239,7 @@ struct Session: Sendable {
         \(question.limitsExtras ? "Create only the named kinds of work. Omit unrequested subjects, subfields and session notes." : "") \(question.retainDraft ? "The app can retain guided drafts." : "Skip automatic drafts.") Use save_note only for requested notes or a distinct reusable result. Never copy a conversation.
         \(settings.instructions)
         """
-        return ProviderRequest(id: question.id, route: settings.route, model: settings.model, effort: settings.effort,
+        return ProviderRequest(id: question.id, route: settings.route, model: settings.main.model, effort: settings.main.effort,
                                instructions: guidance, input: input, tools: WorkspaceTools.tools.filter { question.allowsTool($0.name) })
     }
 
