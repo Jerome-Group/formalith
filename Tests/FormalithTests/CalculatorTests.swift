@@ -49,4 +49,40 @@ final class CalculatorTests: XCTestCase {
         XCTAssertNil(ambiguous.localReading(choosing: "z")?.expression)
         XCTAssertEqual(CalculationInput(text: "solve x*y = 4").localReading(choosing: "x")?.expression, "solve(Eq(x*y, 4), x)")
     }
+
+    func testInterpretationCannotReadWorkspaceOrStartTools() throws {
+        for profile in MathProfile.allCases {
+            let reader = CalculationInterpreter(options: AgentOptions(instructions: "private instruction", profile: profile))
+            let request = try reader.request(for: .init(text: "The area of a radius 6 disk"))
+            XCTAssertEqual(request.input, [.text("The area of a radius 6 disk")])
+            XCTAssertFalse(request.instructions.contains("private instruction"))
+            XCTAssertEqual(request.model, MathProfile.routine.model)
+            XCTAssertEqual(request.effort, MathProfile.routine.effort)
+            XCTAssertTrue(request.tools.isEmpty)
+            XCTAssertNotNil(request.outputSchema)
+            XCTAssertThrowsError(try reader.request(for: .init(text: String(repeating: "?", count: 4097))))
+            XCTAssertThrowsError(try reader.request(for: .init(text: "")))
+            XCTAssertThrowsError(try reader.request(for: .init(image: Data([1,2,3]))))
+        }
+        let options = AgentOptions(model: "custom", route: .openAICompatible(.init(baseURL: URL(string: "https://example.org")!)))
+        let request = try CalculationInterpreter(options: options).request(for: .init(text: "radius 6 disk"))
+        XCTAssertEqual(request.model, "custom")
+        XCTAssertNil(request.outputSchema)
+        XCTAssertTrue(request.tools.isEmpty)
+    }
+
+    func testModelOffersOneReviewableExpressionOrAsks() throws {
+        let complete = try CalculationInterpreter.read(#"{"expression":"integrate(x**2,(x,0,1))","message":"Area under x squared from 0 to 1."}"#)
+        XCTAssertEqual(complete.expression, "integrate(x**2,(x,0,1))")
+        let unclear = try CalculationInterpreter.read(#"{"expression":"","message":"Which variable?"}"#)
+        XCTAssertNil(unclear.expression)
+        for expression in ["unknown(x)", "x.__class__", "1 +", "[[2,1]", "1; 2", "()",
+                           "factor(x) or 2", "log[0]", "a=b", "1, 2", "solve(sin(x),x) # extra"] {
+            let text = try Codec.encode(["expression": expression, "message": "A reading"])
+            XCTAssertThrowsError(try CalculationInterpreter.read(String(decoding: text, as: UTF8.self)), expression)
+        }
+        XCTAssertThrowsError(try CalculationInterpreter.read("3"))
+        XCTAssertThrowsError(try CalculationInterpreter.read(#"{"expression":"1+1","tool":"run","message":"test"}"#))
+        XCTAssertNil(CalculatorLanguage.symbols(in: String(repeating: "1+", count: 250) + "1"))
+    }
 }

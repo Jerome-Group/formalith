@@ -33,7 +33,7 @@ struct Runner: Sendable {
 
     func calculate(_ text: String, goal: UUID?) async throws -> RunOutput {
         let calculation = try await engines.calculate(text)
-        let files = ["value.tex": calculation.latex, "calculation.py": calculation.script].compactMapValues { $0?.utf8Data }
+        let files = ["value.tex": calculation.latex, "work.tex": calculation.work, "calculation.py": calculation.script].compactMapValues { $0?.utf8Data }
         return try output(action: "Calculation", source: text, run: calculation.run,
                           success: calculation.value != nil && calculation.run.succeeded,
                           diagnostics: calculation.diagnostics, value: calculation.value ?? "",

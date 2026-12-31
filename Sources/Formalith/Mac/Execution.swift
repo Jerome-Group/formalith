@@ -23,7 +23,8 @@ extension CommandService {
         let action: String
         if request.command == "calculate" {
             target = nil
-            source = try args.argument(1)
+            let entered = try args.argument(1)
+            source = CalculationInput(text: entered).local ?? entered
             action = "Calculation"
         } else {
             let item = try library.get(args.id(args.argument(1)))
