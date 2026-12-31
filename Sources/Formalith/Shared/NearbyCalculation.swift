@@ -47,13 +47,24 @@ struct ComputedValue: Codable, Sendable {
     let started: Date
     let finished: Date
 
+    private static let arithmetic = "Formalith · exact arithmetic"
+    var onDevice: Bool { environment == Self.arithmetic }
+
+    static func local(_ formula: String) -> Self? {
+        let start = Date()
+        guard let result = ExactNumber.evaluate(formula) else { return nil }
+        return Self(expression: formula, value: result.text, latex: result.latex,
+                    environment: arithmetic, started: start, finished: Date())
+    }
+
     func save(in library: Library, goal: UUID? = nil) throws -> Saved {
         guard CalculatorLanguage.symbols(in: expression) != nil else { throw NearbyFailure.expression }
         var files = ["value.tex": try library.vault.put(latex.utf8Data)]
         if let work { files["work.tex"] = try library.vault.put(work.utf8Data) }
         let receipt = ResultRecord(source: expression, action: "Calculation", started: started, finished: finished,
                                    state: .completed, output: value, environment: environment, files: files)
-        return try library.save(Record(title: expression.clipped(66), content: .result(receipt), goals: goal.map { [$0] } ?? []), author: "Calculator on Mac")
+        let record = Record(title: expression.clipped(66), content: .result(receipt), goals: goal.map { [$0] } ?? [])
+        return try library.save(record, author: onDevice ? "Formalith Calculator" : "Calculator on Mac")
     }
 }
 

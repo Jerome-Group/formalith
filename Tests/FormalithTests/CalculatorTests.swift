@@ -50,6 +50,32 @@ final class CalculatorTests: XCTestCase {
         XCTAssertEqual(CalculationInput(text: "solve x*y = 4").localReading(choosing: "x")?.expression, "solve(Eq(x*y, 4), x)")
     }
 
+    func testDeviceArithmeticTracksReviewEditsAndSavesAnExactReceipt() throws {
+        var draft = CalculationDraft()
+        for (question, value) in [("one divided by three", "1/3"), ("20% of 350", "70"), ("52 choose 5", "2598960")] {
+            draft.input = CalculationInput(text: question)
+            XCTAssertEqual(draft.exact?.text, value, question)
+        }
+        draft.expression = "integrate(x^3, (x, 0, 1))"
+        XCTAssertNil(draft.exact)
+        XCTAssertNil(ComputedValue.local(try XCTUnwrap(draft.formula)))
+        draft.expression = "(1+1) / 3"
+        let output = try XCTUnwrap(ComputedValue.local(try XCTUnwrap(draft.formula)))
+        XCTAssertEqual(output.value, "2/3")
+        XCTAssertTrue(output.onDevice)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let library = try Library(directory, create: true)
+        let saved = try output.save(in: library)
+        let restored = try library.get(saved.id)
+        guard case .result(let receipt) = restored.record.content, let key = receipt.files["value.tex"] else { return XCTFail() }
+        XCTAssertEqual(restored.author, "Formalith Calculator")
+        XCTAssertEqual(receipt.source, draft.expression)
+        XCTAssertEqual(try library.vault.data(key), #"\frac{2}{3}"#.utf8Data)
+        draft.input = CalculationInput(text: "solve x=0")
+        XCTAssertNil(draft.exact)
+    }
+
     func testInterpretationCannotReadWorkspaceOrStartTools() throws {
         for profile in MathProfile.allCases {
             let reader = CalculationInterpreter(options: AgentOptions(instructions: "private instruction", profile: profile))

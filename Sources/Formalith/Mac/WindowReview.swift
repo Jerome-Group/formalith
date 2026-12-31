@@ -100,11 +100,13 @@ extension Desk {
         case .calculator:
             switch route {
             case "solve": try await window.pressReviewButton("example-solve")
+            case "count": try await window.pressReviewButton("example-count")
+            case "clear": try await window.pressReviewButton("clear-calculation")
             case "check":
                 let formula = try await window.reviewButton("calculate")
                 return try .success(["expression": formula.value])
             case "run": try await window.pressReviewButton("calculate")
-            default: throw Problem.message("Choose solve, check or run in Calculator.")
+            default: throw Problem.message("Choose count, solve, check, run or clear in Calculator.")
             }
         case .completion:
             guard let route, let selected, let project = selected.record.content.project,

@@ -20,17 +20,22 @@ public enum CalculatorLanguage {
     }
 
     public static func symbols(in expression: String) -> Set<String>? {
+        parse(expression)?.symbols
+    }
+
+    static func parse(_ expression: String) -> (symbols: Set<String>, tokens: [Substring])? {
         guard !expression.isEmpty, expression.utf8.count <= byteLimit else { return nil }
+        var tokens = [Substring]()
         var symbols = Set<String>(), stack = [Character]()
         var cursor = expression.startIndex
-        var expectsValue = true, function = false, count = 0
+        var expectsValue = true, function = false
         while cursor < expression.endIndex {
             let rest = expression[cursor...]
-            guard count < 400, let match = rest.prefixMatch(of: #/[ \t]+|[A-Za-z][A-Za-z0-9_]*|(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|\*\*|//|[+*/%^\-,()\[\]]/#),
+            guard tokens.count < 400, let match = rest.prefixMatch(of: #/[ \t]+|[A-Za-z][A-Za-z0-9_]*|(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|\*\*|//|[+*/%^\-,()\[\]]/#),
                   match.0.utf8.allSatisfy({ $0 < 128 }), let ch = match.0.first else { return nil }
             cursor = match.range.upperBound
             if ch.isWhitespace { continue }
-            count += 1
+            tokens.append(match.0)
             if ch == "(" || ch == "[" {
                 guard expectsValue, !function || ch == "(" else { return nil }
                 stack.append(ch == "(" ? ")" : "]")
@@ -54,6 +59,6 @@ public enum CalculatorLanguage {
                 expectsValue = true
             }
         }
-        return !expectsValue && stack.isEmpty ? symbols : nil
+        return !expectsValue && stack.isEmpty ? (symbols, tokens) : nil
     }
 }

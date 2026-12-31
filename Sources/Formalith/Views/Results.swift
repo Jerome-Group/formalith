@@ -37,6 +37,7 @@ struct CalculatorPage: View {
                              assistant: desk.connectedSpace == nil
                                  ? assistant.pick.label + (assistant.options.route == .codexChatGPT ? " · Codex" : " · Paid API")
                                  : MathProfile.routine.label + " · " + desk.link.name,
+                             host: desk.connectedSpace == nil ? nil : desk.link.name,
                              draw: startDrawing, interpret: { interpret($0, with: assistant) }, calculate: evaluate,
                              stop: { desk.jobs.first { $0.id == run }?.cancel() })
             if let id = current, let item = desk.state.current[id], case .result(let result) = item.record.content,
@@ -130,7 +131,11 @@ struct CalculatorPage: View {
         draft.failure = nil
         current = nil
         run = desk.perform("Calculation", finish: { run = nil }) { library in
-            if let space = desk.connectedSpace {
+            if let local = ComputedValue.local(input) {
+                let saved = try local.save(in: library, goal: goal)
+                desk.accept(saved)
+                current = saved.id
+            } else if let space = desk.connectedSpace {
                 let mac = MacAssistant.host(try desk.link.online(space.id), space.id)
                 guard case .computed(let answer) = try await mac.calculate(.evaluate(input)) else { throw NearbyFailure.calculator }
                 guard !Task.isCancelled, desk.library === library, goal == desk.goal else { return }
