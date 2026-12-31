@@ -66,7 +66,9 @@ struct ProjectPage: View {
             VSplitView {
                 main.frame(minHeight: 180)
                 if session.footer {
-                    Console(item: item, session: session, repair: repair).frame(minHeight: 105, idealHeight: min(250, space.height * 0.26))
+                    Console(item: item, session: session, repair: repair)
+                        .frame(minHeight: 105, idealHeight: min(250, space.height * 0.26),
+                               maxHeight: manuscript ? min(390, max(145, space.height * 0.38)) : .infinity)
                 }
             }
             Divider()
@@ -129,7 +131,7 @@ struct ProjectPage: View {
 
     private var toolbar: some View {
         HStack(spacing: 4) {
-            Glyph("Project files", "folder") { panel = .files }
+            Glyph("Project files", "folder") { panel = .files }.reviewControl("project-files")
             let filename = Text(path).lineLimit(1).truncationMode(.middle).font(.callout.monospaced())
             Group {
                 if project.files.count == 1 {

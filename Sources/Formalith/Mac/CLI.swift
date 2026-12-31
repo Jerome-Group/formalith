@@ -13,6 +13,11 @@ enum CLI {
     Private copies keep complete linked histories and can include other goals. Merge restores omitted work.
     list [--kind KIND] [--goal ID] | show ID [--revision HASH] | history ID
     new goal|subject|note|conversation|exercise|manuscript|python|sage|notebook|lean TITLE [--goal ID] [--text TEXT]
+    new manuscript TITLE [--template formalith|ams|elsevier|ieee|blank] [--author NAME] [--abstract TEX] [--introduction TEX]
+    new lean TITLE [--template real|induction|logic|blank]
+    new python TITLE [--template factor|linear|plot|blank]
+    new sage TITLE [--template permutations|field|matrix|blank]
+    new notebook TITLE [--template investigation|sequence|blank]
     new note TITLE [--template reading|concept|lemma|paper|counterexample|experiment|journal | --outline NOTE --revision HASH]
     path GOAL --base HASH --readings JSON_ARRAY [--together] [--reason TEXT]
     Each reading has record and revision. Supply optional unit and page.
@@ -41,7 +46,7 @@ enum CLI {
     export ID NEW_DIRECTORY [--format original|json|bib|ris|pdf|reviewPDF|overleaf|bundle]
     Bundles include all inputs by default. Select files with --inputs JSON_ARRAY
     predict DRAFT [--chat ID] [--mode MODE] [--goal ID] [--refine] [--model NAME] [--effort LEVEL]
-    suggest ID --base HASH --offset UTF16 [--file NAME | --block ID] [--model NAME] [--effort LEVEL]
+    suggest ID --base HASH --offset UTF16 [--file NAME [--cell N] | --block ID] [--model NAME] [--effort LEVEL]
     transcribe SOURCE_ID --base HASH --page N [--through LAST | --text TEXT | --remove]
     annotate SOURCE_ID --page N [--quote TEXT] [--rect X,Y,WIDTH,HEIGHT] --text IDEA [--goal ID]
     margins [--source ID] [--query TEXT] [--filter active|questions|ideas|answered|repeated|earlier|settled|all]

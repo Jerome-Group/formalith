@@ -92,6 +92,7 @@ struct NotebookPage: View {
                     }
                 }
                 Glyph("Edit cell", "pencil", active: editor == index) { editor = editor == index ? nil : index }
+                    .reviewControl("edit-cell-\(index + 1)")
                 if type == .code {
                     Glyph("Run through", "play.fill") { execute(index, kernel) }.disabled(working)
                 }

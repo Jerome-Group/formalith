@@ -18,6 +18,16 @@ struct CommandArguments {
         return values[index + 1]
     }
 
+    func singleOption(_ name: String) throws -> String? {
+        let flag = "--" + name
+        guard let index = values.firstIndex(of: flag) else { return nil }
+        guard !values.dropFirst(index + 1).contains(flag) else { throw Problem.message("Specify \(flag) only once.") }
+        guard let argument = values.dropFirst(index + 1).first, !argument.hasPrefix("--") else {
+            throw Problem.message("Specify a value after \(flag).")
+        }
+        return argument
+    }
+
     func required(_ name: String) throws -> String {
         guard let value = option(name) else { throw Problem.message("Specify --\(name).") }
         return value
@@ -149,10 +159,33 @@ struct CommandService: Sendable {
             return try collect(args, operation: op, goal: goal, state: state)
         case "new":
             guard let kind = Kind(rawValue: try args.argument(1)) else { throw Problem.message("Unknown record type.") }
-            var record = try Record.make(kind: kind, title: args.argument(2), goal: goal)
+            let choice = try args.singleOption("template")
+            let author = try args.singleOption("author")
+            let abstract = try args.singleOption("abstract")
+            let introduction = try args.singleOption("introduction")
+            let paperOptions = author != nil || abstract != nil || introduction != nil
+            if paperOptions && kind != .manuscript {
+                throw Problem.message("Use --author, --abstract and --introduction with a manuscript.")
+            }
+            var template: ProjectTemplate?
+            if let language = kind.projectLanguage {
+                if let choice {
+                    guard let found = ProjectTemplate(rawValue: choice), language.starters.contains(found) else {
+                        throw Problem.message("Choose a \(language.rawValue) template from " + language.starters.map(\.rawValue).joined(separator: ", "))
+                    }
+                    template = found
+                }
+                if args.option("text") != nil && (template != nil || paperOptions) {
+                    throw Problem.message("Use --text for complete source, or choose a template. Write a first section with --introduction.")
+                }
+            } else if choice != nil && kind != .note {
+                throw Problem.message("Only notes and projects accept --template.")
+            }
+            var record = try Record.make(kind: kind, title: args.argument(2), goal: goal, template: template,
+                                         author: author ?? "", abstract: abstract ?? "", introduction: introduction ?? "")
             record.id = op
             if kind == .note {
-                let outline = args.option("template") ?? "blank"
+                let outline = choice ?? "blank"
                 guard let layout = NoteOutline(rawValue: outline) else { throw Problem.message("Choose a known note template.") }
                 let source = try args.option("outline").map { id in
                     try library.dereference(Reference(record: args.id(id), revision: args.required("revision")))

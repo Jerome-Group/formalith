@@ -39,8 +39,18 @@ struct Console: View {
                         OutputText(text: String(decoding: data, as: UTF8.self))
                     } else if let (saved, result) = current {
                         let live = session.actual?.id == saved.id ? session.latest : nil
-                        ForEach(Array((live?.diagnostics ?? historic).prefix(50).enumerated()), id: \.offset) { _, info in
-                            diagnostic(info, stale: result.input?.revision != item.revision || desk.dirty.contains(item.id))
+                        let reports = live?.diagnostics ?? historic
+                        let stale = result.input?.revision != item.revision || desk.dirty.contains(item.id)
+                        if item.kind == .manuscript {
+                            diagnostics(reports.filter { $0.severity == .error }, stale: stale)
+                            let messages = reports.filter { $0.severity != .error }
+                            if !messages.isEmpty {
+                                DisclosureGroup("Warnings and messages (\(messages.count))") {
+                                    diagnostics(messages, stale: stale)
+                                }.foregroundStyle(.secondary)
+                            }
+                        } else {
+                            diagnostics(reports, stale: stale)
                         }
                         if let output = live {
                             if let tex = output.tex, !tex.succeeded {
@@ -57,7 +67,7 @@ struct Console: View {
                                 }
                             }
                         }
-                        RunSummary(item: saved, result: result)
+                        RunSummary(item: saved, result: result, showDiagnostics: reports.isEmpty || item.kind != .manuscript)
                     } else if session.insight == nil && !session.inspecting && session.job == nil {
                         Text("Run this project to inspect the output.").foregroundStyle(.secondary)
                     }
@@ -73,6 +83,12 @@ struct Console: View {
                 }.value
                 if !Task.isCancelled { historic = saved ?? [] }
             }
+    }
+
+    private func diagnostics(_ messages: [EngineDiagnostic], stale: Bool) -> some View {
+        ForEach(Array(messages.prefix(50).enumerated()), id: \.offset) { _, info in
+            diagnostic(info, stale: stale)
+        }
     }
 
     private func diagnostic(_ info: EngineDiagnostic, stale: Bool = false) -> some View {
@@ -154,8 +170,19 @@ struct ManuscriptPreview: View {
                     .onChange(of: digest) { _, _ in hook() }
                 HStack {
                     Spacer(minLength: 0)
-                    if !stale, let note = desk.state.sourceNote(for: item) {
-                        Glyph("Open source note", "note.text") { desk.follow(note) }
+                    let links = desk.state.paperLinks(for: item)
+                    if !stale, links.count == 1, let link = links.first {
+                        Button("Read source", systemImage: "book") { desk.openReference(link) }
+                            .fixedSize().help(desk.state.caption(link))
+                            .background { ReferenceAnchor(ref: link, desk: desk) }
+                    } else if !stale, !links.isEmpty {
+                        Menu {
+                            ForEach(links, id: \.self) { ref in
+                                Button(desk.state.caption(ref)) { desk.openReference(ref) }
+                            }
+                        } label: {
+                            Label("Sources · \(links.count)", systemImage: "books.vertical")
+                        }.fixedSize().help("Read an exact source beside this paper")
                     }
                     if reader.canGoBack {
                         Glyph("Back in PDF", "arrow.uturn.backward", action: reader.back)
@@ -168,7 +195,11 @@ struct ManuscriptPreview: View {
                 }.padding(.vertical, 3).background(Color.margin)
             } else {
                 Spacer()
-                if session.job != nil { ProgressView("Compiling…") }
+                if session.job != nil || session.buildScheduled { ProgressView(session.job == nil ? "Preparing preview…" : "Compiling…") }
+                else if !Device.canTypeset {
+                    Empty("Set up LaTeX", "Connect a TeX installation in Settings to build a PDF on this Mac.", symbol: "doc.richtext")
+                    Button("Open Settings") { desk.visit(.settings) }
+                }
                 else {
                     Empty("Build the manuscript", "Compile the current entry file to preview your PDF and navigate back to its source.", symbol: "doc.richtext")
                     Button("Build PDF") { session.run(item.id, desk: desk) }.buttonStyle(.borderedProminent)

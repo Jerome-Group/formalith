@@ -51,7 +51,11 @@ extension CommandService {
                 throw Problem.message("Use a current revision and a UTF-16 offset.")
             }
             let file = args.option("file") ?? target.record.content.project?.root
-            let query = try InsertionRequest(item: target, file: file, block: args.option("block").map(args.id), offset: offset)
+            let cell = try args.singleOption("cell").map { raw in
+                guard let number = Int(raw), number >= 1 else { throw Problem.message("Choose a cell starting at 1.") }
+                return number - 1
+            }
+            let query = try InsertionRequest(item: target, file: file, block: args.option("block").map(args.id), offset: offset, cell: cell)
             var settings = AgentOptions.load().forWriting()
             settings.overrideSuggestions(model: args.option("model"), effort: args.option("effort"))
             let suggestion = try await query.complete(options: settings, workspace: library.id, goal: goal)

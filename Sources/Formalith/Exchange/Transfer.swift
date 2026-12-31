@@ -25,14 +25,7 @@ struct Transfer: Sendable {
     }
 
     static func language(_ ext: String) -> Project.Kind? {
-        switch ext.lowercased() {
-        case "tex", "ltx": return .manuscript
-        case "py": return .script
-        case "ipynb": return .notebook
-        case "lean": return .lean
-        case "sage": return .sage
-        default: return nil
-        }
+        Project.Kind.language(forExtension: ext)
     }
 
     func project(files: [String: FileValue], root: String? = nil) throws -> Project {
