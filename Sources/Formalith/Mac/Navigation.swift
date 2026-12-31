@@ -118,6 +118,7 @@ enum Inspector: String, CaseIterable, Codable {
 enum Panel: Identifiable {
     case usage(UUID?, request: UUID? = nil), nearby, joinMac, workspaces
     case citation(InlineLink)
+    case drawing(SketchDraft)
     case switcher(SwitcherScope)
     case edition(Saved, Source.EditionLink)
     case exchange(Saved?), request(Turn, AgentTrace)
@@ -125,6 +126,7 @@ enum Panel: Identifiable {
     case change(Saved, Saved, Reference)
     case previous(Saved, Reference), context, jobs, merge(UUID), premises(UUID, UUID), export(Saved), importFiles([URL])
     var id: String {
+        if case .drawing(let draft) = self { return "drawing/" + draft.id.uuidString }
         if case .edition(let item, let link) = self { return "edition/" + item.revision + link.id }
         if case .request(let turn, _) = self { return "request/" + turn.id.uuidString }
         return String(describing: self).clipped(64)

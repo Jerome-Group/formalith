@@ -55,6 +55,7 @@ struct CalculatorPage: View {
                 }
                 drawing = nil
             }, cancel: { drawing = nil })
+            .modifier(SheetDismissal(.confirm))
         }
         .onChange(of: draft.expression) { _, new in
             if let current, case .result(let value) = desk.state.current[current]?.record.content,

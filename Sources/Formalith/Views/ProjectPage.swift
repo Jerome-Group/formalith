@@ -75,15 +75,17 @@ struct ProjectPage: View {
         .task(id: scan) { await inspectCopies() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in scan += 1 }
         .sheet(item: $panel, onDismiss: { scan += 1 }) { current in
-            switch current {
-            case .files: FilePanel(item: item, project: $project, session: session)
-            case .references: CitationPanel(item: item, project: $project, session: session)
-            case .comments: RemarksPanel(item: item, project: $project, session: session)
-            case .incoming: ReturnPanel(item: item, copies: copies)
-            case .compare: TargetPanel(item: item, project: project)
-            case .experiment: ExperimentPanel(project: $project)
-            case .supplied: SuppliedRunPanel(project: project)
-            }
+            Group {
+                switch current {
+                case .files: FilePanel(item: item, project: $project, session: session)
+                case .references: CitationPanel(item: item, project: $project, session: session)
+                case .comments: RemarksPanel(item: item, project: $project, session: session)
+                case .incoming: ReturnPanel(item: item, copies: copies)
+                case .compare: TargetPanel(item: item, project: project)
+                case .experiment: ExperimentPanel(project: $project)
+                case .supplied: SuppliedRunPanel(project: project)
+                }
+            }.modifier(SheetDismissal(current == .references ? .none : .editing))
         }
         .sheet(item: $pending) { choice in
             ExecutionConsent(project: reviewCopy ?? project) {
@@ -94,7 +96,7 @@ struct ProjectPage: View {
                 }
                 session.trust(reviewCopy)
                 execute(choice)
-            }
+            }.modifier(SheetDismissal())
         }
         .onAppear {
             session.invalidateIfNeeded(project)

@@ -123,7 +123,7 @@ struct CitationPanel: View {
                     ForEach(matches) { source in
                         HStack {
                             VStack(alignment: .leading) {
-                                Text(source.title).fontWeight(.medium).lineLimit(2)
+                                Text(mathLabel: source.title).fontWeight(.medium).lineLimit(2)
                                 Text(source.record.content.source?.citation ?? "").foregroundStyle(.secondary).lineLimit(2)
                                 ForEach(project.citations.filter { $0.source.record == source.id }) { existing in
                                     Text(existing.key + (existing.pinned == true ? " · Pinned" : " · Already cited")).font(.caption.monospaced())
@@ -279,7 +279,7 @@ struct ReturnPanel: View {
                 Button("Save combined version") { apply() }
                     .disabled(comparison?.plan.resolved != true || comparison?.plan.changes.isEmpty != false)
             }.disabled(busy)
-        }.sheetSurface(735).interactiveDismissDisabled(busy).onAppear {
+        }.sheetSurface(735).blockSheetDismissal(busy).onAppear {
             do {
                 try desk.flush()
                 history = try desk.store().history(item.id)

@@ -6,6 +6,7 @@ struct Modal: View {
     var body: some View {
         switch panel {
         case .workspaces: WorkspacePicker(list: desk.workspaces).sheetSurface(580)
+        case .drawing(let draft): NoteDrawing(draft: draft)
         case .citation(let link):
             VStack(alignment: .leading, spacing: 12) {
                 SheetTop(link.status(in: desk.state).rawValue)
@@ -58,6 +59,7 @@ struct Modal: View {
 }
 
 struct SheetTop: View {
+    @Environment(\.confirmDiscard) private var confirmDiscard
     @Environment(\.dismiss) var dismiss
     var title: String
     init(_ title: String) { self.title = title }
@@ -65,7 +67,9 @@ struct SheetTop: View {
         HStack {
             Text(title).serif(21).lineLimit(2)
             Spacer()
-            Glyph("Close", "xmark.circle.fill") { dismiss() }.keyboardShortcut(.cancelAction)
+            Glyph("Close", "xmark.circle.fill") {
+                if let confirmDiscard { confirmDiscard.wrappedValue = true } else { dismiss() }
+            }.keyboardShortcut(.cancelAction)
         }
     }
 }

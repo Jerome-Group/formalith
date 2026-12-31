@@ -71,7 +71,7 @@ struct AttentionMap: View {
             .onChange(of: camera.tentative) { _, _ in page(0) }
             .onChange(of: pins) { _, value in storage.save(value) }
             .sheet(isPresented: $evidence) {
-                MapEvidence(graph: graph, target: camera.focused).environmentObject(desk)
+                MapEvidence(graph: graph, target: camera.focused).environmentObject(desk).modifier(SheetDismissal())
             }
     }
 
