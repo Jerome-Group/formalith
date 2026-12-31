@@ -27,6 +27,112 @@ final class InsertionTests: XCTestCase {
         XCTAssertNil(result.reportedTokens)
     }
 
+    func testEveryLanguageCompletesLocallyAndModelWorkHasUsefulTriggers() async throws {
+        for (language, source, tail) in [
+            ("py", "import numpy as ¦", "np"), ("py", "import sympy as sp\nx = sp.sym¦", "bols"),
+            ("py", "group_order = 3\nprint(group_o¦)", "rder"),
+            ("sage", "G = SymmetricGro¦", "up"), ("lean", "theo¦", "rem"), ("lean", "  indu¦", "ction"),
+            ("lean", "theorem join (U V : Prop) (a : U) (b : V) : U ∧ V := by\n  exact ¦", "⟨a, b⟩"),
+            ("lean", "theorem swap (P Q : Prop) (h : P ∧ Q) : Q ∧ P := by\n  exact ¦", "⟨h.2, h.1⟩"),
+            ("tex", "\\begin{theor¦", "em}"), ("ltx", "\\sq¦", "rt"), ("md", "Area $\\fra¦$", "c"),
+            ("bib", "@art¦", "icle"), ("bib", "  journa¦", "l")
+        ] {
+            let query = try request(source, language)
+            let result = try await query.complete(options: AgentOptions(), workspace: UUID(), timeout: .zero)
+            XCTAssertEqual(result.text, tail, source)
+            XCTAssertNil(result.execution)
+            XCTAssertEqual(result.usage.requests, 0)
+        }
+        for (language, source) in [("lean", "theorem test (A : Prop) : A := by\n  exact ¦"),
+                                   ("py", "print('retur¦')"), ("py", "# writ¦"),
+                                   ("py", "diff_x = 1\ndiff_y = 2\ndiff_¦"), ("sage", "Symmet¦ricGroup"),
+                                   ("md", "Edit ord¦"), ("bib", "chapter = {author¦}")] {
+            XCTAssertNil(try request(source, language).localText, source)
+        }
+        func warrants(_ text: String) -> Bool {
+            SourceCompletion(language: "py", before: text, after: "").warrantsModel
+        }
+        XCTAssertFalse(warrants("def triangular(n):\n    ret"))
+        XCTAssertFalse(warrants("def triangular(n):\n    # return "))
+        XCTAssertFalse(warrants("def triangular(n):\n    "))
+        XCTAssertTrue(warrants("def triangular(n):\n    return "))
+        let missing = try request("theorem test : True := by\n  exact ¦", "lean")
+        for unsafe in ["sorry", "h.2, h.1"] {
+            XCTAssertThrowsError(try missing.decode("{\"insert\":\"\(unsafe)\"}"))
+        }
+    }
+
+    func testCompletionFromLongManuscript() {
+        let text = String(repeating: "Conjugating a cycle replaces each term by its image. ", count: 1_000)
+        let files = Dictionary(uniqueKeysWithValues: (0..<6).map { index in
+            ("chapter\(index).tex", FileValue.text(text + "\\label{sec:\(index):main}"))
+        })
+        let project = Project(language: .manuscript, root: "chapter0.tex", files: files)
+        let commands = SourceCompletion(language: "tex", before: #"\fra"#, after: "", names: project.completionNames)
+        XCTAssertEqual(commands.suffix, "c")
+        let labels = SourceCompletion(language: "tex", before: #"\ref{sec:1"#, after: "", names: project.completionNames)
+        XCTAssertEqual(labels.suffix, ":main}")
+    }
+
+    func testCompletionSkipsCommentsAndHandlesCitationLists() {
+        let project = Project(language: .manuscript, root: "main.tex", files: [
+            "main.tex": .text(#"""
+            % \label{lem:maps}
+            \label{lem:map} % \label{lem:mapping}
+            Ten\% \label{lem:bounds}
+            """#),
+            "refs.bib": .text("""
+            % @article{lem:groups, year = {2010}}
+            @Article{lem:group, year = {2011}}
+            @book (first, title = {A})
+            """)
+        ])
+        func offer(_ before: String) -> String? {
+            SourceCompletion(language: "tex", before: before, after: "}", names: project.completionNames).suffix
+        }
+        XCTAssertEqual(offer(#"\namedref{Lemma}{lem:ma"#), "p")
+        XCTAssertEqual(offer(#"\cref{lem:bou"#), "nds")
+        XCTAssertEqual(offer(#"\cite[p. 8]{first, lem:g"#), "roup")
+        XCTAssertEqual(offer(#"\cite{fi"#), "rst")
+        XCTAssertNil(offer(#"\cite{lem:group, lem:gr"#))
+    }
+
+    func testCitationsAndLabelsStayInSeparateNamespaces() throws {
+        let project = Project(language: .manuscript, root: "main.tex", files: [
+            "main.tex": .text(#"\label{lem:map}"#),
+            "refs.bib": .text("@article{lem:group,\n title = {Groups}\n}")
+        ])
+        let names = project.completionNames
+        func offer(_ before: String) -> String? {
+            SourceCompletion(language: "tex", before: before, after: "}", names: names).suffix
+        }
+        XCTAssertEqual(offer(#"\cite{lem:"#), "group")
+        XCTAssertEqual(offer(#"\namedref{Lemma}{lem:"#), "map")
+        XCTAssertNil(offer(#"\ref{lem:g"#))
+        XCTAssertNil(offer(#"\cite{lem:m"#))
+    }
+
+    func testNotebookRequestContainsOnlyTheChosenCellAndCacheKeysDistinguishCells() async throws {
+        let json = #"{"nbformat":4,"cells":[{"cell_type":"code","source":"ret","outputs":[{"text":"HIDDEN OUTPUT"}]},{"cell_type":"markdown","source":"OTHER CELL"}]}"#
+        let name = "main.ipynb"
+        let project = Project(language: .notebook, root: name, files: [name: .text(json)])
+        let item = Saved(record: Record(title: name, content: .project(project)), revision: "saved", date: Date(), author: "You")
+        func query(_ index: Int?) throws -> InsertionRequest {
+            try InsertionRequest(item: item, file: name, block: nil, offset: 3, cell: index)
+        }
+        XCTAssertThrowsError(try query(nil))
+        XCTAssertThrowsError(try query(2))
+        let code = try query(0)
+        XCTAssertEqual(code.modelExcerpt, "py\nret⟨gap⟩")
+        XCTAssertEqual(try query(1).language, "md")
+        let workspace = UUID()
+        let options = AgentOptions()
+        let insertion = try await code.complete(options: options, workspace: workspace, timeout: .zero)
+        XCTAssertEqual(insertion.text, "urn")
+        let memo = RecentInsertion(insertion, workspace: workspace, options: options)
+        XCTAssertNil(memo.lookup(try query(1), workspace: workspace, options: options))
+    }
+
     func testDoNotDuplicateTheCursorSurroundingsOrTrimCodeIndentation() throws {
         let formula = try request("The number of lines is $¦$.")
         XCTAssertEqual(try formula.decode(#"{"insert":"$4$"}"#), "4")

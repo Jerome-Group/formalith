@@ -97,19 +97,6 @@ extension Project {
         return key
     }
 
-    var symbols: [String] {
-        var result = citations.map(\.key)
-        guard let pattern = try? NSRegularExpression(pattern: #"\\label\{([^}\n]+)\}|@[A-Za-z]+\{\s*([^,\n]+),"#) else { return result }
-        for path in files.keys.sorted() where path.hasSuffix(".tex") || path.hasSuffix(".bib") {
-            guard let text = files[path]?.text else { continue }
-            for match in pattern.matches(in: text, range: NSRange(location: 0, length: text.utf16.count)) {
-                for i in 1..<match.numberOfRanges {
-                    if let range = Range(match.range(at: i), in: text) { result.append(String(text[range])) }
-                }
-            }
-        }
-        return Array(Set(result)).sorted()
-    }
 }
 
 struct ProjectReturn: Sendable {

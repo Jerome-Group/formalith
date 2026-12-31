@@ -27,6 +27,18 @@ struct NotebookDocument {
 
     var kernel: String { ((document["metadata"] as? Fields)?["kernelspec"] as? Fields)?["name"] as? String ?? "python3" }
 
+    func language(at index: Int) -> String {
+        guard cells.indices.contains(index) else { return "" }
+        switch Self.type(cells[index]) {
+        case .markdown: return "md"
+        case .code:
+            let name = kernel.lowercased()
+            if name.hasPrefix("sage") { return "sage" }
+            return name.hasPrefix("python") ? "py" : name
+        default: return "txt"
+        }
+    }
+
     mutating func setKernel(_ name: String) {
         var meta = document["metadata"] as? Fields ?? [:]
         meta["kernelspec"] = ["name": name, "display_name": name]
