@@ -157,10 +157,11 @@ public struct ProviderRequest: Codable, Equatable, Sendable {
     public let instructions: String
     public let input: [ProviderInput]
     public let tools: [ProviderTool]
+    public let outputSchema: ProviderJSON?
 
     public init(
         id: UUID = UUID(), route: ProviderRoute, model: String? = nil, effort: String? = nil,
-        instructions: String = "", input: [ProviderInput], tools: [ProviderTool] = []
+        instructions: String = "", input: [ProviderInput], tools: [ProviderTool] = [], outputSchema: ProviderJSON? = nil
     ) {
         self.id = id
         self.route = route
@@ -169,6 +170,7 @@ public struct ProviderRequest: Codable, Equatable, Sendable {
         self.instructions = instructions
         self.input = input
         self.tools = tools
+        self.outputSchema = outputSchema
     }
 
     func validate(handler: ProviderToolHandler?) throws {
@@ -177,6 +179,9 @@ public struct ProviderRequest: Codable, Equatable, Sendable {
             if case .image(let image) = item, image.data.isEmpty || image.data.count > 10_000_000 {
                 throw ProviderError.invalidRequest("Images must contain 1 byte to 10 MB.")
             }
+        }
+        if let outputSchema, route != .codexChatGPT || outputSchema["type"].string != "object" {
+            throw ProviderError.invalidRequest("Structured replies require a Codex object schema.")
         }
         guard tools.isEmpty || handler != nil else {
             throw ProviderError.invalidRequest("Registered tools require a host handler.")
