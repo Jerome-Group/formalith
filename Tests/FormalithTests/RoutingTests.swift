@@ -30,6 +30,8 @@ final class RoutingTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         XCTAssertEqual(MathProfile.read(defaults), .balanced)
+        XCTAssertEqual(MathProfile.balanced.model, ProviderChoice.codexPreference.model)
+        XCTAssertEqual(MathProfile.balanced.effort, ProviderChoice.codexPreference.effort)
         for (profile, name) in [(MathProfile.light, "gpt-6-luna"), (.balanced, "gpt-6.2-sol"), (.deep, "gpt-6.3-astra")] {
             var q = question(filing)
             defaults.set(profile.rawValue, forKey: MathProfile.key)

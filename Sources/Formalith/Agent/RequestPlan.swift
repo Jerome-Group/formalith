@@ -1,18 +1,12 @@
 import Foundation
 import Providers
 
-enum MathProfile: String, CaseIterable, Sendable {
-    case light = "Light", balanced = "Balanced", deep = "Deep"
-
+extension MathProfile {
     static let key = "agent.profile"
-    static let routine = ModelPick(model: "gpt-6-luna", effort: "low")
+    static let routine = ModelPick(model: MathProfile.light.model, effort: "low")
 
     var choice: ModelPick {
-        switch self {
-        case .light: ModelPick(model: "gpt-6-luna", effort: "max")
-        case .balanced: ModelPick()
-        case .deep: ModelPick(model: "gpt-6.3-astra", effort: "medium")
-        }
+        self == .balanced ? ModelPick() : ModelPick(model: model, effort: effort)
     }
 
     var detail: String {
