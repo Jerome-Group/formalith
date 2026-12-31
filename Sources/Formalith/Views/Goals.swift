@@ -349,30 +349,54 @@ struct SubjectPage: View {
             HStack {
                 Badge(subject.code.nonempty ?? "Subject")
                 Spacer()
-                Button("Attention map") { desk.visit(.map(item.id)) }
-                Button("Add subfield…") { desk.panel = .create(.subject) }
+                Button("Connections") { desk.visit(.map(item.id)) }
+                Button("New goal…") { desk.panel = .create(.goal, subject: item.id) }.buttonStyle(.borderedProminent)
+                Button("Add subfield…") { desk.panel = .create(.subject, subject: item.id) }
             }
             TextField("Subject", text: desk.binding(item, \.title)).textFieldStyle(.plain).serif(27)
             UsageLine(scope: item.id, title: subject.parent == nil ? "Subject" : "Subfield")
-            LabeledText("Overview", $subject.overview, lines: 2)
-            RecordPicker(label: "Parent", entries: desk.state.records(.subject).filter { !desk.state.ancestry($0.id).contains(item.id) }, selection: $subject.parent)
-            HStack {
-                LabeledText("MSC2020", $subject.code, "Optional subject code")
-                Button(loading ? "Loading…" : "Browse catalogue") { load() }.disabled(loading)
+            if let summary = subject.overview.nonempty {
+                Text(mathLabel: summary).foregroundStyle(.secondary).textSelection(.enabled)
             }
-            if let catalog {
-                TextField("Find a subject by name or code", text: $query).field()
-                VStack(alignment: .leading, spacing: 9) {
-                    ForEach(catalog.search(query.nonempty ?? item.title, limit: 8)) { entry in
-                        Button("\(entry.code)  \(entry.title)") { subject.code = entry.code }.buttonStyle(.link).help(entry.description)
+            DisclosureGroup("Edit subject details") {
+                VStack(alignment: .leading, spacing: 12) {
+                    LabeledText("Overview", $subject.overview, lines: 2)
+                    RecordPicker(label: "Parent", entries: desk.state.records(.subject).filter { !desk.state.ancestry($0.id).contains(item.id) }, selection: $subject.parent)
+                    HStack {
+                        LabeledText("MSC2020", $subject.code, "Optional subject code")
+                        Button(loading ? "Loading…" : "Browse catalogue") { load() }.disabled(loading)
                     }
-                    Link(MSCCatalog.attribution, destination: MSCCatalog.source).font(.caption)
+                    if let catalog {
+                        TextField("Find a subject by name or code", text: $query).field()
+                        ForEach(catalog.search(query.nonempty ?? item.title, limit: 8)) { entry in
+                            Button("\(entry.code)  \(entry.title)") { subject.code = entry.code }.buttonStyle(.link).help(entry.description)
+                        }
+                        Link(MSCCatalog.attribution, destination: MSCCatalog.source).font(.caption)
+                    }
+                }.padding(.vertical, 10)
+            }
+            let children = desk.overview.subjects.filter { $0.subject.record.content.subject?.parent == item.id }
+            let filed = desk.overview.subjects.first { $0.id == item.id }?.contents ?? []
+            if children.isEmpty && filed.isEmpty {
+                Empty("Start a goal in this subject", "A goal groups your reading, questions and notes. Add a subfield to divide a broad subject.", symbol: "folder")
+            }
+            if !children.isEmpty {
+                SectionTitle("Subfields", children.count)
+                LazyVStack(spacing: 0) {
+                    ForEach(children) { child in
+                        EntryRow(item: child.subject, detail: child.contents.map { $0.kind.summary($0.rows.count) }.joined(separator: " · "))
+                        Divider()
+                    }
                 }
             }
-            let related = desk.state.active.filter { $0.record.subjects.contains(item.id) || $0.record.content.subject?.parent == item.id }
-            SectionTitle("Filed here")
-            LazyVStack {
-                ForEach(related) { record in EntryRow(item: record, detail: record.kind.label) }
+            ForEach(filed, id: \.kind) { group in
+                SectionTitle(group.kind.rawValue, group.rows.count)
+                LazyVStack(spacing: 0) {
+                    ForEach(group.rows) { record in
+                        EntryRow(item: record, detail: record.record.content.goal?.resumeStep?.title ?? record.kind.label, showDate: true)
+                        Divider()
+                    }
+                }
             }
         }
     }

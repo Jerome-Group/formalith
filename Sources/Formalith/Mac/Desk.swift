@@ -616,6 +616,14 @@ final class Desk: ObservableObject {
             case "views":
                 return try .success(navigationCommand(args))
             case "select":
+                if request.arguments == ["select", "--home"] {
+                    visit(.home)
+                    return try .success(["home": true])
+                }
+                if request.arguments == ["select", "--back"] {
+                    back()
+                    return try .success(["back": true])
+                }
                 if request.arguments == ["select", "--map"] {
                     visit(.map(nil))
                     try await changeWindow("show")
@@ -634,7 +642,7 @@ final class Desk: ObservableObject {
             default: break
             }
             let service = CommandService(library: library, instance: writer.instance, owner: "desktop",
-                                         selection: location.screen.record, map: visibleMap, transcript: transcript?.snapshot, layout: display, fullScreen: fullScreen, windowVisible: windowVisible, jobs: jobs.map { $0.id.uuidString }, prepare: { [weak self] in
+                                         selection: location.screen.record, reference: referencePane?.ref, map: visibleMap, transcript: transcript?.snapshot, layout: display, fullScreen: fullScreen, windowVisible: windowVisible, jobs: jobs.map { $0.id.uuidString }, prepare: { [weak self] in
                 guard let self, !self.quitting, self.library === library else { throw CancellationError() }
                 try self.flush()
             })
