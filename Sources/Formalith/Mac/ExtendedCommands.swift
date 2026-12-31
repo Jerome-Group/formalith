@@ -30,6 +30,21 @@ extension CommandService {
             let fresh = try ComposerGuide(workspace: library.id, state: library.read(), request: request, mode: mode)
             guard fresh == guide else { throw Problem.message("The context changed. Try again.") }
             return try .success(result)
+        case "interpret":
+            let question = (try? args.argument(1)) ?? ""
+            let image = try args.option("image").map { try CalculationImage.load(args.url($0)) }
+            let input = CalculationInput(text: question, image: image)
+            if let local = input.localReading(choosing: args.option("variable")) {
+                return try .success(local)
+            }
+            guard args.values.contains("--assist") else {
+                throw Problem.message("No local reading. Clarify the expression or use --assist to send this input for interpretation.")
+            }
+            var settings = AgentOptions.load()
+            settings.applyModels(workspace: library.id, chat: nil, project: nil, goal: goal,
+                                 model: args.option("model"), effort: args.option("effort"))
+            let interpreter = CalculationInterpreter(options: settings)
+            return try await .success(interpreter.interpret(input, workspace: library.id, goal: goal))
         case "suggest":
             let target = try item()
             guard target.revision == (try args.required("base")), let offset = Int(try args.required("offset")) else {

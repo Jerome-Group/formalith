@@ -13,10 +13,15 @@ extension NearbyQuestion {
         var choice = options
         choice.applyModels(workspace: workspace, chat: item.kind == .conversation ? item.id : nil,
                            project: item.record.content.project == nil ? nil : item.id, goal: item.record.goals.first)
+        var input: [ProviderInput] = [.text(passage), .text(question)]
+        if let sketchPNG {
+            input.append(.text("Attached handwritten work. Ask if a symbol is unclear."))
+            input.append(.image(ProviderImage(data: sketchPNG, format: .png)))
+        }
         let request = ProviderRequest(route: .codexChatGPT, model: choice.model, effort: choice.effort, instructions: """
             \(MathematicalReply.passage)
             The first message is a quotation. The second is the reader’s question.
-            """, input: [.text(passage), .text(question)])
+            """, input: input)
         return ShortResponse(request: request, workspace: workspace, purpose: .answer,
                              goal: item.record.goals.first, material: record)
     }
@@ -32,14 +37,22 @@ final class NearbyHost: ObservableObject {
     @Published private(set) var failure: String?
     var onStop: (() -> Void)?
     private let listener: NWListener
-    private let answer: @MainActor (NearbyQuestion) async throws -> NearbyReply
+    private let respond: @MainActor (NearbyMessage) async throws -> NearbyResponse
     private var tasks = [UUID: Task<Void, Never>]()
     private var timer: Task<Void, Never>?
 
     init(workspace: UUID, loopback: Bool = false,
+         calculator: (@MainActor (NearbyCalculation) async throws -> CalculationResponse)? = nil,
          answer: @escaping @MainActor (NearbyQuestion) async throws -> NearbyReply) throws {
         session = NearbySession(workspace: workspace)
-        self.answer = answer
+        respond = { message in
+            switch message {
+            case .question(let question): return try await .success(answer(question))
+            case .calculator(let request):
+                guard let calculator else { throw NearbyFailure.calculator }
+                return try await .calculation(calculator(request))
+            }
+        }
         listener = try NWListener(using: session.parameters(loopback: loopback))
         listener.service = NWListener.Service(name: session.name, type: NearbySession.service)
         listener.stateUpdateHandler = { [weak self] state in
@@ -86,7 +99,7 @@ final class NearbyHost: ObservableObject {
                 tasks[id] = nil
             }
             do {
-                let request: NearbyQuestion = try await connection.withDeadline(.seconds(12)) { try await connection.readFrame() }
+                let request: NearbyMessage = try await connection.withDeadline(.seconds(12)) { try await connection.readFrame() }
                 try Task.checkCancellation()
                 guard running, Date() < expires else { return }
                 guard !responding else {
@@ -102,7 +115,7 @@ final class NearbyHost: ObservableObject {
         }
     }
 
-    private func respond(to request: NearbyQuestion, over connection: NWConnection) async throws {
+    private func respond(to request: NearbyMessage, over connection: NWConnection) async throws {
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask {
                 _ = try await connection.readBytes(1)
@@ -113,7 +126,7 @@ final class NearbyHost: ObservableObject {
                 do {
                     try Task.checkCancellation()
                     try request.validate(for: self.session.workspace)
-                    result = .success(try await self.answer(request))
+                    result = try await self.respond(request)
                 } catch {
                     result = .failure(error as? NearbyFailure ?? .reply)
                 }
@@ -133,7 +146,14 @@ extension Desk {
     func startNearby() throws {
         guard let library, nearbyHost?.running != true else { return }
         guard AgentOptions.load().route == .codexChatGPT else { throw NearbyFailure.account }
-        nearbyHost = try NearbyHost(workspace: library.id) { [weak self] message in
+        nearbyHost = try NearbyHost(workspace: library.id, calculator: { [weak self] request in
+            guard let self, let id = self.library?.id, !self.quitting else { throw NearbyFailure.disconnected }
+            let ticket = UUID()
+            let task = Task { try await request.perform(in: id, options: .load()) }
+            self.jobs.append(Job(id: ticket, label: "Mobile calculator", record: nil, cancel: { task.cancel() }))
+            defer { self.jobs.removeAll { $0.id == ticket } }
+            return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
+        }) { [weak self] message in
             guard let self, let workspace = self.library?.id, !self.quitting else { throw NearbyFailure.disconnected }
             let reply = try message.prepare(workspace: workspace, state: self.state,
                                             excluding: self.excludedContext.union(self.dirty), options: AgentOptions.load())
@@ -144,7 +164,7 @@ extension Desk {
             do {
                 let result = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
                 return NearbyReply(answer: result.text, model: result.execution.model, effort: result.execution.effort,
-                                   usage: UsageTotals(result.usage))
+                                   usage: UsageTotals(result.usage), receivedSketch: message.sketchPNG == nil ? nil : true)
             } catch ProviderError.chatGPTLoginRequired { throw NearbyFailure.account }
         }
     }

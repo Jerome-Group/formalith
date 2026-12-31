@@ -50,6 +50,8 @@ enum CLI {
     develop NOTE_ID --base HASH --type manuscript
     develop CALCULATION_ID --base HASH --type python|notebook
     fix-build PROJECT_ID --base HASH [--review]
+    interpret [QUESTION] [--variable NAME] [--image FILE] [--assist [--model NAME] [--effort LEVEL]]
+    interpret previews a formula. Only --assist may send the question or image to a model.
     calculate EXPRESSION [--goal ID] | run PROJECT_ID --base HASH [--kernel NAME]
     For Lean new/edit, set --declaration NAME and optionally --target TYPE
     attempt EXERCISE_ID --base HASH [--text WORK] [--support independent|guided|solution|unspecified]
@@ -112,7 +114,7 @@ enum CLI {
             defer { withExtendedLifetime(lease) {} }
             _ = try library.reconcile()
             let service = CommandService(library: library, instance: lease.instance)
-            guard ["run", "calculate", "fix-build", "ask", "lean-goals", "backup", "import", "suggest", "predict", "transcribe", "exchange", "working", "discover", "material", "merge"].contains(request.command) else {
+            guard ["run", "calculate", "fix-build", "ask", "lean-goals", "backup", "import", "interpret", "suggest", "predict", "transcribe", "exchange", "working", "discover", "material", "merge"].contains(request.command) else {
                 return await service.handle(request)
             }
             let job = CommandJob(service, request)

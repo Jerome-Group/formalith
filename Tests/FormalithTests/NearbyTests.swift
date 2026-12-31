@@ -40,6 +40,11 @@ final class NearbyTests: XCTestCase {
         let saved = Saved(record: record, revision: request.revision, date: Date(), author: "Human")
         var state = LibraryState()
         state.current[record.id] = saved
+        for profile in MathProfile.allCases {
+            let answer = try request.prepare(workspace: workspace, state: state, excluding: [], options: AgentOptions(profile: profile))
+            XCTAssertEqual(answer.request.model, profile.choice.model)
+            XCTAssertEqual(answer.request.effort, profile.choice.effort)
+        }
         let options = AgentOptions(model: "reading", effort: "medium")
         let reply = try request.prepare(workspace: workspace, state: state, excluding: [], options: options)
         XCTAssertEqual(reply.request.route, .codexChatGPT)
@@ -54,6 +59,85 @@ final class NearbyTests: XCTestCase {
         XCTAssertThrowsError(try request.prepare(workspace: workspace, state: state, excluding: [], options: api))
         state.current[record.id]?.revision = "newer"
         XCTAssertThrowsError(try request.prepare(workspace: workspace, state: state, excluding: [], options: options))
+    }
+
+    func testSavedExchangeDistinguishesEditedTextFromItsSource() throws {
+        let original = Reference(record: record.id, revision: request.revision, quote: "Original wording.")
+        let reply = NearbyReply(answer: "Use the fibers.", model: "fixture", effort: "low")
+        let turn = try request.exchange(reply, in: UUID(), origin: original)
+        let reopened = try Codec.decode(Turn.self, Codec.encode(turn))
+        XCTAssertEqual(reopened.passage, original)
+        XCTAssertEqual(reopened.submittedExcerpt, request.passage)
+        XCTAssertEqual(reopened.nextQuestions?.directions.count, 3)
+        XCTAssertNil(reopened.usage)
+        var moved = original
+        moved.revision = "stale"
+        XCTAssertThrowsError(try request.exchange(reply, in: UUID(), origin: moved))
+        XCTAssertThrowsError(try request.exchange(reply, in: UUID(), origin: original, sketch: original))
+    }
+
+    func testQuestionFramesStayCompatibleAndCalculatorIsWorkspaceBound() throws {
+        let old = try JSONEncoder().encode(request)
+        guard case .question(let question) = try JSONDecoder().decode(NearbyMessage.self, from: old) else { return XCTFail() }
+        XCTAssertEqual(question, request)
+        let sent = try JSONEncoder().encode(NearbyMessage.question(request))
+        XCTAssertEqual(try JSONDecoder().decode(NearbyQuestion.self, from: sent), request)
+        let reading = NearbyCalculation(workspace: workspace, calculation: .interpret(.init(text: "Which term?")))
+        XCTAssertThrowsError(try reading.validate(for: UUID()))
+        let other = try JSONEncoder().encode(NearbyMessage.calculator(reading))
+        XCTAssertThrowsError(try JSONDecoder().decode(NearbyQuestion.self, from: other))
+        let invalid = NearbyCalculation(workspace: workspace, calculation: .evaluate("factor("))
+        XCTAssertThrowsError(try invalid.validate(for: workspace))
+        let photo = NearbyCalculation(workspace: workspace, calculation: .interpret(.init(image: Data())))
+        XCTAssertThrowsError(try photo.validate(for: workspace))
+    }
+
+    func testPairedCalculationRejectsWrongStageOrWrongExpression() async throws {
+        let host = try NearbyHost(workspace: workspace, loopback: true, calculator: { _ in
+            .computed(ComputedValue(expression: "1+2", value: "3", latex: "3", environment: "Sample",
+                                    started: Date(), finished: Date()))
+        }) { _ in throw NearbyFailure.reply }
+        defer { host.stop() }
+        for step: NearbyCalculation.Step in [.interpret(.init(text: "What is two plus three?")), .evaluate("1+3")] {
+            do {
+                _ = try await host.session.calculate(step, loopback: true)
+                XCTFail("A reply to a different request was displayed.")
+            } catch { XCTAssertEqual(error as? NearbyFailure, .calculator) }
+        }
+    }
+
+    func testPairedCalculationRunsOnMacOnlyAfterReview() async throws {
+        guard ProcessInfo.processInfo.environment["FORMALITH_TEST_PYTHON"] != nil else { throw XCTSkip("Configure the Mac SymPy engine.") }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let library = try Library(directory, create: true)
+        var requests = 0
+        let host = try NearbyHost(workspace: library.id, loopback: true, calculator: { request in
+            requests += 1
+            return try await request.perform(in: library.id, options: .init())
+        }) { _ in throw NearbyFailure.reply }
+        defer { host.stop() }
+        let device = try NearbySession(code: host.session.code, workspace: library.id)
+        let proposal = try await device.calculate(.interpret(.init(text: "Integrate x² from 0 to 1")), loopback: true)
+        guard case .review(let reading) = proposal else { return XCTFail() }
+        XCTAssertEqual(requests, 1)
+        XCTAssertEqual(reading.expression, "integrate(x^2, (x, 0, 1))")
+        XCTAssertTrue(try library.read().active.isEmpty)
+        let revised = "integrate(x^3, (x, 0, 1))"
+        let value = try await device.calculate(.evaluate(revised), loopback: true)
+        guard case .computed(let result) = value else { return XCTFail() }
+        XCTAssertEqual(requests, 2)
+        XCTAssertEqual(result.value, "1/4")
+        XCTAssertEqual(result.latex, #"\frac{1}{4}"#)
+        XCTAssertTrue(result.work?.contains(#"\int"#) == true)
+        XCTAssertTrue(result.work?.contains(#"x^{3}"#) == true)
+        XCTAssertTrue(try library.read().active.isEmpty)
+        let saved = try result.save(in: library)
+        let restored = try library.get(saved.id)
+        guard case .result(let receipt) = restored.record.content, let key = receipt.files["value.tex"] else { return XCTFail() }
+        XCTAssertEqual(receipt.source, revised)
+        XCTAssertEqual(try library.vault.data(key), result.latex.utf8Data)
+        XCTAssertTrue(try UsageJournal(library.id).read().isEmpty)
     }
 
     func testPairedRequestAndStop() async throws {

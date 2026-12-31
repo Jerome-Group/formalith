@@ -11,57 +11,119 @@ extension ResultRecord {
 }
 
 struct CalculatorPage: View {
-    @EnvironmentObject var desk: Desk
-    @State private var expression = ""
+    @EnvironmentObject private var desk: Desk
+    @State private var draft = CalculationDraft()
     @State private var run: UUID?
     @State private var current: UUID?
-    @FocusState private var focus: Bool
+    @State private var drawing: SketchDraft?
+    @State private var showAll = false
+
     private var results: [Saved] {
-        desk.state.records(.result, goal: desk.goal).filter { if case .result(let value) = $0.record.content { return value.action == "Calculation" }; return false }
+        desk.state.records(.result, goal: desk.goal).filter {
+            if case .result(let value) = $0.record.content { return value.action == "Calculation" }
+            return false
+        }
     }
 
     var body: some View {
+        let assistant = CalculationInterpreter(options: AgentOptions.load())
         PaperScroll {
-            HStack {
+            VStack(alignment: .leading, spacing: 7) {
                 Text("Calculator").serif(28)
-                Spacer()
-                Badge("SymPy")
+                Text("Type the math, ask in words or drop in a screenshot. Check the expression, then calculate.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-            TextField("Enter an expression", text: $expression, axis: .vertical)
-                .font(.system(size: 17, design: .monospaced)).lineLimit(2...6).field().focused($focus).onSubmit { evaluate() }
-            HStack {
-                Menu("Examples") {
-                    ForEach(["factor(x^4-1)", "integrate(x^2, (x,0,1))", "det(Matrix([[2,3],[4,5]]))", "diff(exp(x)*sin(x),x)", "series(sin(x),x,0,7)", "solve(x^2-7,x)"], id: \.self) { text in
-                        Button(text) { expression = text }
-                    }
-                }.fixedSize()
-                Spacer()
-                if let run {
-                    ProgressView().controlSize(.small)
-                    Button("Stop") { desk.jobs.first { $0.id == run }?.cancel() }
-                } else { Button("Evaluate") { evaluate() }.keyboardShortcut(.return, modifiers: [.command]).buttonStyle(.borderedProminent) }
-            }
-            if let id = current, let item = desk.state.current[id], case .result(let result) = item.record.content {
+            CalculationEntry(draft: $draft, busy: run != nil,
+                             assistant: assistant.pick.label + (assistant.options.route == .codexChatGPT ? " · Codex" : " · Paid API"),
+                             draw: startDrawing, interpret: { interpret($0, with: assistant) }, calculate: evaluate,
+                             stop: { desk.jobs.first { $0.id == run }?.cancel() })
+            if let id = current, let item = desk.state.current[id], case .result(let result) = item.record.content,
+               result.source == draft.formula {
                 RunSummary(item: item, result: result)
+            } else if draft.input.empty {
+                CalculationExamples { draft.input = CalculationInput(text: $0) }
             }
-            SectionTitle("Calculations", results.count)
-            LazyVStack(spacing: 0) {
-                ForEach(results) { result in
-                    EntryRow(item: result, detail: result.record.text.clipped(130), showDate: true) {
-                        if case .result(let value) = result.record.content { expression = value.source; current = result.id }
-                    }
-                    Divider()
+            let previous = results.filter { $0.id != current || draft.formula == nil }
+            if !previous.isEmpty { history(previous) }
+        }
+        .sheet(item: $drawing) { page in
+            NoteDrawing(draft: page, attached: { item in
+                if let name = item.record.content.note?.sketch?.preview {
+                    draft.input.image = try CalculationImage.prepare(desk.store().vault.data(name))
                 }
-            }
-        }.onAppear { focus = true }
+                drawing = nil
+            }, cancel: { drawing = nil })
+        }
+        .onChange(of: draft.expression) { _, new in
+            if let current, case .result(let value) = desk.state.current[current]?.record.content,
+               value.source != new { self.current = nil }
+        }
+        .onChange(of: desk.library?.id) { _, _ in reset() }
+        .onChange(of: desk.goal) { _, _ in reset() }
     }
 
-    private func evaluate() {
-        guard let input = expression.nonempty, run == nil else { return }
+    private func history(_ list: [Saved]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                SectionTitle("Previous calculations", list.count)
+                Spacer()
+                if list.count > 5 { Button(showAll ? "Show recent" : "Show all") { showAll.toggle() }.buttonStyle(.link) }
+            }
+            LazyVStack(spacing: 0) {
+                ForEach(list.prefix(showAll ? list.count : 5)) { item in
+                    if case .result(let result) = item.record.content {
+                        EntryRow(item: item, detail: result.output.nonempty?.clipped(150) ?? result.state.rawValue, showDate: true) {
+                            draft.input = CalculationInput(text: result.source)
+                            current = item.id
+                        }.disabled(run != nil)
+                        Divider()
+                    }
+                }
+            }
+        }
+    }
+
+    private func reset() {
+        desk.jobs.first { $0.id == run }?.cancel()
+        draft = CalculationDraft()
+        current = nil
+        drawing = nil
+    }
+
+    private func startDrawing() {
+        guard let library = desk.library else { return }
+        drawing = SketchDraft(workspace: library.id, title: "Calculation", grid: UserDefaults.standard.object(forKey: "ink.grid") as? Bool ?? true,
+                              goal: desk.goal, origin: nil)
+    }
+
+    private func interpret(_ input: CalculationInput, with assistant: CalculationInterpreter) {
+        let latest = AgentOptions.load()
+        guard run == nil, input == draft.input, !input.empty else { return }
+        guard assistant.options.route == latest.route, CalculationInterpreter(options: latest).pick == assistant.pick else {
+            draft.failure = "The selected model changed. Check the destination and try again."
+            return
+        }
         let goal = desk.goal
-        run = desk.perform("Calculation") { library in
-            defer { run = nil }
+        draft.failure = nil
+        run = desk.perform("Read calculation", finish: { run = nil }) { library in
+            do {
+                let reading = try await assistant.interpret(input, workspace: library.id, goal: goal)
+                guard !Task.isCancelled, desk.library === library, goal == desk.goal, input == draft.input else { return }
+                draft.reading = reading
+            } catch {
+                if !Task.isCancelled, input == draft.input { draft.failure = error.localizedDescription }
+            }
+        }
+    }
+
+    private func evaluate(_ input: String) {
+        guard input == draft.formula, run == nil else { return }
+        let goal = desk.goal
+        draft.failure = nil
+        current = nil
+        run = desk.perform("Calculation", finish: { run = nil }) { library in
             let output = try await Runner(library).calculate(input, goal: goal)
+            guard !Task.isCancelled, desk.library === library, goal == desk.goal else { return }
             let saved = try desk.add(output.record, author: "Calculator", navigate: false)
             current = saved.id
         }
@@ -73,6 +135,7 @@ struct RunSummary: View {
     var item: Saved
     var result: ResultRecord
     var links = true
+    var showDiagnostics = true
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
             HStack {
@@ -82,10 +145,9 @@ struct RunSummary: View {
                 Spacer()
                 if links { Button("Details") { desk.visit(.item(item.id)) }.buttonStyle(.link) }
             }
-            if let digest = result.files["value.tex"], let data = try? desk.library?.vault.data(digest) {
+            if let digest = result.files["work.tex"] ?? result.files["value.tex"], let data = try? desk.library?.vault.data(digest) {
                 MathPaper("$$\n" + String(decoding: data, as: UTF8.self) + "\n$$", size: 19)
-            }
-            if !result.output.isEmpty {
+            } else if !result.output.isEmpty {
                 OutputText(text: result.readerOutput)
             }
             if let check = result.comparison {
@@ -94,14 +156,20 @@ struct RunSummary: View {
                     Text("Expected \(check.condition) · observed \(check.observed)").font(.callout.monospaced()).textSelection(.enabled)
                 }
             }
-            if !result.diagnostics.isEmpty {
+            if showDiagnostics, !result.diagnostics.isEmpty {
                 OutputText(text: result.diagnostics, warning: true)
             }
             ForEach(result.files.keys.sorted().filter { ["png", "jpg", "jpeg"].contains(($0 as NSString).pathExtension.lowercased()) }, id: \.self) { name in
                 if let digest = result.files[name] { ImageArtifact(name: name, digest: digest) }
             }
             HStack {
-                Button("Discuss") { desk.askAbout(item.reference(quote: result.output.clipped(1800))) }
+                if result.action == "Calculation" {
+                    Button("Explain steps") {
+                        desk.askAbout(item.ref, "Explain the steps and assumptions in this calculation.\n\n" + result.source, mode: .teach)
+                    }
+                } else {
+                    Button("Discuss") { desk.askAbout(item.reference(quote: result.output.clipped(1800))) }
+                }
                 Button("Save in a note") { saveNote() }
                 if result.files["calculation.py"] != nil {
                     Menu("Continue in Lab") {
@@ -123,7 +191,7 @@ struct RunSummary: View {
         desk.attempt {
             var blocks = [Block(role: .code, text: result.source, author: "Input")]
             blocks.append(Block(role: .observation, text: "\(result.action) · \(result.state.rawValue)", citations: [item.ref], author: "Tool"))
-            if let hash = result.files["value.tex"], let bytes = try? desk.library?.vault.data(hash) {
+            if let hash = result.files["work.tex"] ?? result.files["value.tex"], let bytes = try? desk.library?.vault.data(hash) {
                 blocks.append(Block(role: .equation, text: String(decoding: bytes, as: UTF8.self), author: "Tool"))
             } else { blocks.append(Block(role: .code, text: result.readerOutput + "\n" + result.diagnostics, author: "Tool")) }
             let note = Note(type: .journal, originGoal: desk.goal, blocks: blocks, sources: [item.ref], draft: true)
@@ -171,7 +239,7 @@ struct ResultPage: View {
     var body: some View {
         PaperScroll {
             HStack {
-                Text(item.title).serif(24)
+                Text(mathLabel: item.title).serif(24)
                 Spacer()
                 Button("Export…") { desk.panel = .export(item) }
             }
