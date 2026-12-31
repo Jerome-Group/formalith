@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Lesson costs and Codex usage · Formalith</title>
+  <meta name="description" content="Compare three lesson profiles on six undergraduate questions and estimate how far your Codex allowance will go using your own usage meter.">
+  <link rel="canonical" href="https://jerome-group.github.io/formalith/usage.html">
+  <link rel="icon" type="image/png" href="assets/icon.png">
+  <link rel="apple-touch-icon" href="assets/icon.png">
+  <meta name="robots" content="max-image-preview:large">
+  <link rel="stylesheet" href="site.css">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Lesson costs and Codex usage · Formalith">
+  <meta property="og:description" content="Compare three lesson profiles on six undergraduate questions and estimate how far your Codex allowance will go using your own usage meter.">
+  <meta property="og:url" content="https://jerome-group.github.io/formalith/usage.html">
+  <meta property="og:site_name" content="Formalith">
+  <meta property="og:image" content="https://jerome-group.github.io/formalith/assets/social.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Formalith, a mathematics workspace for Mac, iPad and iPhone">
+  <meta name="twitter:card" content="summary_large_image">
+  <script defer src="usage.js"></script>
+</head>
+<body>
+<a href="#main" class="skip">Skip to content</a>
+<header>
+  <a class="brand" href="./"><img alt="" width="34" height="34" src="assets/icon.png">Formalith</a>
+  <nav aria-label="Main">
+    <a href="./#tour">Tour</a>
+    <a href="usage.html" aria-current="page">Usage</a>
+    <a href="https://github.com/Jerome-Group/formalith">GitHub ↗</a>
+  </nav>
+</header>
+<main id="main">
+  <div class="usage">
+    <p class="eyebrow">Usage guide · 31 December 2026</p>
+    <h1>What does a lesson cost?</h1>
+    <p class="lead">We tried the same six undergraduate questions on three profiles. Here’s what each set of six would cost at standard API rates. Subscription usage is measured separately.</p>
+    <div class="chart" aria-label="API equivalent in US dollars for six questions">
+      <div><strong>Light</strong> Luna, max <span>$0.01090</span><i style="--pct:3.64%"></i></div>
+      <div><strong>Balanced</strong> Sol, medium <span>$0.07291</span><i style="--pct:24.36%"></i></div>
+      <div><strong>Deep</strong> Astra, medium <span>$0.29931</span><i style="--pct:100%"></i></div>
+    </div>
+    <p>In this small test, Light met all four mathematical checks on four questions, Balanced on five and Deep on six. These examples helped tune the prompts. <a href="https://github.com/Jerome-Group/formalith/blob/main/docs/usage.md">See the method and limitations ↗</a></p>
+    <section class="estimator" aria-labelledby="estimator-heading" hidden>
+      <h2 id="estimator-heading">Estimate your allowance</h2>
+      <p>Use a batch of similar questions from one profile. This calculator runs on your device. Your entries stay here.</p>
+      <div class="fields">
+        <label>Plan<select id="plan">
+          <option>Plus</option><option>Pro 100</option><option>Pro 200</option><option>Pro 500</option>
+        </select></label>
+        <label>Profile<select id="profile">
+          <option>Light</option><option selected>Balanced</option><option>Deep</option>
+        </select></label>
+        <label>Questions<input id="questions" type="number" min="1" max="1000000" inputmode="numeric" value="6"></label>
+      </div>
+      <p id="equivalent" aria-live="polite"></p>
+      <p id="guide"></p>
+      <h3>How many more questions?</h3>
+      <p>Check remaining percentages in Usage → Limits before and after the batch. Leave a row blank if your plan doesn’t show it. Other activity or a reset will distort the estimate.</p>
+      <div class="meters">
+        <span></span><span>Before</span><span>After</span>
+        <strong>Week</strong>
+        <input aria-label="Week remaining before, percent" id="week-start" type="number" min="0" max="100" step="any" placeholder="%" inputmode="decimal">
+        <input aria-label="Week remaining after, percent" id="week-end" type="number" min="0" max="100" step="any" placeholder="%" inputmode="decimal">
+        <output id="week"></output>
+        <strong data-plus>5 hours</strong>
+        <input data-plus aria-label="Five hours remaining before, percent" id="hours-start" type="number" min="0" max="100" step="any" placeholder="%" inputmode="decimal">
+        <input data-plus aria-label="Five hours remaining after, percent" id="hours-end" type="number" min="0" max="100" step="any" placeholder="%" inputmode="decimal">
+        <output data-plus id="hours"></output>
+      </div>
+      <p class="fine">We multiply the number of questions by the remaining percentage, then divide by the percentage points used. Rounded meters make small samples noisy. If two windows apply, the smaller estimate binds first.</p>
+    </section>
+    <noscript>Enable JavaScript to use the optional allowance calculator.</noscript>
+    <p>Plus can have both weekly and five-hour limits. Pro 100, 200 and 500 have different weekly allowances. Specific features may have additional limits. Check your account for actual availability.</p>
+    <p class="links"><a href="https://developers.openai.com/codex/pricing/">Codex ranges ↗</a> · <a href="https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers">Pro plans ↗</a> · <a href="https://developers.openai.com/api/docs/pricing/">API rates ↗</a></p>
+  </div>
+</main>
+<footer>
+  <span>Formalith</span>
+  <a href="https://github.com/Jerome-Group/formalith/blob/main/docs/workbench.md">Guide</a>
+  <a href="https://github.com/Jerome-Group/formalith/blob/main/Mobile/README.md">Mobile setup</a>
+  <a href="https://github.com/Jerome-Group/formalith">Source ↗</a>
+</footer>
+</body>
+</html>
