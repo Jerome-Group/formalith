@@ -4,6 +4,17 @@ import XCTest
 @testable import Formalith
 
 final class ProjectTemplateTests: XCTestCase {
+    func testNotebookMathIsTypesetWithoutRewrappingMarkdownOrRunningOutput() {
+        let half = "$$\n\\frac{1}{2}\n$$"
+        for tex in [#"\frac{1}{2}"#, #"\(\frac{1}{2}\)"#, "$\\frac{1}{2}$", #"\[\frac{1}{2}\]"#, half] {
+            XCTAssertEqual(NotebookDocument.formattedOutput(["text/latex": tex, "text/plain": "1/2"]), half)
+        }
+        XCTAssertEqual(NotebookDocument.formattedOutput(["text/latex": ["a", "+b"]]), "$$\na+b\n$$")
+        XCTAssertEqual(NotebookDocument.formattedOutput(["text/markdown": ["**Proof.**\n", "$x$"]]), "**Proof.**\n$x$")
+        XCTAssertNil(NotebookDocument.formattedOutput(["text/html": "<p>Hello</p>", "text/plain": "Hello"]))
+        XCTAssertNil(NotebookDocument.formattedOutput(["text/latex": "   "]))
+    }
+
     func testChoicesAreDeterministicAndBoundToTheProjectType() throws {
         for kind in Kind.allCases {
             guard let language = kind.projectLanguage else { continue }

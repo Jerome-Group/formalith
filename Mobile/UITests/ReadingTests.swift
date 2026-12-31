@@ -59,6 +59,16 @@ final class ReadingTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Question saved in Chats"].waitForExistence(timeout: 8))
     }
 
+    func testNotebookSourceAndCells() {
+        let app = open("open-notebook", audit: true)
+        XCTAssertTrue(app.buttons["Cells"].waitForExistence(timeout: 12))
+        XCTAssertFalse(app.buttons["Copy source"].exists)
+        tap("Source", in: app)
+        XCTAssertTrue(app.buttons["Copy source"].waitForExistence(timeout: 4))
+        tap("Cells", in: app)
+        XCTAssertFalse(app.buttons["Copy source"].exists)
+    }
+
     func testCitedPageAndBackPreserveTheConversation() {
         let app = open("beside")
         if app.frame.width >= 820 {

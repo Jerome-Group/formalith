@@ -207,6 +207,9 @@ private struct MathWeb: UIViewRepresentable {
             MathPart(#"\frac{|G|}{|G_x|}"#, role: .equation),
             MathPart("<script>window.unexpected = true</script>")
         ]
+        let sample = try NotebookDocument(#"""
+        {"nbformat":4,"cells":[{"cell_type":"code","source":"3/4","outputs":[{"data":{"text/plain":"plain fallback","text/latex":"$\\frac{3}{4}$"}}]}]}
+        """#)
         var symbolsShown = [String]()
         coordinator.notation = Binding(get: { nil }, set: { if let value = $0 { symbolsShown.append(value.name) } })
         let config = WKWebViewConfiguration()
@@ -263,6 +266,13 @@ private struct MathWeb: UIViewRepresentable {
         guard preview as? [Int] == [2, 1, 0] else {
             throw Problem.message("Passage questions must show both the inline formula and the complete display equation.")
         }
+        let cells = try JSONSerialization.jsonObject(with: Codec.encode(sample.readingParts))
+        let output = try await web.callAsyncJavaScript("""
+        formalithRender(cells, 16, null);
+        return document.querySelectorAll(".katex-display .mfrac").length === 1 &&
+            !document.body.innerText.includes("plain fallback") && !document.querySelector(".katex-error");
+        """, arguments: ["cells": cells], in: nil, contentWorld: .page)
+        guard output as? Bool == true else { throw Problem.message("Notebook output did not typeset the saved fraction.") }
         let symbols = try await web.callAsyncJavaScript(#"""
         formalithRender([{text: "$x \\in G$, $\\epsilon \\to 0$."}], 16, null);
         const symbols = [...document.querySelectorAll(".katex-html [data-notation]")];
