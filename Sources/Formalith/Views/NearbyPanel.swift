@@ -85,9 +85,13 @@ private struct PairingDetails: View {
 }
 
 extension NearbySession {
+    var pairingImage: CGImage? { code.pairingImage }
+}
+
+extension String {
     var pairingImage: CGImage? {
         let filter = CIFilter.qrCodeGenerator()
-        filter.message = Data(code.utf8)
+        filter.message = Data(utf8)
         guard let image = filter.outputImage else { return nil }
         let area = image.extent.insetBy(dx: -4, dy: -4)
         let padded = image.composited(over: CIImage(color: .white).cropped(to: area))
