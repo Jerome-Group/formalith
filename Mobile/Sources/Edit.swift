@@ -7,10 +7,22 @@ struct EditRecord: View {
     @State private var tags: String
     @State private var showDiscard = false
     @State private var error: String?
+    @State private var question = ""
+    @State private var abstract = ""
+    @State private var introduction = ""
+    @State private var author = ""
+    @State private var template: ProjectTemplate?
+    @State private var pendingTemplate: ProjectTemplate?
+    private let newProject: Project.Kind?
+    private var newPaper: Bool { newProject == .manuscript }
     private let original: RecordDraft
 
     init(draft: RecordDraft) {
         original = draft
+        if draft.base == nil, draft.heads == nil, let project = draft.record.content.project,
+           project == Project.starter(project.language, title: "") {
+            newProject = project.language
+        } else { newProject = nil }
         _draft = State(initialValue: draft)
         _tags = State(initialValue: draft.record.tags.joined(separator: ", "))
     }
@@ -21,13 +33,30 @@ struct EditRecord: View {
                 if let error {
                     Section { Text(error).foregroundStyle(.red).textSelection(.enabled) }
                 }
-                Section("Record") {
-                    TextField("Title", text: $draft.record.title)
+                Section {
+                    TextField(draft.record.kind == .goal ? "What do you want to understand?" : "Title", text: $draft.record.title, axis: .vertical)
+                        .lineLimit(1...4)
+                    if newPaper { TextField("Author · optional", text: $author) }
                     TextField("Tags, separated by commas", text: $tags)
                         .textInputAutocapitalization(.never)
+                } footer: {
+                    if draft.base == nil {
+                        switch draft.record.kind {
+                        case .goal: Text("A goal brings your reading path, chats and notes together. You can file it under a subject.")
+                        case .subject: Text("Subjects group related work. Choose a parent subject to make a subfield.")
+                        case .manuscript: Text("Use LaTeX in either section. Open the manuscript on Mac to build its PDF.")
+                        default: EmptyView()
+                        }
+                    }
                 }
+                if let newProject {
+                    StarterPicker(language: newProject, selection: Binding(get: { template }, set: { option in
+                        if let option { choose(option, language: newProject) }
+                    }))
+                }
+                if draft.record.kind == .goal { filing }
                 fields
-                filing
+                if draft.record.kind != .goal { filing }
             }
             .scrollContentBackground(.hidden)
             .background(Theme.paper)
@@ -49,13 +78,50 @@ struct EditRecord: View {
             }
         }
         .interactiveDismissDisabled(changed)
+        .confirmationDialog("Replace your unsaved code with this template?", isPresented: Binding(
+            get: { pendingTemplate != nil }, set: { if !$0 { pendingTemplate = nil } }
+        ), presenting: pendingTemplate) { choice in
+            Button("Replace code", role: .destructive) {
+                if let newProject { choose(choice, language: newProject, confirmed: true) }
+            }
+            Button("Keep editing", role: .cancel) { pendingTemplate = nil }
+        }
     }
 
-    private var changed: Bool { draft.record != original.record || tags != original.record.tags.joined(separator: ", ") }
+    private func choose(_ choice: ProjectTemplate, language: Project.Kind, confirmed: Bool = false) {
+        let previous = template ?? language.starters[0]
+        guard previous != choice else { return }
+        do {
+            if language != .manuscript {
+                let before = try previous.make(language, title: "")
+                guard confirmed || draft.record.content.project == before else {
+                    pendingTemplate = choice
+                    return
+                }
+                draft.record.content = .project(try choice.make(language, title: ""))
+            }
+            template = choice
+        } catch { self.error = error.localizedDescription }
+    }
+
+    private var changed: Bool {
+        draft.record != original.record || abstract.nonempty != nil || introduction.nonempty != nil ||
+            author.nonempty != nil || question.nonempty != nil || tags != original.record.tags.joined(separator: ", ")
+    }
 
     private func save() {
         var record = draft.record
+        if let text = question.nonempty, case .conversation(var chat) = record.content {
+            chat.turns.append(Turn(mode: chat.mode, question: text, status: .finished, chatID: record.id))
+            record.content = .conversation(chat)
+        }
         record.title = record.title.trimmed
+        if newPaper {
+            do {
+                record.content = .project(try (template ?? .formalith).make(.manuscript, title: record.title,
+                    author: author, abstract: abstract, introduction: introduction))
+            } catch { self.error = error.localizedDescription; return }
+        }
         record.tags = Array(Set(tags.split(separator: ",").compactMap { String($0).nonempty })).sorted()
         if draft.heads == nil, draft.base != nil, record == original.record { dismiss(); return }
         Task {
@@ -78,14 +144,21 @@ struct EditRecord: View {
             NoteFields(note: value)
         case .goal(let goal):
             let value = lens(goal, wrap: Content.goal) { if case .goal(let value) = $0 { value } else { nil } }
-            GoalFields(goal: value, nested: workspace.state.records(.goal).filter { $0.id != draft.record.id },
+            GoalFields(goal: value, nested: workspace.state.records(.goal).filter { !workspace.state.ancestry($0.id).contains(draft.record.id) },
                        sources: workspace.state.records(.source))
+        case .project where newPaper:
+            Section("Abstract · optional") {
+                LongField("State the problem, method and result.", $abstract)
+            }
+            Section("Introduction") {
+                LongField("Begin with a question or example.", $introduction)
+            }
         case .project(let project):
             let value = lens(project, wrap: Content.project) { if case .project(let value) = $0 { value } else { nil } }
             ProjectFields(project: value)
         case .conversation(let chat):
             let value = lens(chat, wrap: Content.conversation) { if case .conversation(let value) = $0 { value } else { nil } }
-            DialogueFields(chat: value)
+            DialogueFields(chat: value, question: $question)
         case .annotation(let mark):
             let value = lens(mark, wrap: Content.annotation) { if case .annotation(let value) = $0 { value } else { nil } }
             Section("Annotation") {
@@ -304,7 +377,7 @@ private struct GoalFields: View {
 
 private struct DialogueFields: View {
     @Binding var chat: Dialogue
-    @State private var question = ""
+    @Binding var question: String
 
     var body: some View {
         Section {
@@ -314,11 +387,6 @@ private struct DialogueFields: View {
             if let turn = chat.turns.last { Subtitle("Last saved question: " + turn.question.clipped(110)) }
             LongField("Question for next time", $question)
             DictationButton(draft: $question)
-            Button("Add question to conversation", systemImage: "plus") {
-                guard let text = question.nonempty else { return }
-                chat.turns.append(Turn(mode: chat.mode, question: text, status: .finished))
-                question = ""
-            }.disabled(question.nonempty == nil)
         } header: {
             Text("Conversation")
         } footer: {

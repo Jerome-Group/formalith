@@ -8,6 +8,7 @@ struct FilePanel: View {
     @ObservedObject var session: ProjectSession
     @State private var name = ""
     @State private var rename: String?
+    @State private var template: ProjectTemplate?
     @State private var removing: String?
     @State private var issue = ""
     var body: some View {
@@ -18,7 +19,7 @@ struct FilePanel: View {
                 LazyVStack(spacing: 6) {
                     ForEach(project.files.keys.sorted(), id: \.self) { file in
                         HStack {
-                            Button { session.path = file; session.showing = .source; dismiss() } label: {
+                            Button { session.showFile(file); dismiss() } label: {
                                 Label(file, systemImage: project.files[file]?.text == nil ? "photo" : "doc.text").lineLimit(1)
                             }.buttonStyle(.plain)
                             Spacer()
@@ -35,6 +36,7 @@ struct FilePanel: View {
                 }
             }.frame(height: 240)
             if let rename { Text("Renaming " + rename).font(.caption) }
+            else { NewFilePicker(path: name, selection: $template) }
             HStack {
                 TextField("Relative path, e.g. sections/lemma.tex", text: $name).field().onSubmit { save() }
                 if rename != nil { Button("Cancel") { rename = nil; name = "" } }
@@ -62,10 +64,10 @@ struct FilePanel: View {
         do {
             var next = project
             if let rename { try next.move(rename, to: filename) }
-            else { try next.addText(filename) }
+            else { try next.addText(filename, content: ProjectTemplate.newFile(at: filename, selection: template)) }
             project = next
-            session.path = filename
-            session.showing = .source
+            session.showFile(filename)
+            template = nil
             name = ""
             rename = nil
             issue = ""

@@ -299,7 +299,7 @@ struct EditorSurface: NSViewRepresentable {
     var onRun: (() -> Void)?
     var passageAction: ((PassageAction, String, Int, String) -> Void)?
 
-    @AppStorage("editor.local") private var localCode = true
+    @AppStorage(StudyPreference.localCode.rawValue) private var localCode = true
 
     func makeCoordinator() -> Delegate { Delegate(self) }
 
