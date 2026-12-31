@@ -28,15 +28,17 @@ public struct ProviderCatalog: Codable, Equatable, Sendable {
 }
 
 public struct ProviderChoice: Equatable, Sendable {
+    public static let codexPreference = (model: "gpt-6.2-sol", effort: "medium")
+
     public let model: ProviderModel
     public let effort: String?
 
     public static func codex(in catalog: [ProviderModel], model: String?, effort: String?) throws -> Self {
-        let preferred = catalog.first { $0.id == "gpt-6.2-sol" && $0.efforts.contains("medium") }
+        let preferred = catalog.first { $0.id == codexPreference.model && $0.efforts.contains(codexPreference.effort) }
         let inherited = preferred ?? catalog.first(where: \.isDefault)
         guard let choice = model.map({ id in catalog.first { $0.id == id } }) ?? inherited,
               effort.map({ choice.efforts.contains($0) }) ?? true else { throw ProviderError.modelRejected }
-        let selected = effort ?? (model == nil && choice.id == preferred?.id ? "medium" : choice.defaultEffort)
+        let selected = effort ?? (model == nil && choice.id == preferred?.id ? codexPreference.effort : choice.defaultEffort)
         return Self(model: choice, effort: selected)
     }
 }

@@ -4,6 +4,36 @@ import Providers
 @testable import Formalith
 
 final class ModelSelectionTests: XCTestCase {
+    func testProfilesSelectOnlyUnpinnedSubscriptionModels() {
+        var options = AgentOptions()
+        XCTAssertEqual(options.main, ModelPick())
+        options.profile = .light
+        XCTAssertEqual(options.main, ModelPick(model: "gpt-6-luna", effort: "max"))
+        options.profile = .deep
+        options.effort = "low"
+        XCTAssertEqual(options.main, ModelPick(model: "gpt-6.3-astra", effort: "low"))
+        options.route = .openAICompatible(.openAI)
+        XCTAssertEqual(options.main, ModelPick(effort: "low"))
+        options.route = .codexChatGPT
+        options.main = ModelPick(model: "my-model", effort: "high")
+        XCTAssertEqual(options.main, ModelPick(model: "my-model", effort: "high"))
+    }
+
+    func testDisplayRetainsChoiceDuringRefreshAndMatchesProviderWhenAvailable() throws {
+        let initial = ModelPick()
+        XCTAssertEqual(initial.effective(in: [], route: .codexChatGPT).label, "gpt-6.2-sol · medium")
+        XCTAssertNil(initial.model)
+        XCTAssertNil(initial.effective(in: [], route: .openAICompatible(.openAI)).model)
+        let explicit = ModelPick(model: "chosen", effort: "high")
+        XCTAssertEqual(explicit.effective(in: [], route: .codexChatGPT), explicit)
+        let data = #"[{"id":"from-account","displayName":"Account","efforts":["low"],"defaultEffort":"low","isDefault":true}]"#
+        let catalog = try JSONDecoder().decode([ProviderModel].self, from: Data(data.utf8))
+        let actual = try ProviderChoice.codex(in: catalog, model: nil, effort: nil)
+        let visible = initial.effective(in: catalog, route: .codexChatGPT)
+        XCTAssertEqual(visible, ModelPick(model: actual.model.id, effort: actual.effort))
+        XCTAssertEqual(explicit.effective(in: catalog, route: .codexChatGPT), explicit)
+    }
+
     func testResolutionIsLocalToChatProjectGoalWorkspaceAndProvider() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -46,7 +76,10 @@ final class ModelSelectionTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         var options = AgentOptions(suggestionsModel: "gpt-6-luna", suggestionEffort: "low")
-        XCTAssertEqual(options.forWriting(defaults).suggestions, ModelPick(model: "gpt-6.2-sol", effort: "low"))
+        for profile in MathProfile.allCases {
+            options.profile = profile
+            XCTAssertEqual(options.forWriting(defaults).suggestions, MathProfile.routine)
+        }
         defaults.set("custom", forKey: "editor.model")
         defaults.set("high", forKey: "editor.effort")
         var editor = options.forWriting(defaults)

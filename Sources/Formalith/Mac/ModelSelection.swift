@@ -7,8 +7,12 @@ struct ModelPick: Codable, Equatable, Sendable {
     var effort: String?
 
     func effective(in catalog: [ProviderModel], route: ProviderRoute) -> Self {
-        if route == .codexChatGPT,
-           let choice = try? ProviderChoice.codex(in: catalog, model: model, effort: effort) {
+        guard route == .codexChatGPT else { return self }
+        if catalog.isEmpty, model == nil {
+            let preferred = ProviderChoice.codexPreference
+            return ModelPick(model: preferred.model, effort: effort ?? preferred.effort)
+        }
+        if let choice = try? ProviderChoice.codex(in: catalog, model: model, effort: effort) {
             return ModelPick(model: choice.model.id, effort: choice.effort)
         }
         return self
@@ -56,7 +60,14 @@ struct ModelSettings {
 
 extension AgentOptions {
     var main: ModelPick {
-        get { ModelPick(model: model, effort: effort) }
+        get {
+            if route == .codexChatGPT && model == nil {
+                var pick = profile.choice
+                if let effort { pick.effort = effort }
+                return pick
+            }
+            return ModelPick(model: model, effort: effort)
+        }
         set { model = newValue.model; effort = newValue.effort }
     }
 
@@ -67,7 +78,7 @@ extension AgentOptions {
     func forWriting(_ defaults: UserDefaults = .standard) -> Self {
         guard route == .codexChatGPT else { return self }
         var settings = self
-        settings.suggestionsModel = defaults.string(forKey: "editor.model")?.nonempty ?? "gpt-6.2-sol"
+        settings.suggestionsModel = defaults.string(forKey: "editor.model")?.nonempty ?? MathProfile.routine.model
         settings.suggestionEffort = (defaults.string(forKey: "editor.effort") ?? "low").nonempty
         return settings
     }

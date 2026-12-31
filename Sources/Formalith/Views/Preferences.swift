@@ -158,6 +158,7 @@ private struct ProviderSettings: View {
     @EnvironmentObject var desk: Desk
     @AppStorage("agent.useAPI") private var api = false
     @AppStorage("agent.endpoint") private var address = "https://api.openai.com/v1"
+    @AppStorage(MathProfile.key) private var profile = MathProfile.balanced
     @AppStorage("agent.model") private var model = ""
     @AppStorage("agent.apiModel") private var apiModel = ""
     @AppStorage("agent.suggestions") private var suggestions = ""
@@ -192,8 +193,13 @@ private struct ProviderSettings: View {
             }
             let route = AgentOptions.load().route
             let models = route == account.route ? account.catalog?.models ?? [] : []
-            let main = ModelPick(model: (api ? apiModel : model).nonempty, effort: api ? nil : effort.nonempty)
-            let preview = ModelPick(model: api ? apiSuggestions.nonempty ?? apiModel.nonempty : suggestions.nonempty ?? "gpt-6-luna",
+            if !api {
+                MathProfilePicker(profile: $profile, pinned: model.nonempty != nil || effort.nonempty != nil)
+                Text("Profiles choose the mathematical model.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            let main = AgentOptions.load().main
+            let preview = ModelPick(model: api ? apiSuggestions.nonempty ?? apiModel.nonempty : suggestions.nonempty ?? MathProfile.routine.model,
                                     effort: api ? nil : suggestionEffort.nonempty)
             HStack {
                 Text("Main").frame(width: 95, alignment: .leading)
@@ -224,20 +230,20 @@ private struct ProviderSettings: View {
             } else {
                 HStack {
                     Text("Writing").frame(width: 95, alignment: .leading)
-                    let pick = ModelPick(model: writing.nonempty ?? "gpt-6.2-sol", effort: writingEffort.nonempty)
+                    let pick = ModelPick(model: writing.nonempty ?? MathProfile.routine.model, effort: writingEffort.nonempty)
                     ModelControls(label: "Writing", choice: pick.effective(in: models, route: route), models: models) {
                         writing = $0.model ?? ""
                         writingEffort = $0.effort ?? ""
                     }
                     Button("Reset") { writing = ""; writingEffort = "low" }.accessibilityLabel("Reset writing")
                 }
-                Text("Main resets to gpt-6.2-sol at medium when available, otherwise your Codex default. Chat choices override project, goal and device choices. Draft refinements use Luna low by default. Editor insertions use Sol low.")
+                Text("Reset Main to follow the profile. A model pinned to a chat takes priority over its project, then its goal and this Mac. Draft refinements and writing completions have separate defaults.")
                 Toggle("Refine draft suggestions with Codex after a pause", isOn: $predictions)
                 Text("By default, chat suggestions stay on this Mac. Refinement sends the draft, mode and up to two relevant titles. Hint requests stay local until you send them. Suggestions never run tools.")
             }
             HStack {
                 Button("Refresh models") { account.refresh(force: true) }
-                Button("Usage") { desk.panel = .usage(nil) }
+                if desk.library != nil { Button("Usage") { desk.panel = .usage(nil) } }
                 if account.loading { ProgressView().controlSize(.small) }
                 else if !models.isEmpty { Text("\(models.count) models available").foregroundStyle(.secondary) }
             }
