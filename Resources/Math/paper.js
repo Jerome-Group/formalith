@@ -1,10 +1,25 @@
 "use strict";
 const paper = document.getElementById("paper");
 const bridge = (name, value) => window.webkit.messageHandlers.paper.postMessage({ name, value });
+window.previewCitation = (button, text) => {
+  if (!button) return bridge("hidePreview", null);
+  const {x, y, width, height} = button.getBoundingClientRect();
+  bridge("preview", { id: button.closest("section").dataset.id || "", text, x, y, width, height });
+};
+paper.addEventListener("pointerover", event => {
+  const item = event.target.closest("[data-notation]");
+  if (!item || item.contains(event.relatedTarget)) return;
+  const {x, y, width, height} = item.getBoundingClientRect();
+  bridge("preview", {symbol: item.textContent, name: item.dataset.notation, x, y, width, height});
+});
+paper.addEventListener("pointerout", event => {
+  const item = event.target.closest("[data-notation]");
+  if (item && !item.contains(event.relatedTarget)) bridge("hidePreview", null);
+});
 function measure() {
   bridge("height", Math.ceil(paper.getBoundingClientRect().height));
 }
-function render(sections, size, reading, current) {
+function render(sections, size, reading, current, lesson = false) {
   paper.style.fontSize = size + "px";
   paper.classList.toggle("reading", reading);
   const existing = new Map(Array.from(paper.children, (item, index) => [item.dataset.id || index, item]));
@@ -14,13 +29,22 @@ function render(sections, size, reading, current) {
     const item = existing.get(key || index) || document.createElement("section");
     if (key) item.dataset.id = key;
     existing.delete(key || index);
-    const signature = JSON.stringify([links, role]);
+    item.classList.toggle("lesson", lesson);
+    const signature = JSON.stringify([links, role, lesson]);
     if (item.source !== source || item.signature !== signature) {
       item.signature = signature;
       item.source = source;
       item.replaceChildren(mathBlock(source, role));
       linkCitations(item, links, text => bridge("citation", { id: key, text }));
-      for (const math of item.querySelectorAll(".katex")) math.title = "Option-click to copy LaTeX";
+      if (lesson) lessonOutline(item, source, heading => {
+        const rect = heading.getBoundingClientRect();
+        bridge("reveal", {y: rect.top, height: rect.height + 70});
+      });
+      for (const math of item.querySelectorAll(".katex")) {
+        const source = math.querySelector("annotation")?.textContent;
+        math.title = (source ? source + "\n" : "") + "Option-click to copy LaTeX";
+      }
+      nameSymbols(item);
     }
     item.classList.toggle("current", !!key && current === key);
     if (current && key === current && previous !== current && (previous || index > 0)) target = item;

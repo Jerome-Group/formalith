@@ -41,3 +41,47 @@ main .citation-status { font: 500 .83em/1.32 system-ui; }
 }
 .citation-group { display: inline-block; max-width: 100%; }
 .citation-group button.citation { max-width: 100%; }
+
+.lesson {
+  --topic: light-dark(#086959, #80d9c1);
+  --wash: light-dark(#eef6f4, #20302e);
+  --edge: light-dark(#dfe2e6, #35373c);
+  font-family: "New York", "Iowan Old Style", Georgia, serif;
+  line-height: 1.62;
+}
+.lesson .prose > p + p { margin-top: .9em; }
+main .lesson .prose :is(h1,h2,h3,h4) {
+  font: 620 1.13em/1.3 -apple-system, sans-serif;
+  letter-spacing: -.012em; margin-block: 1.6em .55em; text-wrap: pretty; scroll-margin-top: 18px;
+}
+main .lesson .prose :is(h1,h2,h3,h4):first-child { margin-top: 0; }
+main .lesson .prose :is(h1,h2) { font-size: 1.26em; }
+.lesson .prose .Takeaway { padding-block: .45em; margin-top: 1.05em; border-top: 1px solid var(--edge); }
+.lesson .prose :is(.Key-observation,.Key-idea,.Why-it-works,.Takeaway) .statement-name { color: inherit; }
+.lesson .prose :is(.Definition,.Theorem,.Lemma,.Proposition,.Corollary,.Assumption,.Notation,blockquote) {
+  border-inline-start: 3px solid var(--topic); border-radius: 0 8px 8px 0;
+  background: var(--wash); margin: 1em 0; padding: .65em .95em; color: inherit; font-style: normal;
+}
+.lesson .statement-name { color: var(--topic); font: 650 .92em/1.42 -apple-system, sans-serif; }
+.lesson .prose blockquote > :first-child { margin-top: 0; }
+.lesson .prose blockquote > :last-child { margin-bottom: 0; }
+.lesson .prose > .katex-display { margin-block: .8em; padding-block: .5em; }
+.lesson .prose th { background: var(--wash); font: 600 .93em/1.4 -apple-system, sans-serif; }
+.lesson .prose :is(th,td) { padding: .5em .75em; text-align: start; }
+.lesson .prose li::marker { color: var(--topic); }
+.lesson .prose li + li { margin-top: .68em; }
+.katex-html [data-notation] { cursor: help; }
+.katex-html [data-notation]:hover { background: var(--tint); color: var(--accent); }
+.lesson-outline {
+  margin-block: .3em 1.4em; color: var(--topic);
+  font: 550 max(.9em, 12px)/1.5 -apple-system, sans-serif; user-select: none;
+}
+.lesson-outline summary { cursor: pointer; padding: .3em 0; }
+.lesson-outline button {
+  display: block; background: transparent; border: none; padding: .42em 1em; font: inherit; font-weight: 450;
+  text-align: left; color: inherit; cursor: pointer; width: 100%; overflow-wrap: anywhere; border-radius: 6px;
+}
+.lesson-outline button:hover { background: var(--wash); }
+@media (pointer: coarse) {
+  .lesson-outline :is(summary, button) { box-sizing: border-box; min-height: 44px; padding-block: 10px; }
+}

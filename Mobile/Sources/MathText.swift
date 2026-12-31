@@ -11,6 +11,9 @@ struct MathPart: Encodable, Equatable {
     var outcomes: [ReadingCitation] = []
     var grouped = 0
     var question: String?
+    var lesson: Bool?
+    var submittedExcerpt: String?
+    var directions: [String]?
     var stamp: String?
     var usage: String?
     var total: String?
@@ -30,11 +33,26 @@ struct MathPart: Encodable, Equatable {
         return part
     }
 
+    mutating func appendReadings(_ references: [Reference], in state: LibraryState) {
+        for reference in references where !(links + outcomes).contains(where: { $0.target.resolved == reference }) {
+            let source = state.current[reference.record]
+            let name = source?.revision == reference.revision ? source?.caption(for: reference) : nil
+            let label = name ?? reference.locator.nonempty ?? "Cited version"
+            let link = InlineLink(text: label, label: label, targets: [reference])
+            outcomes.insert(ReadingCitation(link, in: state), at: 0)
+        }
+    }
+
     init(_ text: String, role: Block.Role = .paragraph, label: String? = nil, id: UUID? = nil) {
         self.text = text
         self.role = role.rawValue
         self.label = label
         self.id = id?.uuidString
+    }
+
+    init(lesson: String) {
+        self.init(lesson)
+        self.lesson = true
     }
 
     init(_ block: Block) {
@@ -48,11 +66,20 @@ struct MathSelection: Equatable {
     let quote: String
 }
 
+private struct SymbolNote: Identifiable {
+    let id = UUID()
+    let symbol: String
+    let name: String
+    let point: UnitPoint
+}
+
 struct MathText: View {
+    @State private var notation: SymbolNote?
     let parts: [MathPart]
     var anchor: UUID?
     var open: ((InlineLink) -> Void)?
     var select: ((MathSelection?) -> Void)?
+    var followUp: ((UUID, String) -> Void)?
     var article: StudyArticle?
     var outline: ReadingOutline?
     @AppStorage("readingTextStep") private var step = 0
@@ -64,7 +91,7 @@ struct MathText: View {
     init(_ text: String) { self.parts = [MathPart(text)] }
     init(parts: [MathPart], anchor: UUID? = nil, article: StudyArticle? = nil, outline: ReadingOutline? = nil,
          open: ((InlineLink) -> Void)? = nil,
-         select: ((MathSelection?) -> Void)? = nil) {
+         select: ((MathSelection?) -> Void)? = nil, followUp: ((UUID, String) -> Void)? = nil) {
         var markers = CitationMarkers()
         self.parts = parts.map { part in
             var copy = part
@@ -76,14 +103,22 @@ struct MathText: View {
         self.anchor = anchor
         self.open = open
         self.select = select
+        self.followUp = followUp
     }
 
     var body: some View {
         if !failed, Bundle.main.url(forResource: "reader", withExtension: "html", subdirectory: "Math") != nil {
             MathWeb(parts: parts, size: size, anchor: anchor, open: open, select: select,
-                    height: $height, failed: $failed, article: article, outline: outline)
+                    followUp: followUp, height: $height, failed: $failed, notation: $notation, article: article, outline: outline)
                 .frame(height: article == nil ? max(height, 26) : nil)
                 .frame(maxWidth: .infinity, maxHeight: article == nil ? nil : .infinity)
+                .popover(item: $notation, attachmentAnchor: .point(notation?.point ?? .center)) { note in
+                    HStack(spacing: 13) {
+                        Text(verbatim: note.symbol).font(.title)
+                        Text(verbatim: note.name).font(.callout.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding().presentationCompactAdaptation(.popover)
+                }
                 .overlay {
                     if article != nil && outline?.items.isEmpty == true {
                         ProgressView("Opening text").padding().allowsHitTesting(false)
@@ -112,8 +147,10 @@ private struct MathWeb: UIViewRepresentable {
     let anchor: UUID?
     let open: ((InlineLink) -> Void)?
     let select: ((MathSelection?) -> Void)?
+    let followUp: ((UUID, String) -> Void)?
     @Binding var height: CGFloat
     @Binding var failed: Bool
+    @Binding var notation: SymbolNote?
     let article: StudyArticle?
     let outline: ReadingOutline?
 
@@ -127,6 +164,7 @@ private struct MathWeb: UIViewRepresentable {
         configuration.websiteDataStore = Self.storage
         configuration.userContentController.add(coordinator, name: article == nil ? "size" : "outline")
         configuration.userContentController.add(coordinator, name: "citation")
+        configuration.userContentController.add(coordinator, name: "notation")
         if select != nil { configuration.userContentController.add(coordinator, name: "passage") }
         let web = WKWebView(frame: .zero, configuration: configuration)
         web.navigationDelegate = coordinator
@@ -146,7 +184,9 @@ private struct MathWeb: UIViewRepresentable {
         let coordinator = context.coordinator
         coordinator.height = $height
         coordinator.failed = $failed
+        coordinator.notation = $notation
         coordinator.select = select
+        coordinator.followUp = followUp
         coordinator.open = open
         coordinator.outline = outline
         if coordinator.parts != parts || coordinator.size != size || coordinator.anchor != anchor || coordinator.article != article {
@@ -167,7 +207,12 @@ private struct MathWeb: UIViewRepresentable {
             MathPart(#"\frac{|G|}{|G_x|}"#, role: .equation),
             MathPart("<script>window.unexpected = true</script>")
         ]
-        let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 200))
+        var symbolsShown = [String]()
+        coordinator.notation = Binding(get: { nil }, set: { if let value = $0 { symbolsShown.append(value.name) } })
+        let config = WKWebViewConfiguration()
+        config.userContentController.add(coordinator, name: "notation")
+        let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 200), configuration: config)
+        defer { config.userContentController.removeScriptMessageHandler(forName: "notation") }
         web.navigationDelegate = coordinator
         guard let url = Bundle.main.url(forResource: "reader", withExtension: "html", subdirectory: "Math") else {
             throw Problem.message("Offline renderer is missing.")
@@ -209,6 +254,35 @@ private struct MathWeb: UIViewRepresentable {
         let excerpt = await reader.excerpt()
         guard excerpt.contains("stabilizer"), excerpt.contains("$G_x$"), excerpt.contains(#"\frac{|G|}{|G_x|}"#) else {
             throw Problem.message("The reading preview lost text or did not preserve TeX.")
+        }
+        let preview = try await web.callAsyncJavaScript("""
+        formalithRender([{text: text}], 16, null);
+        return [document.querySelectorAll(".katex").length, document.querySelectorAll(".katex-display .mfrac").length,
+                document.querySelectorAll(".katex-error").length];
+        """, arguments: ["text": excerpt], in: nil, contentWorld: .page)
+        guard preview as? [Int] == [2, 1, 0] else {
+            throw Problem.message("Passage questions must show both the inline formula and the complete display equation.")
+        }
+        let symbols = try await web.callAsyncJavaScript(#"""
+        formalithRender([{text: "$x \\in G$, $\\epsilon \\to 0$."}], 16, null);
+        const symbols = [...document.querySelectorAll(".katex-html [data-notation]")];
+        const token = symbols.find(node => node.dataset.notation === "epsilon");
+        const range = document.createRange();
+        range.selectNodeContents(token);
+        getSelection().removeAllRanges();
+        getSelection().addRange(range);
+        token.click();
+        getSelection().removeAllRanges();
+        const link = document.createElement("button");
+        link.append(token.cloneNode(true));
+        document.getElementById("document").append(link);
+        link.firstChild.click();
+        token.click();
+        return symbols.map(node => symbolDetails(node)?.name);
+        """#, arguments: [:], in: nil, contentWorld: .page)
+        guard let names = symbols as? [String], names.contains("is an element of"), names.contains("epsilon"),
+              names.contains("right arrow"), symbolsShown == ["epsilon"] else {
+            throw Problem.message("Show one symbol name when tapped, and leave selections and links alone.")
         }
         let cost = try await web.callAsyncJavaScript("""
         formalithRender([{question: "Why?", text: "One line", usage: "100 tokens · 75 in · 25 out",
@@ -301,6 +375,25 @@ private struct MathWeb: UIViewRepresentable {
               Array(values.prefix(4)) as? [Int] == [3, 0, 1, 3], values[4] as? String == "Proof of the claim." else {
             throw Problem.message("A mathematical heading, question, statement or aligned proof was lost: \(String(describing: typeset))")
         }
+        let navigation = try await web.callAsyncJavaScript(#"""
+        const content = ["## 1. The map", "## 2. The fiber", "## 3. Count"].map(
+            name => name + "\n\n" + "Partition into cosets. ".repeat(20)).join("\n\n");
+        formalithRender([{question:"How?", text:content, directions:["First choice", "Second choice", "Third choice"],
+            submittedExcerpt: "Study $H$."}], 16, null, {reader:true});
+        await document.fonts.ready;
+        const nav = document.querySelector(".lesson-outline");
+        nav.open = true;
+        const rows = nav.querySelectorAll("button");
+        rows[2].click();
+        return [rows.length, document.querySelectorAll(".directions button").length, scrollY > 0,
+                document.querySelectorAll(".question .katex").length,
+                passageText(document.querySelector(".entry").cloneNode(true)).includes("Third choice")];
+        """#, contentWorld: .page)
+        guard let result = navigation as? [Any], result.count == 5, result[0] as? Int == 3,
+              result[1] as? Int == 3, result[2] as? Bool == true, result[3] as? Int == 1,
+              result[4] as? Bool == false else {
+            throw Problem.message("The answer outline, sent excerpt or three follow-ups failed to render or leaked into the quotation.")
+        }
         let punctuation = try await web.callAsyncJavaScript(#"""
         const sentence = "The whole coset ($gN$), including $g$.";
         const body = mathBlock(sentence, "Paragraph");
@@ -369,6 +462,7 @@ private struct MathWeb: UIViewRepresentable {
         uiView.configuration.userContentController.removeScriptMessageHandler(forName: "outline")
         uiView.configuration.userContentController.removeScriptMessageHandler(forName: "passage")
         uiView.configuration.userContentController.removeScriptMessageHandler(forName: "citation")
+        uiView.configuration.userContentController.removeScriptMessageHandler(forName: "notation")
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
@@ -376,8 +470,10 @@ private struct MathWeb: UIViewRepresentable {
         var article: StudyArticle?
         var height: Binding<CGFloat>?
         var failed: Binding<Bool>?
+        var notation: Binding<SymbolNote?>?
         var open: ((InlineLink) -> Void)?
         var select: ((MathSelection?) -> Void)?
+        var followUp: ((UUID, String) -> Void)?
         var parts: [MathPart] = []
         var size: Double = 16
         var anchor: UUID?
@@ -438,6 +534,13 @@ private struct MathWeb: UIViewRepresentable {
         func userContentController(_ userContentController: WKUserContentController,
                                    didReceive message: WKScriptMessage) {
             guard message.frameInfo.isMainFrame else { return }
+            if message.name == "notation", let data = message.body as? [String: Any],
+               let symbol = data["symbol"] as? String, let name = data["name"] as? String,
+               let x = data["x"] as? Double, let y = data["y"] as? Double,
+               (0...1).contains(x), (0...1).contains(y) {
+                notation?.wrappedValue = SymbolNote(symbol: symbol, name: name, point: UnitPoint(x: x, y: y))
+                return
+            }
             if message.name == "outline", let article {
                 outline?.receive(message.body, article: article)
                 return
@@ -446,7 +549,10 @@ private struct MathWeb: UIViewRepresentable {
                 guard let body = message.body as? [String: Any], let index = body["index"] as? Int,
                       parts.indices.contains(index) else { return }
                 let part = parts[index]
-                if let offset = body["outcome"] as? Int, part.outcomes.indices.contains(offset) {
+                if let offset = body["direction"] as? Int, let choices = part.directions, choices.indices.contains(offset),
+                   let raw = part.id, let id = UUID(uuidString: raw) {
+                    followUp?(id, choices[offset])
+                } else if let offset = body["outcome"] as? Int, part.outcomes.indices.contains(offset) {
                     open?(part.outcomes[offset].target)
                 } else if let text = body["text"] as? String, let link = part.links.first(where: { $0.text == text }) {
                     open?(link.target)

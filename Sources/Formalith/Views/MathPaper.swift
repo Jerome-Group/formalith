@@ -20,16 +20,18 @@ struct MathPaper: View {
     var sections: [PaperSection]
     var size: CGFloat
     var reading: Bool
+    var lesson = false
     var current: UUID?
     var onPick: ((UUID, Bool) -> Void)?
     var onQuote: ((UUID?, String, PassageAction?) -> Void)?
     @State private var height: CGFloat = 36
     @State private var unavailable = false
 
-    init(_ text: String, size: CGFloat = 14, reading: Bool = false, links: [InlineLink]? = nil, onQuote: ((UUID?, String, PassageAction?) -> Void)? = nil) {
+    init(_ text: String, size: CGFloat = 14, reading: Bool = false, lesson: Bool = false, links: [InlineLink]? = nil, onQuote: ((UUID?, String, PassageAction?) -> Void)? = nil) {
         sections = [PaperSection(source: text, links: links)]
         self.size = size
         self.reading = reading
+        self.lesson = lesson
         self.onQuote = onQuote
     }
 
@@ -114,7 +116,7 @@ private struct PaperFrame: NSViewRepresentable {
         let changed = delegate.frame.citations != citations
         delegate.frame = self
         if old.sections != paper.sections { (view as? FlowingPaper)?.study = nil }
-        if changed || old.sections != paper.sections || old.size != paper.size || old.reading != paper.reading || old.current != paper.current {
+        if changed || old.sections != paper.sections || old.size != paper.size || old.reading != paper.reading || old.lesson != paper.lesson || old.current != paper.current {
             delegate.render(view)
         }
     }
@@ -148,8 +150,8 @@ private struct PaperFrame: NSViewRepresentable {
                 }
                 return ["key": row.key?.uuidString ?? "", "source": row.source, "links": links, "role": row.role?.rawValue ?? ""]
             }
-            view.callAsyncJavaScript("window.canSelectPassage = interactive; render(sections, size, reading, current)", arguments: [
-                "sections": values, "interactive": paper.onQuote != nil, "size": Double(paper.size), "reading": paper.reading, "current": paper.current?.uuidString ?? ""
+            view.callAsyncJavaScript("window.canSelectPassage = interactive; render(sections, size, reading, current, lesson)", arguments: [
+                "sections": values, "interactive": paper.onQuote != nil, "size": Double(paper.size), "reading": paper.reading, "lesson": paper.lesson, "current": paper.current?.uuidString ?? ""
             ], in: nil, in: .page) { [weak self] result in
                 if case .failure = result { self?.frame.failed = true }
             }

@@ -387,10 +387,10 @@ private struct TurnView: View {
                 Spacer()
             }
             if current {
-                if !delta.isEmpty { MathPaper(delta, size: chatSize) }
+                if !delta.isEmpty { MathPaper(delta, size: chatSize, lesson: true) }
             } else {
                 if !turn.answer.isEmpty {
-                    MathPaper(turn.answer, size: chatSize, links: turn.inlineLinks) { _, selection, action in
+                    MathPaper(turn.answer, size: chatSize, lesson: true, links: turn.inlineLinks) { _, selection, action in
                         guard let chat = desk.chat, !selection.isEmpty else { desk.highlight = nil; return }
                         desk.selectPassage(chat.reference(block: turn.id, quote: selection), action: action)
                     }
