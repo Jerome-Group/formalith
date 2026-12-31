@@ -79,7 +79,7 @@ final class VaultFiles {
         hex(SHA256.hash(data: bytes))
     }
 
-    private static func hex(_ hash: SHA256.Digest) -> String {
+    static func hex(_ hash: SHA256.Digest) -> String {
         hash.map { String(format: "%02x", $0) }.joined()
     }
 
@@ -175,7 +175,7 @@ final class VaultFiles {
         return try FileManager.default.contentsOfDirectory(atPath: url.path).sorted()
     }
 
-    private func openFile(_ url: URL) throws -> FileHandle? {
+    func openFile(_ url: URL) throws -> FileHandle? {
         let fd = open(url.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
         if fd < 0 {
             let code = errno

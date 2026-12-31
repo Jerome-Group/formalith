@@ -91,6 +91,11 @@ public final class Vault: @unchecked Sendable {
         }
     }
 
+    public func checkpoint() throws -> VaultCheckpoint {
+        try checkIdentity()
+        return try VaultCheckpoint(vault: self, files: files)
+    }
+
     public func snapshot() throws -> Snapshot {
         try checkIdentity()
         return try files.scan(workspace: id).snapshot
