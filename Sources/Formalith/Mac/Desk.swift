@@ -84,8 +84,11 @@ final class Desk: ObservableObject {
     var readingViewport: ((Reference) -> ReadingViewport?)?
     var returningViewport: ReadingViewport?
 
+    var hostLimitsAccess: Bool { connectedSpace != nil && link.services?.fullAccess != true }
+    var effectiveAccess: AgentOptions.Access { hostLimitsAccess ? .scoped : access }
+
     var openMaterial: Reference? {
-        guard access == .full, preparedQuestion == nil, attachment == nil, extraContext.isEmpty, retryOf == nil, let item = selected,
+        guard effectiveAccess == .full, preparedQuestion == nil, attachment == nil, extraContext.isEmpty, retryOf == nil, let item = selected,
               !item.record.archived, !excludedContext.contains(item.id), !item.record.refers(to: excludedContext) else { return nil }
         let anchor = location.anchor.flatMap { $0.record == item.id ? $0 : nil }
         switch item.record.content {
@@ -106,11 +109,11 @@ final class Desk: ObservableObject {
     var nextContext: ContextRequest {
         var request = ContextRequest(goal: modelGoal, selection: attachment ?? openMaterial, chat: activeChat,
                        additional: extraContext, excluded: excludedContext, companions: readAlong, question: composer.trimmed,
-                       fullWorkspace: access == .full, linkedWorkspaces: isWorkspaceChat ? linkedWorkspaces : [], sketch: sketch)
+                       fullWorkspace: effectiveAccess == .full, linkedWorkspaces: isWorkspaceChat ? linkedWorkspaces : [], sketch: sketch)
         if isWorkspaceChat, let activeChat {
             request.chore = Question(chat: activeChat, goal: request.goal, text: request.question, mode: mode,
                                      selection: request.selection, additional: request.additional, excluded: request.excluded,
-                                     companions: request.companions, options: AgentOptions(access: access, literature: literature),
+                                     companions: request.companions, options: AgentOptions(access: effectiveAccess, literature: literature),
                                      workspaceChat: true, linkedWorkspaces: request.linkedWorkspaces, sketch: sketch).chore
         }
         return request

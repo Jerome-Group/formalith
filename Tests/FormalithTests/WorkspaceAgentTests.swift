@@ -146,6 +146,45 @@ final class WorkspaceAgentTests: XCTestCase {
         XCTAssertThrowsError(try prefs.apply(.profile, from: "Deep", to: "Some other model"))
     }
 
+    @MainActor func testLinkedOutlinesStayInOneWorkspaceChatAndNeverImportForeignContent() throws {
+        let other = folder.appendingPathComponent("Neighbour")
+        let remote = try Library(other, create: true)
+        let remoteGoal = try remote.save(Record(title: "Frontier of a set", content: .goal(Goal(objective: "private details"))))
+        try remote.save(Record(title: "private note", content: .note(Note(blocks: [Block(text: "private material")]))))
+        let brief = try WorkspaceBrief(library: remote, excluding: library.id)
+        XCTAssertThrowsError(try WorkspaceBrief(library: library, excluding: library.id))
+        let goal = try library.save(Record(title: "My goal", content: .goal(Goal())))
+        let desk = Desk()
+        desk.library = library
+        desk.state = try library.read()
+        desk.visit(.item(goal.id))
+        desk.workspaceChat()
+        let chat = try XCTUnwrap(desk.chat)
+        XCTAssertNil(desk.goal)
+        XCTAssertNil(desk.defaultChat(nil))
+        XCTAssertTrue(desk.isWorkspaceChat)
+        desk.access = .full
+        desk.linkedWorkspaces = [brief]
+        let context = try desk.nextContext.assemble(in: library, state: library.read())
+        XCTAssertTrue(context.text.contains(remoteGoal.title))
+        XCTAssertFalse(context.text.contains("private"))
+        XCTAssertFalse(context.text.contains(remoteGoal.id.uuidString))
+        XCTAssertFalse(context.text.contains(folder.path))
+        XCTAssertFalse(context.inventory?.isEmpty ?? true)
+        XCTAssertNil(try library.read().current[remoteGoal.id])
+        desk.access = .scoped
+        XCTAssertThrowsError(try desk.nextContext.assemble(in: library, state: library.read()))
+        var wrong = chat.record
+        wrong.goals = [goal.id]
+        XCTAssertThrowsError(try library.save(wrong, base: chat.revision))
+        desk.visit(.item(goal.id))
+        XCTAssertFalse(desk.isWorkspaceChat)
+        XCTAssertTrue(desk.linkedWorkspaces.isEmpty)
+        desk.workspaceChat()
+        XCTAssertEqual(desk.chat?.id, chat.id)
+        XCTAssertTrue(desk.linkedWorkspaces.isEmpty)
+    }
+
     func testOneDraftRetainsSeparateStepsAndTheirExactEvidence() async throws {
         let source = try library.save(Record(title: "Groups", content: .note(Note(blocks: [
             Block(text: "The kernel contains N."), Block(text: "Inverses and products are preserved.")

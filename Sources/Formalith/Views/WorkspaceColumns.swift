@@ -73,7 +73,7 @@ private struct NavigationRail: View {
                 VStack(spacing: 10) {
                     NavigatorMenu(compact: true)
                     entry(.home)
-                    entry(desk.attentionScreen)
+                    Glyph("Workspace chat", "bubble.left.and.bubble.right") { desk.workspaceChat() }
                     entry(.inbox).overlay(alignment: .topTrailing) {
                         if desk.state.reviewCount > 0 { Circle().fill(Color.rust).frame(width: 6, height: 6) }
                     }

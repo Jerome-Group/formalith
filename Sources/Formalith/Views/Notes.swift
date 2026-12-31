@@ -20,38 +20,67 @@ struct NotePage: View {
             } else { toolbar }
             Divider()
             VSplitView {
-                PaperScroll(maxWidth: 760) {
-                    HStack {
-                        Picker("Note type", selection: $note.type) { ForEach(Note.Kind.allCases, id: \.self) { Text($0.rawValue) } }
-                            .labelsHidden().menuStyle(.borderlessButton).fixedSize()
-                        if note.draft { Badge("Draft", .rust) }
-                        if let origin = note.originGoal, desk.goal != origin { Badge("From \(desk.state.name(origin))", .lake) }
-                        Spacer()
-                    }
-                    TextField("Title", text: desk.binding(item, \.title), axis: .vertical).textFieldStyle(.plain).serif(23)
-                    if !reviews.isEmpty {
-                        ForEach(reviews) { review in
-                            VStack(alignment: .leading) {
-                                Button("Go to affected step") { active = review.block; editing = true }.buttonStyle(.link)
-                                ReviewExplanation(step: review)
-                            }.tableSurface()
+                ScrollViewReader { scroll in
+                    PaperScroll(maxWidth: 760) {
+                        HStack {
+                            Picker("Note type", selection: $note.type) { ForEach(Note.Kind.allCases, id: \.self) { Text($0.rawValue) } }
+                                .labelsHidden().menuStyle(.borderlessButton).fixedSize()
+                            if note.draft { Badge("Draft", .rust) }
+                            if let origin = note.originGoal, desk.goal != origin { Badge("From \(desk.state.name(origin))", .lake) }
+                            Spacer()
                         }
-                    }
-                    if note.blocks.count == 1 && note.blocks.first?.text == "" {
-                        Empty("A blank page", "Write in the section editor below. Use $…$ for inline equations or create an equation block.")
-                    } else {
-                        MathPaper(sections: note.blocks.map(PaperSection.init),
-                                  size: size, current: active, onPick: pick, onQuote: quote)
-                    }
-                    if let block {
-                        DisclosureGroup("Sources and premises", isExpanded: $showEvidence) {
-                            evidence(block)
-                            let sources = note.sources.filter { ref in !note.blocks.contains { $0.citations.contains(ref) } }
-                            if !sources.isEmpty {
-                                SectionTitle("Source material")
-                                ForEach(sources, id: \.self) { ref in ReferenceButton(ref: ref) }
+                        TextField("Title", text: desk.binding(item, \.title), axis: .vertical).textFieldStyle(.plain).serif(23)
+                        if !reviews.isEmpty {
+                            ForEach(reviews) { review in
+                                VStack(alignment: .leading) {
+                                    Button("Go to affected step") { active = review.block; editing = true }.buttonStyle(.link)
+                                    ReviewExplanation(step: review)
+                                }.tableSurface()
                             }
                         }
+                        if let sketch = note.sketch {
+                            SketchImage(sketch: sketch)
+                            HStack {
+                                Button("Edit drawing") { desk.editDrawing(item.id) }.disabled(item.record.archived)
+                                Button("Attach to chat") {
+                                    desk.attempt {
+                                        try desk.flush()
+                                        guard let saved = desk.state.current[item.id] else { return }
+                                        desk.sketch = saved.ref
+                                        desk.inspect = true
+                                        desk.inspector = .chat
+                                        desk.focusAgent()
+                                    }
+                                }
+                            }.buttonStyle(.link)
+                        }
+                        if note.blocks.count == 1 && note.blocks.first?.text.trimmed.isEmpty == true {
+                            if note.sketch == nil {
+                                Empty("A blank page", "Write in the section editor below. Use $…$ for inline equations or create an equation block.")
+                            } else if !editing {
+                                Button("Add a caption", systemImage: "text.cursor") { editing = true }
+                                    .buttonStyle(.link).disabled(item.record.archived)
+                            }
+                        } else {
+                            MathPaper(sections: note.blocks.map(PaperSection.init),
+                                      size: size, current: active, onPick: pick, onQuote: quote)
+                        }
+                        if let block {
+                            let sources = note.sources.filter { ref in !note.blocks.contains { $0.citations.contains(ref) } }
+                            let count = sources.count + block.citations.count + block.premises.count
+                            DisclosureGroup(count == 0 ? "Add sources or premises" : "Sources and premises · \(count)", isExpanded: $showEvidence) {
+                                evidence(block)
+                                if !sources.isEmpty {
+                                    SectionTitle("Source material")
+                                    ForEach(sources, id: \.self) { ref in ReferenceButton(ref: ref) }
+                                }
+                            }
+                            .disclosureGroupStyle(SourceDisclosureStyle())
+                            .id("note-evidence")
+                        }
+                    }
+                    .onChange(of: showEvidence) { _, expanded in
+                        if expanded { scroll.scrollTo("note-evidence", anchor: .top) }
                     }
                 }.frame(minHeight: 148)
                 if editing, let block {
@@ -63,7 +92,7 @@ struct NotePage: View {
             let saved = UserDefaults.standard.string(forKey: focusKey).flatMap(UUID.init(uuidString:))
             let target = desk.location.anchor.flatMap { $0.record == item.id ? $0.block : nil } ?? saved
             active = note.blocks.first { $0.id == target }?.id ?? note.blocks.first?.id
-            editing = note.blocks.first?.text.isEmpty == true
+            editing = note.sketch == nil && note.blocks.first?.text.isEmpty == true
         }
         .onChange(of: desk.location.anchor) { _, ref in if ref?.record == item.id { active = ref?.block } }
         .onChange(of: active) { _, value in
@@ -84,6 +113,9 @@ struct NotePage: View {
                 ForEach(Block.Role.allCases, id: \.self) { role in Button(role.rawValue) { insert(role) } }
             } label: { Label("Add section", systemImage: "plus") }.fixedSize().menuStyle(.borderlessButton).help("Add section")
             Divider().frame(height: 16)
+            Glyph(note.sketch == nil ? "Add a sketch" : "Edit drawing", "pencil.tip.crop.circle") {
+                desk.editDrawing(item.id)
+            }.disabled(item.record.archived)
             Glyph("Ask here", "bubble.left") { withReference { desk.askAbout($0) } }
             Glyph("Annotate section", "highlighter") { withReference { desk.panel = .annotation($0) } }
             Glyph("Link section", "link") { withReference { desk.panel = .connect($0) } }
@@ -97,7 +129,7 @@ struct NotePage: View {
                 Button("Save as reusable concept") { extract() }
                 Menu("Develop this section in…") {
                     ForEach(desk.state.records(.goal)) { goal in
-                        Button(goal.title) { extract(for: goal) }
+                        Button(MathLabel.plain(goal.title)) { extract(for: goal) }
                     }
                 }
                 Button("Formalize this statement in Lean…") {
@@ -112,7 +144,7 @@ struct NotePage: View {
                 }
                 Divider()
                 Button("Build PDF handout", systemImage: "doc.richtext") { buildHandout() }
-                    .disabled(note.blocks.allSatisfy { $0.text.trimmed.isEmpty } || desk.jobs.contains { $0.record == item.id })
+                    .disabled((note.sketch == nil && note.blocks.allSatisfy { $0.text.trimmed.isEmpty }) || desk.jobs.contains { $0.record == item.id })
                 Button("Export…") { desk.panel = .export(item) }
             } label: { MenuGlyph("Note actions", "ellipsis.circle") }.menuStyle(.borderlessButton).fixedSize()
         }.padding(.horizontal, 10).frame(height: 36).background(Color.margin.opacity(0.55))
@@ -136,7 +168,7 @@ struct NotePage: View {
                 return basis?.record == item.id && basis?.block == block.id
             }) { entry in
                 HStack {
-                    Button(entry.title) { desk.visit(.item(entry.id)) }.buttonStyle(.link)
+                    Button(MathLabel.plain(entry.title)) { desk.visit(.item(entry.id)) }.buttonStyle(.link)
                     if entry.record.content.project?.basis?.quote != block.text { Badge("Earlier statement", .rust) }
                     if let pair = desk.state.results(for: entry.id).first {
                         let state = pair.1.input?.revision == entry.revision ? pair.1.state.rawValue : "Inputs changed"
@@ -332,7 +364,7 @@ struct PremisePanel: View {
                 }
             }
             if let ref = reference {
-                Text(desk.state.caption(ref)).subhead()
+                Text(mathLabel: desk.state.caption(ref)).subhead()
                 Text(ref.quote).lineLimit(6).textSelection(.enabled)
             }
             LabeledText("Why this premise is needed", $reason, "Which inference depends on it?", lines: 3)

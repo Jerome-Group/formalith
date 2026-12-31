@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import PencilKit
+import Providers
 import XCTest
 @testable import Formalith
 
@@ -87,6 +88,24 @@ final class SketchTests: XCTestCase {
         XCTAssertEqual(merged.current[first.id]?.revision, next.revision)
         XCTAssertEqual(try library.sketchDraft(for: library.get(first.id)).drawing.strokes.count, 2)
         XCTAssertEqual(try library.sketchDraft(for: library.dereference(first.ref)).drawing.strokes.count, 1)
+        let question = Question(chat: UUID(), goal: goal.id, text: "Where did I go wrong?", mode: .discuss,
+                                selection: problem.ref, options: AgentOptions(), sketch: first.ref)
+        var request = ContextRequest(goal: goal.id, selection: problem.ref, sketch: first.ref)
+        let manifest = try request.assemble(in: library, state: merged)
+        XCTAssertEqual(manifest.selection?.record, problem.id)
+        XCTAssertEqual(manifest.sketch, first.ref)
+        let outbound = try Session(library: library).makeRequest(question, manifest: manifest, history: "")
+        let images = outbound.input.compactMap { input -> Data? in
+            if case .image(let image) = input { return image.data }
+            return nil
+        }
+        XCTAssertEqual(images, [try library.vault.data(metadata.preview)])
+        XCTAssertFalse(images.contains(try library.vault.data(metadata.drawing)))
+        request.excluded = [first.id]
+        XCTAssertThrowsError(try request.assemble(in: library, state: merged))
+        request.excluded = [problem.id]
+        request.selection = nil
+        XCTAssertThrowsError(try request.assemble(in: library, state: merged))
     }
 
     func testSketchAcrossSimulators() async throws {
@@ -137,5 +156,56 @@ final class SketchTests: XCTestCase {
         }
         XCTAssertEqual(Set(versions.map(\.revision)).count, 3)
         XCTAssertEqual(Set(versions.compactMap { $0.record.content.note?.sketch?.preview }).count, 3)
+    }
+
+    func testChatRetainsUnsentStrokesAcrossSwitchesWithoutAttachingThemElsewhere() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let library = try Library(root, create: true)
+        let desk = Desk()
+        desk.library = library
+        let first = try library.save(Record(title: "Counting", content: .conversation(Dialogue())))
+        let other = try library.save(Record(title: "Proof", content: .conversation(Dialogue())))
+        desk.state = try library.read()
+        desk.visit(.item(first.id))
+        desk.beginDrawing()
+        desk.drawing?.drawing = sample()
+        desk.visit(.item(other.id))
+        XCTAssertNil(desk.drawing)
+        desk.visit(.item(first.id))
+        let draft = try XCTUnwrap(desk.drawing)
+        XCTAssertEqual(draft.drawing.strokes.count, 1)
+        desk.attachDrawing(draft)
+        let sketch = try XCTUnwrap(desk.sketch)
+        XCTAssertNil(desk.drawing)
+        desk.visit(.item(other.id))
+        XCTAssertNil(desk.nextContext.sketch)
+        desk.visit(.item(first.id))
+        XCTAssertEqual(desk.nextContext.sketch, sketch)
+    }
+
+    func testNearbySendsOnlyReviewedPreviewAlongsideTheOriginalExcerpt() async throws {
+        let id = UUID()
+        let record = Record(title: "Exercise", content: .exercise(Exercise(prompt: "Two cases", solution: "Private")))
+        let problem = Saved(record: record, revision: String(repeating: "a", count: 64), date: Date(), author: "You")
+        var state = LibraryState()
+        state.current[problem.id] = problem
+        let png = try Sketch.previewPNG(sample())
+        var question = NearbyQuestion(workspace: id, record: problem.id, revision: problem.revision,
+                                      passage: "Case one", question: "Correct?", sketchPNG: png)
+        let prepared = try question.prepare(workspace: id, state: state, excluding: [], options: AgentOptions())
+        XCTAssertEqual(prepared.request.input.last, .image(ProviderImage(data: png, format: .png)))
+        XCTAssertEqual(prepared.request.tools, [])
+        XCTAssertThrowsError(try question.prepare(workspace: id, state: state, excluding: [problem.id], options: AgentOptions()))
+        let host = try NearbyHost(workspace: id, loopback: true) { message in
+            XCTAssertEqual(message.sketchPNG, png)
+            return NearbyReply(answer: "Two cases", model: "fixture", effort: "low", receivedSketch: true)
+        }
+        defer { host.stop() }
+        let session = try NearbySession(code: host.session.code, workspace: id)
+        let response = try await session.ask(question, loopback: true)
+        XCTAssertEqual(response.receivedSketch, true)
+        question.sketchPNG = sample().dataRepresentation()
+        XCTAssertThrowsError(try question.validate(for: id))
     }
 }

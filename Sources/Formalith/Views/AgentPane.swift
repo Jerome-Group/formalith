@@ -8,6 +8,7 @@ struct AgentPane: View {
     var starting = false
     @AppStorage("agent.font") private var chatSize = TextSize.conversation
     @State private var annotate = false
+    @State private var focusSketch = false
     @State private var preload = 12
     @State private var follow = true
     @State private var typing = false
@@ -28,78 +29,72 @@ struct AgentPane: View {
                     DispatchQueue.main.async { typing = true }
                 }
             }
+            .onChange(of: desk.drawing?.id) { _, _ in focusSketch = false }
             .onChange(of: desk.attachment) { _, updated in
                 if updated != nil { typing = true; annotate = desk.replyingTo != nil }
             }
     }
 
     private var start: some View {
-        PaperScroll(maxWidth: 685) {
-            VStack(alignment: .leading, spacing: 9) {
-                Brand(size: 38)
-                Text("What would you like to understand?").serif(29)
-                Text("Ask a question, paste an exercise or bring in a paper. You can ask for a study plan as you go.")
-                    .foregroundStyle(.secondary).lineSpacing(3)
-            }.padding(.top, max(0, (desk.viewport.height - 710) * 0.27)).padding(.horizontal, 10)
-            VStack(spacing: 2) {
-                composer
-                ChatModels(compact: false)
-            }
-            HStack(spacing: 14) {
-                Button { desk.chooseImport() } label: { Label("Import", systemImage: "square.and.arrow.down") }
-                Button("Find literature") { desk.visit(.discover) }
-                Button("Add worked example") { desk.addExample() }
-                    .help("Add a reading, a proof and a computation about multiplying cosets")
-            }.buttonStyle(.link).padding(.horizontal, 10)
+        VStack(alignment: .leading, spacing: 15) {
+            Text("What would you like to understand?").serif(24)
+            Text("Ask a question, paste an exercise or attach a paper. You can build a study plan from the conversation.")
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            composer
         }.onAppear { DispatchQueue.main.async { typing = true } }
     }
 
-    private var wide: Bool { expanded && !starting && available.width >= 740 }
+    private var width: CGFloat { expanded ? available.width : desk.display.inspectorWidth }
+    private var narrow: Bool { width < 515 }
+    private var wide: Bool { width >= 750 }
 
     private var chatMenu: some View {
-        HStack(spacing: 5) {
-            Menu {
-                Button("New chat") { desk.newChat(expanded: expanded) }
-                if !turns.isEmpty {
-                    Menu("Jump to question") {
-                        ForEach(Array(turns.enumerated()), id: \.element.id) { index, turn in
-                            Button("\(index + 1). " + turn.question.clipped(70)) { read(from: turn.id) }
-                        }
+        Menu {
+            Button("New chat") { desk.newChat(expanded: expanded) }
+            if !expanded, let id = desk.activeChat {
+                Button("Open full chat") { desk.visit(.item(id)) }
+            }
+            if !turns.isEmpty {
+                Button(follow ? "Pause follow" : "Follow latest") { toggleFollow() }
+                Menu("Jump to question") {
+                    ForEach(Array(turns.enumerated()), id: \.element.id) { index, turn in
+                        Button("\(index + 1). " + MathLabel.plain(turn.question).clipped(70)) { read(from: turn.id) }
                     }
                 }
-                Divider()
-                ForEach(desk.state.records(.conversation, goal: desk.goal)) { chat in
-                    Button(chat.title) { desk.chooseChat(chat, expanded: expanded) }
-                }
-            } label: {
-                Label(expanded ? "Chats" : desk.chat?.title ?? "New chat", systemImage: "bubble.left").lineLimit(1)
-            }.menuStyle(.borderlessButton)
-            Spacer()
-            if !turns.isEmpty {
-                Glyph(follow ? "Pause follow" : "Follow latest", follow ? "pause.circle" : "arrow.down.circle") {
-                    follow.toggle()
-                    if follow {
-                        if let id = desk.activeChat { desk.chatPositions[id] = ChatPosition() }
-                    } else { desk.transcript?.pause() }
+            }
+            if !wide { Menu("Study record") { studyItems } }
+            Divider()
+            ForEach(desk.state.records(.conversation, goal: desk.goal)) { chat in
+                Button {
+                    desk.chooseChat(chat, expanded: expanded)
+                } label: {
+                    if chat.id == desk.activeChat { Label(MathLabel.plain(chat.title), systemImage: "checkmark") }
+                    else { Text(mathLabel: chat.title) }
                 }
             }
-            studyMenu
-            if !expanded, let id = desk.activeChat { Glyph("Expand chat", "arrow.up.left.and.arrow.down.right") { desk.visit(.item(id)) } }
-            Glyph("New chat", "square.and.pencil") { desk.newChat(expanded: expanded) }
-        }.padding(.horizontal, 12).padding(.vertical, 5)
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "bubble.left")
+                if !narrow { Text(mathLabel: expanded ? "Chats" : desk.chat?.record.displayTitle ?? "New chat").lineLimit(1) }
+            }
+        }.menuStyle(.borderlessButton).fixedSize().help("Chats and study record")
+            .accessibilityLabel("Chats").accessibilityValue(desk.chat?.title ?? "New chat")
+    }
+
+    private func toggleFollow() {
+        follow.toggle()
+        if follow {
+            if let id = desk.activeChat { desk.chatPositions[id] = ChatPosition() }
+        } else { desk.transcript?.pause() }
     }
 
     private var discussion: some View {
-        let header = wide ? AnyLayout(HStackLayout(spacing: 4)) : AnyLayout(VStackLayout(spacing: 0))
+        let welcome = desk.isWorkspaceChat && turns.isEmpty && expanded && !running &&
+            desk.drawing == nil && desk.sketch == nil && desk.attachment == nil && desk.extraContext.isEmpty
         return VStack(spacing: 0) {
-            header {
-                chatMenu.fixedSize(horizontal: wide, vertical: true)
-                ChatModels(compact: !wide).overlay {
-                    if let ref = desk.highlight, ref.record == desk.activeChat {
-                        SelectionTools(ref: ref).frame(maxHeight: .infinity).background(Color.chalk)
-                    }
-                }
-            }.padding(.top, wide ? 5 : 0)
+            if let ref = desk.highlight, ref.record == desk.activeChat {
+                SelectionTools(ref: ref).frame(minHeight: 34).background(Color.chalk)
+            }
             if let origin = desk.chat?.record.content.conversation?.origin, origin != desk.attachment {
                 HStack {
                     Image(systemName: "arrow.triangle.branch")
@@ -110,8 +105,15 @@ struct AgentPane: View {
                     }
                 }.font(.callout).padding(.horizontal, 14).padding(.bottom, 5)
             }
-            Divider()
-            messages
+            if welcome {
+                Spacer(minLength: 0)
+                ViewThatFits(in: .vertical) {
+                    workspaceIntroduction.fixedSize(horizontal: false, vertical: true)
+                    ScrollView { workspaceIntroduction }
+                }
+            } else if desk.drawing == nil || (!turns.isEmpty && !focusSketch) {
+                messages
+            }
             if let ref = desk.openMaterial {
                 HStack(spacing: 5) {
                     Image(systemName: "viewfinder")
@@ -128,33 +130,37 @@ struct AgentPane: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             composer
+            if welcome { Spacer(minLength: 0) }
         }.background(expanded ? Color.parchment : Color(nsColor: .textBackgroundColor).opacity(0.65))
     }
 
     private var studyMenu: some View {
         let chat = desk.chat?.record.content.conversation
         let record = desk.state.studyRecord(goal: desk.goal, chat: chat)
-        return Menu {
-            if let record {
-                Button("Open “\(record.title)”") { desk.visit(.item(record.id)) }
-                Divider()
-            }
-            Button("Collect chats, annotations and runs…") { desk.panel = .gather(desk.activeChat) }
-            Section("Save guided sessions to") {
-                Button("Goal default") { desk.chooseStudy(nil) }
-                Button("A separate record for this chat") { desk.chooseStudy(nil, separate: true) }
-                ForEach(desk.state.studyRecords(in: desk.goal)) { entry in
-                    Button { desk.chooseStudy(entry.id) } label: {
-                        if entry.id == record?.id { Label(entry.title, systemImage: "checkmark") }
-                        else { Text(entry.title) }
-                    }
-                }
-            }.disabled(running)
-        } label: {
+        return Menu { studyItems } label: {
             MenuGlyph("Study record", "note.text")
         }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             .help("Study record").accessibilityLabel("Study record")
             .accessibilityValue(record?.title ?? (chat?.separateStudy == true ? "Separate draft" : "Goal default"))
+    }
+
+    @ViewBuilder private var studyItems: some View {
+        let record = desk.state.studyRecord(goal: desk.goal, chat: desk.chat?.record.content.conversation)
+        if let record {
+            Button("Open “\(MathLabel.plain(record.title))”") { desk.visit(.item(record.id)) }
+            Divider()
+        }
+        Button("Collect chats, annotations and runs…") { desk.panel = .gather(desk.activeChat) }
+        Section("Save guided sessions to") {
+            Button("Goal default") { desk.chooseStudy(nil) }
+            Button("A separate record for this chat") { desk.chooseStudy(nil, separate: true) }
+            ForEach(desk.state.studyRecords(in: desk.goal)) { entry in
+                Button { desk.chooseStudy(entry.id) } label: {
+                    if entry.id == record?.id { Label(MathLabel.plain(entry.title), systemImage: "checkmark") }
+                    else { Text(mathLabel: entry.title) }
+                }
+            }
+        }.disabled(running)
     }
 
     private func response(_ turn: Turn) -> some View {
@@ -176,7 +182,8 @@ struct AgentPane: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 19) {
                     if turns.isEmpty && !running {
-                        introduction
+                        if desk.isWorkspaceChat { workspaceIntroduction }
+                        else { introduction }
                     }
                     if turns.count > preload {
                         Button("Load earlier messages") { preload += 14 }.buttonStyle(.link)
@@ -191,7 +198,7 @@ struct AgentPane: View {
                         HStack { ProgressView().controlSize(.small); Text(activity).foregroundStyle(.secondary) }
                     }
                     Color.clear.frame(height: 1).id("tail")
-                }.padding(15).frame(maxWidth: 830, alignment: .leading).frame(maxWidth: .infinity)
+                }.padding(.horizontal, wide ? 28 : 14).padding(.vertical, 20).frame(maxWidth: 960, alignment: .leading).frame(maxWidth: .infinity)
                     .background {
                         if let id = desk.activeChat {
                             ChatScroll(desk: desk, chat: id, follow: $follow) {
@@ -218,6 +225,53 @@ struct AgentPane: View {
         }
     }
 
+    private var workspaceIntroduction: some View {
+        let scoped = desk.effectiveAccess == .scoped
+        let items = desk.overview
+        return VStack(alignment: .leading, spacing: 15) {
+            Text("What would you like to do in \(desk.title)?").serif(26)
+                .fixedSize(horizontal: false, vertical: true)
+            if scoped {
+                Text(desk.hostLimitsAccess
+                     ? "Attach a passage to work on. The host Mac limits this chat to the material you choose."
+                     : "Attach a passage to work on. Full access lets this chat find and organize work across subjects.")
+                    .foregroundStyle(Theme.secondary).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+            } else {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: narrow ? 1 : 2), spacing: 10) {
+                    if !items.goals.isEmpty {
+                        starter("Find my next step", "arrow.triangle.branch",
+                                "Look across my active goals and unfinished exercises. Suggest one concrete next step and explain why. No edits.")
+                    }
+                    starter("Build a study plan", "checklist",
+                            "Create a goal with a short roadmap, a note and a first exercise for ")
+                    if items.unfiled.isEmpty {
+                        starter("Connect two topics", "link",
+                                "Using my notes and sources, show how these two topics connect. Cite the passages you use.\n")
+                    } else {
+                        starter("Organize unfiled work", "folder.badge.plus",
+                                "Find the notes and chats that still need a home. Suggest a subject and goal for each, then wait for me to choose. No edits.")
+                    }
+                    starter("Adjust reading settings", "textformat.size",
+                            "Show me my current reading settings and suggest a more comfortable layout for long proofs. No changes.")
+                }
+            }
+        }.padding(.vertical, 18).frame(maxWidth: 928, alignment: .leading).padding(.horizontal, wide ? 28 : 14)
+    }
+
+    private func starter(_ label: String, _ symbol: String, _ prompt: String) -> some View {
+        Button {
+            desk.composer += (desk.composer.isEmpty ? "" : "\n") + prompt
+            typing = true
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: symbol).foregroundStyle(Theme.accent).frame(width: 20)
+                Text(label).multilineTextAlignment(.leading)
+                Spacer(minLength: 2)
+                Image(systemName: "arrow.up.left").font(.caption).foregroundStyle(Theme.secondary)
+            }.padding(.vertical, 9).contentShape(Rectangle())
+        }.buttonStyle(ActionStyle()).help(prompt)
+    }
+
     private var introduction: some View {
         VStack(alignment: .leading, spacing: 13) {
             Brand(size: 33).padding(.top, 25)
@@ -225,7 +279,7 @@ struct AgentPane: View {
             if let goal = desk.goal {
                 Button(desk.state.name(goal)) { desk.visit(.item(goal)) }.buttonStyle(.link).lineLimit(2)
             }
-            if desk.access == .scoped && desk.attachment == nil {
+            if desk.effectiveAccess == .scoped && desk.attachment == nil {
                 Text("Attach a passage or document to read it in this chat.").foregroundStyle(.secondary)
             }
             if desk.composer.isEmpty {
@@ -263,7 +317,9 @@ struct AgentPane: View {
                     Label("One earlier exchange · new task", systemImage: "arrow.triangle.branch").font(.caption)
                 }
                 if ref.region?.snapshot != nil { Label("Selected image included", systemImage: "photo").font(.caption) }
-                if !ref.quote.isEmpty { Text(ref.quote).lineLimit(3).font(.caption).foregroundStyle(.secondary) }
+                if let saved = desk.preparedQuestion, saved.passage == ref, let excerpt = saved.submittedExcerpt {
+                    DisclosureGroup("Attached passage") { MathPaper(excerpt, size: chatSize) }.font(.callout)
+                } else if !ref.quote.isEmpty { Text(mathLabel: String(ref.quote.prefix(700))).lineLimit(3).font(.caption).foregroundStyle(.secondary) }
                 if original { Toggle(desk.replyingTo == nil ? "Keep the answer on this passage" : "Update this annotation with the reply", isOn: $annotate).font(.caption) }
             }
             ForEach(desk.visibleReadings, id: \.self) { link in
@@ -276,7 +332,7 @@ struct AgentPane: View {
             }
             ForEach(desk.extraContext.sorted(by: { $0.uuidString < $1.uuidString }), id: \.self) { id in
                 HStack {
-                    Text(desk.state.name(id)).font(.caption).lineLimit(1)
+                    Text(mathLabel: desk.state.name(id)).font(.caption).lineLimit(1)
                     Spacer()
                     Glyph("Detach", "xmark") { desk.extraContext.remove(id) }
                 }
@@ -293,74 +349,166 @@ struct AgentPane: View {
     }
 
     private var permissions: some View {
-        HStack {
-            Menu {
-                Picker("Permission for next task", selection: $desk.access) {
-                    ForEach(AgentOptions.Access.allCases, id: \.self) { Text($0.rawValue) }
-                }
+        let restricted = desk.hostLimitsAccess
+        let effective = desk.effectiveAccess
+        return Menu {
+            Picker("Permission for next task", selection: restricted ? .constant(effective) : $desk.access) {
+                ForEach(AgentOptions.Access.allCases, id: \.self) { Text($0.rawValue) }
+            }
+            .disabled(restricted)
+            if restricted { Text("The host Mac limits access to attached material.") }
+            if desk.connectedSpace == nil {
                 Divider()
                 Toggle("Search public literature", isOn: $desk.literature)
-            } label: {
-                Label(desk.access.rawValue, systemImage: desk.access == .full ? "lock.open" : "lock")
-                    .foregroundStyle(desk.access == .full ? Color.rust : Color.secondary)
-            }.fixedSize().menuStyle(.borderlessButton)
-            if !wide { Spacer() }
-            Button(AgentOptions.load().route == .codexChatGPT ? "Codex" : "API · paid") { desk.visit(.settings) }.buttonStyle(.link)
-            Button("Context") { desk.panel = .context }.buttonStyle(.link)
-        }.font(.caption)
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: effective == .full ? "lock.open" : "lock")
+                    .foregroundStyle(effective == .full ? Theme.warning : Theme.secondary)
+                Text(effective == .full && narrow ? "Full" : effective.rawValue)
+            }
+        }.fixedSize().menuStyle(.borderlessButton).help("Access for this request and public literature search")
+            .accessibilityLabel("Access for next request").accessibilityValue(effective.rawValue)
+    }
+
+    private var statusBar: some View {
+        let route = AgentOptions.load().route == .codexChatGPT ? "Codex" : "API · paid"
+        return HStack(spacing: narrow ? 6 : 11) {
+            if !starting {
+                chatMenu
+                if wide {
+                    Glyph("New chat", "square.and.pencil") { desk.newChat(expanded: expanded) }
+                    studyMenu
+                    if !turns.isEmpty {
+                        Glyph(follow ? "Pause follow" : "Follow latest", follow ? "pause.circle" : "arrow.down.circle", action: toggleFollow)
+                            .reviewControl(follow ? "pause-chat" : "follow-chat")
+                    }
+                }
+                Divider().frame(height: 12)
+            }
+            permissions
+            Spacer(minLength: 1)
+            if desk.connectedSpace != nil {
+                Button(desk.link.connected ? "Host Mac" : "Offline") { desk.panel = .nearby }.buttonStyle(.plain).fixedSize().help(desk.link.status)
+            } else {
+                Button(route) { desk.visit(.settings) }.buttonStyle(.plain).fixedSize().help("Model account settings")
+            }
+            Button { desk.panel = .context } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "square.stack")
+                    if width >= 400 { Text("Context") }
+                }.frame(minHeight: 24).contentShape(Rectangle())
+            }.buttonStyle(.plain).help("Review context").accessibilityLabel("Review context")
+            if wide, let id = desk.activeChat, let totals = desk.usage?.group(id)?.totals {
+                Button(totals.tokenLabel) { desk.panel = .usage(id) }
+                    .buttonStyle(.plain).fixedSize().help(totals.summary)
+            }
+            Glyph("Usage", "chart.bar") { desk.panel = .usage(desk.activeChat) }
+        }
+        .font(.callout).tint(Theme.secondary).foregroundStyle(Theme.secondary)
+        .padding(.horizontal, 4).frame(minHeight: 27)
     }
 
     private var composer: some View {
-        VStack(alignment: .leading, spacing: starting ? 8 : 4) {
-            ComposerInput(focus: $typing, fontSize: chatSize, running: running, send: send)
-            HStack(spacing: 5) {
-                Menu {
-                    ForEach(TutorMode.allCases, id: \.self) { mode in
-                        Button(mode.rawValue) { desk.mode = mode }
-                    }
-                } label: {
-                    Text(desk.mode.rawValue).font(.system(size: 12, weight: .medium))
-                }.fixedSize().menuStyle(.borderlessButton).help(desk.mode.instructions)
-                DictationButton(draft: $desk.composer) { desk.focusAgent() }
-                Glyph("Attachments", "paperclip", active: desk.attachment != nil) { desk.panel = .context }
-                if let selected = desk.selected, selected.kind != .conversation, desk.attachment == nil {
-                    Glyph("Attach document", "doc.badge.plus") { desk.attachment = selected.ref }
+        VStack(spacing: 3) {
+            VStack(alignment: .leading, spacing: 10) {
+                if desk.isWorkspaceChat { WorkspaceContextBar() }
+                if let current = desk.drawing {
+                    let draft = Binding(
+                        get: { desk.drawing.flatMap { $0.id == current.id ? $0 : nil } ?? current },
+                        set: { if desk.drawing?.id == current.id { desk.drawing = $0 } }
+                    )
+                    let fillsPane = turns.isEmpty || focusSketch
+                    SketchPad(draft: draft, saveLabel: "Attach", cancel: { desk.drawing = nil }, save: desk.attachDrawing)
+                        .id(current.id)
+                        .frame(minHeight: 195, maxHeight: fillsPane ? .infinity : max(215, desk.viewport.height * 0.48))
+                        .layoutPriority(1)
+                } else if let sketch = desk.sketch {
+                    AttachedSketch(reference: sketch)
                 }
-                if wide {
-                    Divider().frame(height: 14).padding(.horizontal, 4)
-                    permissions
+                ComposerInput(focus: $typing, fontSize: chatSize, running: running, send: send)
+                if narrow {
+                    HStack(spacing: 6) {
+                        modeMenu
+                        Spacer(minLength: 2)
+                        ChatModels(compact: true)
+                    }.foregroundStyle(Theme.ink)
                 }
-                Spacer(minLength: 1)
-                if running {
-                    if let clock = desk.activeChat.flatMap({ desk.answering[$0] }) {
-                        TimelineView(.periodic(from: .now, by: 1)) { _ in
-                            Text(clock.label).font(.caption).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
-                        }.help("Elapsed includes waiting for permission. Active excludes it.")
-                    }
-                    Glyph("Stop", "stop.circle.fill") { desk.jobs.first(where: { $0.record == desk.activeChat })?.cancel() }
-                        .accessibilityHint("Stops this response. Changes already saved remain in history.")
-                } else {
-                    Button(action: send) {
-                        Image(systemName: "arrow.up.circle.fill").font(.system(size: 23)).foregroundStyle(Color.jade)
-                    }.buttonStyle(.plain).disabled(desk.composer.trimmed.isEmpty)
-                        .accessibilityLabel("Send message").help("Send message")
-                }
+                composerRow
             }
-            if !wide {
-                Divider()
-                permissions
-            }
+            .padding(.horizontal, wide ? 14 : 9).padding(.top, wide ? 14 : 9).padding(.bottom, 8)
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous)
+                .strokeBorder(Theme.secondary.opacity(0.32), lineWidth: 0.9))
+            .shadow(color: Color.black.opacity(0.06), radius: 8, y: 3)
+            statusBar
             if desk.literature {
-                Text("This request can send search terms to Crossref or arXiv.").font(.caption).foregroundStyle(Color.secondary)
+                Text("This request can send search terms to Crossref or arXiv.")
+                    .font(.caption).foregroundStyle(Theme.secondary)
             }
-        }.tableSurface(starting ? 11 : 7).padding(starting ? 9 : 6)
+        }
+        .frame(maxWidth: 980).padding(.horizontal, wide ? 24 : 10).padding(.vertical, wide ? 11 : 7)
+    }
+
+    private var modeMenu: some View {
+        Menu {
+            ForEach(TutorMode.allCases, id: \.self) { mode in
+                Button { desk.mode = mode } label: {
+                    if desk.mode == mode { Label(mode.rawValue, systemImage: "checkmark") }
+                    else { Text(mode.rawValue) }
+                }
+            }
+        } label: {
+            Text(desk.mode.rawValue).fontWeight(.medium).lineLimit(1)
+        }.fixedSize().menuStyle(.borderlessButton).help(desk.mode.instructions)
+            .accessibilityLabel("Mode").accessibilityValue(desk.mode.rawValue)
+    }
+
+    private var composerRow: some View {
+        HStack(spacing: narrow ? 3 : 7) {
+            Glyph("Attach a passage or document", "plus.circle", active: desk.attachment != nil) { desk.panel = .context }
+            if !narrow, let selected = desk.selected, selected.kind != .conversation, desk.attachment == nil {
+                Glyph("Attach current document", "doc.badge.plus") { desk.attachment = selected.ref }
+            }
+            Glyph("Sketch", "pencil.tip", active: desk.drawing != nil || desk.sketch != nil) {
+                desk.beginDrawing()
+            }.disabled(desk.drawing != nil)
+            if desk.drawing != nil && !turns.isEmpty {
+                Glyph(focusSketch ? "Show discussion" : "Expand drawing", focusSketch ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") {
+                    focusSketch.toggle()
+                }
+            }
+            if !narrow { modeMenu }
+            Spacer(minLength: 0)
+            if !narrow { ChatModels(compact: !wide).layoutPriority(1) }
+            if running {
+                if !narrow, let clock = desk.activeChat.flatMap({ desk.answering[$0] }) {
+                    TimelineView(.periodic(from: .now, by: 1)) { _ in
+                        Text(clock.label).font(.caption).monospacedDigit().lineLimit(1)
+                    }.help("Elapsed time includes waiting for approval. Active time excludes it.")
+                }
+                Glyph("Stop", "stop.circle.fill") { desk.jobs.first(where: { $0.record == desk.activeChat })?.cancel() }
+                    .accessibilityHint("Stops this response. Changes already saved remain in history.")
+            } else {
+                if !narrow { Divider().frame(height: 16) }
+                DictationButton(draft: $desk.composer) { desk.focusAgent() }
+                    .id(ComposerKey(goal: desk.goal, chat: desk.activeChat))
+                let canSend = desk.composer.nonempty != nil && desk.drawing == nil
+                Button(action: send) {
+                    Image(systemName: "arrow.up").font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(canSend ? Theme.onAccent : Theme.secondary)
+                        .frame(width: 28, height: 28)
+                        .background(canSend ? Theme.accent : Theme.control, in: Circle()).contentShape(Circle())
+                }.buttonStyle(.plain).disabled(!canSend).accessibilityLabel("Send message").help("Send message")
+            }
+        }.tint(Theme.ink).foregroundStyle(Theme.ink)
     }
 }
 
 private struct TurnView: View {
     @Environment(\.inInspector) private var inInspector
-    @AppStorage("learning.directions") private var directions = true
     @AppStorage("agent.font") private var chatSize = TextSize.conversation
+    @AppStorage("learning.directions") private var directions = true
     @EnvironmentObject var desk: Desk
     let turn: Turn
     let current: Bool
@@ -431,13 +579,6 @@ private struct TurnView: View {
                         Text(verbatim: turn.tools.joined(separator: "\n\n")).font(.caption).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                     }.font(.caption).foregroundStyle(.secondary)
                 }
-                if directions, let suggestions = turn.nextQuestions, !turn.intersects(desk.excludedContext) {
-                    DirectionList(turn: turn, questions: suggestions.directions)
-                }
-                if let usage = turn.usage {
-                    Text(usage.timing).font(.caption).foregroundStyle(.secondary)
-                        .help("Elapsed includes time waiting for approval. Active excludes it.")
-                }
                 HStack(spacing: 1) {
                     Glyph("Copy Markdown", "doc.on.doc") {
                         var copy = ReadingCopy(in: desk.state)
@@ -473,10 +614,23 @@ private struct TurnView: View {
                         }
                     }
                     Spacer()
-                    Text(turn.date, style: .time).font(.caption2).foregroundStyle(.secondary).padding(.leading, 6)
-                }
-                if let receipt = turn.recordedUsage {
-                    UsageLine(value: UsageTotals(receipt), scope: receipt.chat ?? desk.activeChat, request: receipt.id)
+                    if let receipt = turn.recordedUsage {
+                        let totals = turn.responseTotals
+                        let detail = [totals.receipt, totals.splitLabel, turn.usage?.timing, turn.suggestionUsage.map { "Next questions · " + $0.timing }].compactMap { $0 }.joined(separator: " · ")
+                        Button { desk.panel = .usage(receipt.chat ?? desk.activeChat, request: receipt.id) } label: {
+                            ViewThatFits {
+                                Text(totals.tokenLabel).fixedSize()
+                                Image(systemName: "chart.bar")
+                            }
+                        }
+                        .buttonStyle(.plain).font(.caption.monospacedDigit())
+                        .help(detail).accessibilityLabel("Usage · " + detail)
+                    }
+                    Text(turn.date, style: .time).font(.caption).fixedSize().padding(.leading, 10)
+                        .help(turn.usage?.timing ?? turn.date.formatted())
+                }.foregroundStyle(Theme.secondary)
+                if directions, let suggestions = turn.nextQuestions, !turn.intersects(desk.excludedContext) {
+                    DirectionList(turn: turn, questions: suggestions.directions)
                 }
             }
         }
@@ -487,7 +641,7 @@ private struct TurnView: View {
             Button { openChange(change) } label: {
                 let edited = change.original != nil
                 let prefix = change.destination(in: desk.state).action
-                Label(prefix + " · " + change.title, systemImage: edited ? "arrow.left.arrow.right" : "arrow.up.right.square")
+                Label(prefix + " · " + MathLabel.plain(change.title), systemImage: edited ? "arrow.left.arrow.right" : "arrow.up.right.square")
                     .lineLimit(2).multilineTextAlignment(.leading)
             }.buttonStyle(.link).help(change.reason)
         }
@@ -532,7 +686,7 @@ private struct DirectionList: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("Where next?").font(.callout.weight(.semibold)).foregroundStyle(.secondary).padding(.bottom, 7)
-            ForEach(questions, id: \.self) { prompt in
+            ForEach(Array(questions.enumerated()), id: \.element) { index, prompt in
                 Divider()
                 Button { desk.prepareDirection(prompt, from: turn) } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -544,6 +698,7 @@ private struct DirectionList: View {
                         .background(hovered == prompt ? Theme.control : Color.clear, in: RoundedRectangle(cornerRadius: 7))
                         .contentShape(Rectangle())
                 }.buttonStyle(.plain).help("Add to your draft")
+                    .reviewControl("direction-\(index + 1)")
                     .onHover { over in hovered = over ? prompt : nil }
             }
         }.padding(.top, 9)
@@ -579,6 +734,12 @@ struct ContextPanel: View {
             }
             if let failure { Text(failure).foregroundStyle(Color.rust) }
             if let preview {
+                if let inventory = preview.inventory {
+                    Text(verbatim: String(inventory.prefix(while: { !$0.isNewline }))).font(.caption).foregroundStyle(.secondary)
+                }
+                if let linked = preview.linkedWorkspaces {
+                    Text("Linked outlines · " + linked.map(\.name).joined(separator: ", ")).font(.caption).foregroundStyle(Color.jade)
+                }
                 let missing = (preview.citations ?? []).filter { $0.status == "Unavailable" }
                 if !missing.isEmpty {
                     Label("\(missing.count) unavailable citations. Their passages are omitted.", systemImage: "icloud.slash")
@@ -599,13 +760,15 @@ struct ContextPanel: View {
             }
             if let ref = desk.attachment {
                 HStack {
-                    Text(desk.state.caption(ref)).font(.callout).lineLimit(2)
+                    Text(mathLabel: desk.state.caption(ref)).font(.callout).lineLimit(2)
                     if ref.region?.snapshot != nil { Badge("Image", .lake) }
                     Spacer()
                     Button("Detach") { desk.attachment = nil }
                 }
             }
-            Text("Your message, recent chat and these excerpts go to the selected provider. Uncheck a record to omit it from this request. This keeps previous discussion and quotations in other records intact. Inspect the sent request on the reply.")
+            Text(request.chore == nil
+                 ? "Your message, recent chat and these excerpts go to the selected provider. Uncheck a record to omit it from this request. Other records may still quote it. Inspect the sent request on the reply."
+                 : "This request uses your message and the listed details. Earlier conversation and unrelated excerpts stay out. Inspect the sent request on the reply.")
                 .font(.caption).foregroundStyle(.secondary)
             HStack {
                 Button("Reset context") { automatic = []; desk.extraContext = []; desk.excludedContext = []; desk.attachment = nil }
@@ -680,10 +843,11 @@ struct ContextPanel: View {
 struct PermissionCard: View {
     @EnvironmentObject var desk: Desk
     let request: Addition
+    private var setting: Bool { request.grant.operation == "Change app setting" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(request.code == nil ? "Expand this task?" : "Run code on this Mac?").serif(21)
+            Text(setting ? "Change this Mac’s settings?" : request.code == nil ? "Expand this task?" : "Run code on this Mac?").serif(21)
             Text(request.grant.operation + " · " + request.title).fontWeight(.semibold)
             Text([request.grant.path.nonempty, request.grant.revision.shortDigest].compactMap { $0 }.joined(separator: " · ")).font(.caption.monospaced())
             Text(request.reason).lineLimit(6).textSelection(.enabled)
@@ -696,7 +860,7 @@ struct PermissionCard: View {
             HStack {
                 Button("Skip") { desk.decide(request, allow: false) }.keyboardShortcut(.cancelAction)
                 Spacer()
-                Button("Allow for this task") { desk.decide(request, allow: true) }.buttonStyle(.borderedProminent)
+                Button(setting ? "Apply change" : "Allow for this task") { desk.decide(request, allow: true) }.buttonStyle(.borderedProminent)
             }
         }.frame(width: 435)
     }

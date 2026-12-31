@@ -28,7 +28,7 @@ struct TranscriptionPanel: View {
             VStack(alignment: .leading, spacing: 12) {
                 SheetTop("Transcription · Page \(target.page)")
                 HStack {
-                    Text(target.item.title).lineLimit(1).foregroundStyle(.secondary)
+                    Text(mathLabel: target.item.title).lineLimit(1).foregroundStyle(.secondary)
                     Spacer()
                     Slider(value: $zoom, in: 1...3).frame(width: 110).accessibilityLabel("Page magnification")
                     Button("Recognize again") { if let image { Task { await recognize(image) } } }
