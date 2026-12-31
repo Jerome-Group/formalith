@@ -110,6 +110,7 @@ final class AccountModels: ObservableObject {
     private var lastAttempt = Date.distantPast
 
     func refresh(force: Bool = false, settling: Bool = false) {
+        guard !Desk.reviewingWindow || Desk.reviewingCodex else { return }
         let next = AgentOptions.load().route
         if route == next, !force, loading || -lastAttempt.timeIntervalSinceNow < 90 { return }
         request?.cancel()

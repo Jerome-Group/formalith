@@ -126,8 +126,21 @@ final class ProjectSession: ObservableObject {
                     if !Task.isCancelled { run(id, desk: desk, automatic: true) }
                 }
             }) { [self] library in
-                let output = try await Runner(library).execute(input, through: through, kernel: kernel)
-                let saved = try desk.add(output.record, author: "Tool", navigate: false)
+                let output: RunOutput
+                let saved: Saved
+                if let workspace = desk.connectedSpace {
+                    guard kernel == nil else { throw Problem.message("Use the project’s saved kernel when running on the host Mac.") }
+                    let run = HostProject(item: id, revision: input.revision, through: through)
+                    saved = try await desk.link.perform(HostWork(workspace: workspace.id, action: .execute(run))) { [desk] event in
+                        if case .progress(let message) = event { await desk.tell(message) }
+                    }
+                    guard case .result(let result) = saved.record.content, result.input?.record == input.id,
+                          result.input?.revision == input.revision else { throw HostFailure.stale }
+                    output = RunOutput(record: saved.record)
+                } else {
+                    output = try await Runner(library).execute(input, through: through, kernel: kernel)
+                    saved = try desk.add(output.record, author: "Tool", navigate: false)
+                }
                 actual = saved
                 version = input.revision
                 latest = output

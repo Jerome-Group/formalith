@@ -227,6 +227,65 @@ final class ComposerTests: XCTestCase {
         XCTAssertNil(turn.nextQuestions)
     }
 
+    @MainActor func testSavedQuestionStaysOutOfHistoryUntilSelectedAndNeverAutoSends() throws {
+        let ref = Reference(record: UUID(), revision: "ink")
+        let turn = Turn(mode: .teach, question: "Use my drawing", status: .finished, sketch: ref)
+        let chat = Saved(record: Record(title: "Tomorrow", content: .conversation(Dialogue(turns: [turn]))),
+                         revision: "draft", date: .now, author: "You")
+        var index = CitationIndex()
+        let manifest = ContextManifest(workspace: workspace, goal: nil)
+        XCTAssertTrue(manifest.discussion(chat, index: &index).isEmpty)
+        let desk = Desk()
+        desk.state.current[chat.id] = chat
+        desk.activeChat = chat.id
+        desk.excludedContext.insert(ref.record)
+        desk.prepareQuestion(turn)
+        XCTAssertTrue(desk.composer.isEmpty)
+        desk.excludedContext.removeAll()
+        desk.prepareQuestion(turn)
+        XCTAssertEqual(desk.mode, .teach)
+        XCTAssertEqual(desk.composer, turn.question)
+        XCTAssertEqual(desk.sketch, ref)
+        XCTAssertTrue(desk.jobs.isEmpty)
+    }
+
+    @MainActor func testResumeQuestionPreservesSelectionAcrossChatSwitchesAndChecksForStaleText() throws {
+        let chatID = UUID()
+        let ref = Reference(record: UUID(), revision: "page")
+        let saved = Turn(mode: .teach, question: "Which action?", passage: ref, status: .finished,
+                         chatID: chatID, submittedExcerpt: "The group acts transitively.")
+        let chat = Saved(record: Record(id: chatID, title: "A", content: .conversation(Dialogue(turns: [saved]))),
+                         revision: "chat", date: .now, author: "You")
+        let desk = Desk(isolated: true)
+        desk.state.current[chat.id] = chat
+        desk.activeChat = chat.id
+        desk.composer = "Different draft"
+        desk.prepareQuestion(saved)
+        XCTAssertNil(desk.preparedQuestion)
+        XCTAssertEqual(desk.composer, "Different draft")
+        desk.composer = ""
+        desk.prepareQuestion(saved)
+        desk.switchChat(nil, in: nil)
+        XCTAssertNil(desk.preparedQuestion)
+        desk.switchChat(chat.id, in: nil)
+        XCTAssertEqual(desk.attachment, ref)
+        XCTAssertEqual(desk.preparedQuestion?.submittedExcerpt, saved.submittedExcerpt)
+        var request = Question(chat: chat.id, text: desk.composer, mode: desk.mode, selection: desk.attachment, options: AgentOptions())
+        let original = try request.resuming(desk.preparedQuestion, in: chat)
+        XCTAssertEqual(original.id, saved.id)
+        XCTAssertEqual(original.draft, chat.reference(block: saved.id))
+        request.text += " Give an example."
+        let edited = try request.resuming(saved, in: chat)
+        XCTAssertNotEqual(edited.id, saved.id)
+        XCTAssertEqual(edited.draft, original.draft)
+        var changed = saved
+        changed.submittedExcerpt = "Changed on phone"
+        XCTAssertThrowsError(try request.resuming(changed, in: chat))
+        request.selection = nil
+        XCTAssertNil(try request.resuming(saved, in: chat).draft)
+        desk.composer = ""
+        XCTAssertNil(desk.preparedQuestion)
+    }
 
     func testLocalDirectionsSeparateReasoningAssumptionsAndPractice() throws {
         for body in [#"$a=b$"#, "$$\na=b\n$$", #"\(a=b\)"#, "\\[\na=b\n\\]"] {

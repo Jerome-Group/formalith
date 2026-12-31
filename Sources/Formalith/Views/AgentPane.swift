@@ -43,7 +43,7 @@ struct AgentPane: View {
             }.padding(.top, max(0, (desk.viewport.height - 710) * 0.27)).padding(.horizontal, 10)
             VStack(spacing: 2) {
                 composer
-                ChatModels()
+                ChatModels(compact: false)
             }
             HStack(spacing: 14) {
                 Button { desk.chooseImport() } label: { Label("Import", systemImage: "square.and.arrow.down") }
@@ -94,7 +94,7 @@ struct AgentPane: View {
         return VStack(spacing: 0) {
             header {
                 chatMenu.fixedSize(horizontal: wide, vertical: true)
-                ChatModels().overlay {
+                ChatModels(compact: !wide).overlay {
                     if let ref = desk.highlight, ref.record == desk.activeChat {
                         SelectionTools(ref: ref).frame(maxHeight: .infinity).background(Color.chalk)
                     }
@@ -358,6 +358,7 @@ struct AgentPane: View {
 }
 
 private struct TurnView: View {
+    @Environment(\.inInspector) private var inInspector
     @AppStorage("learning.directions") private var directions = true
     @AppStorage("agent.font") private var chatSize = TextSize.conversation
     @EnvironmentObject var desk: Desk
@@ -370,15 +371,33 @@ private struct TurnView: View {
             HStack {
                 Spacer(minLength: 10)
                 VStack(alignment: .leading, spacing: 6) {
+                    if let sketch = turn.sketch { SketchLink(reference: sketch) }
                     if let passage = turn.passage { ReferenceButton(ref: passage) }
+                    if let excerpt = turn.submittedExcerpt {
+                        DisclosureGroup(turn.isSavedQuestion ? "Saved passage" : "Passage sent") { MathPaper(excerpt, size: chatSize) }.font(.callout)
+                    }
                     ForEach(turn.companions ?? [], id: \.self) { link in ReferenceButton(ref: link) }
                     if turn.question.contains("$") || turn.question.contains("\\(") || turn.question.contains("\\[") {
                         MathPaper(turn.question, size: chatSize)
                     } else {
-                        Text(verbatim: turn.question).font(.system(size: chatSize)).textSelection(.enabled).lineSpacing(3)
+                        Text(mathLabel: turn.question).font(.system(size: chatSize)).textSelection(.enabled).lineSpacing(3)
                     }
-                }.padding(.horizontal, 12).padding(.vertical, 9).background(Color.chalk, in: RoundedRectangle(cornerRadius: 10))
+                }.padding(.horizontal, 12).padding(.vertical, 9).background(Theme.control, in: RoundedRectangle(cornerRadius: 11))
             }
+            if turn.isSavedQuestion {
+                HStack {
+                    Label("Saved question", systemImage: "bookmark").foregroundStyle(Theme.secondary)
+                    Spacer()
+                    Button("Use in composer", systemImage: "arrow.down.left") {
+                        desk.prepareQuestion(turn)
+                    }.buttonStyle(ActionStyle())
+                }
+            } else { answer }
+        }
+    }
+
+    private var answer: some View {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 Brand(size: 17)
                 Text(turn.mode.rawValue).fontWeight(.medium)
@@ -433,6 +452,7 @@ private struct TurnView: View {
                     Glyph("Prepare retry", "arrow.clockwise") {
                         desk.composer = turn.question
                         desk.retryOf = turn.id
+                        desk.sketch = turn.sketch
                         desk.mode = turn.mode
                         desk.attachment = nil
                         if let ref = turn.passage {
@@ -489,7 +509,7 @@ private struct TurnView: View {
             if let ref = change.original {
                 let store = try desk.store()
                 desk.panel = try .change(store.dereference(ref), store.dereference(change.saved), ref)
-            } else { desk.follow(change.destination(in: desk.state).ref) }
+            } else { desk.openReference(change.destination(in: desk.state).ref, fromInspector: inInspector) }
         }
     }
 

@@ -3,7 +3,7 @@
 <plist version="1.0"><dict>
   <key>NSMicrophoneUsageDescription</key><string>Dictate into a question until you stop. Review the text before adding it. Formalith does not save the recording.</string>
   <key>NSSpeechRecognitionUsageDescription</key><string>Transcribe your speech on this device so you can review it before inserting.</string>
-  <key>NSLocalNetworkUsageDescription</key><string>Accept questions from paired devices when you start a reading session.</string>
+  <key>NSLocalNetworkUsageDescription</key><string>Connect to another Mac or host the workspaces you choose for paired devices on your network.</string>
   <key>NSBonjourServices</key><array><string>_formalith._tcp</string></array>
   <key>CFBundleName</key><string>Formalith</string>
   <key>CFBundleDisplayName</key><string>Formalith</string>

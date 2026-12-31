@@ -26,6 +26,8 @@ struct UnsentMessage {
     var text: String
     var mode: TutorMode
     var attachment: Reference?
+    var sketch: Reference?
+    var drawing: SketchDraft?
     var replyingTo: Reference?
     var readings: [Reference]
     var additional: Set<UUID>
@@ -33,6 +35,7 @@ struct UnsentMessage {
     var access: AgentOptions.Access
     var literature: Bool
     var retryOf: UUID?
+    var prepared: Turn?
 }
 
 extension Saved {
@@ -82,19 +85,23 @@ extension Desk {
         guard activeChat != id || goal != nextGoal else { return }
         if highlight?.record == activeChat { highlight = nil }
         let key = ComposerKey(goal: goal, chat: activeChat)
-        if !composer.isEmpty || attachment != nil || !extraContext.isEmpty || !excludedContext.isEmpty || access != AgentOptions.defaultAccess || literature || replyingTo != nil || !readAlong.isEmpty {
-            unsent[key] = UnsentMessage(text: composer, mode: mode, attachment: attachment, replyingTo: replyingTo, readings: readAlong, additional: extraContext, excluded: excludedContext, access: access, literature: literature, retryOf: retryOf)
+        if !composer.isEmpty || attachment != nil || sketch != nil || drawing != nil || !extraContext.isEmpty || !excludedContext.isEmpty || access != AgentOptions.defaultAccess || literature || replyingTo != nil || !readAlong.isEmpty {
+            unsent[key] = UnsentMessage(text: composer, mode: mode, attachment: attachment, sketch: sketch, drawing: drawing, replyingTo: replyingTo, readings: readAlong, additional: extraContext, excluded: excludedContext, access: access, literature: literature, retryOf: retryOf, prepared: preparedQuestion)
         } else {
             unsent[key] = nil
         }
         let draft = unsent.removeValue(forKey: ComposerKey(goal: nextGoal, chat: id))
         activeChat = id
+        linkedWorkspaces = []
         retryOf = draft?.retryOf
         access = draft?.access ?? AgentOptions.defaultAccess
         literature = draft?.literature ?? false
         mode = draft?.mode ?? chat?.record.content.conversation?.mode ?? .discuss
         composer = draft?.text ?? ""
+        preparedQuestion = draft?.prepared
         attachment = draft?.attachment
+        sketch = draft?.sketch
+        drawing = draft?.drawing
         extraContext = draft?.additional ?? []
         excludedContext = draft?.excluded ?? []
         replyingTo = draft?.replyingTo

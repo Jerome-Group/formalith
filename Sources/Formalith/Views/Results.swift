@@ -34,7 +34,9 @@ struct CalculatorPage: View {
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             CalculationEntry(draft: $draft, busy: run != nil,
-                             assistant: assistant.pick.label + (assistant.options.route == .codexChatGPT ? " · Codex" : " · Paid API"),
+                             assistant: desk.connectedSpace == nil
+                                 ? assistant.pick.label + (assistant.options.route == .codexChatGPT ? " · Codex" : " · Paid API")
+                                 : MathProfile.routine.label + " · " + desk.link.name,
                              draw: startDrawing, interpret: { interpret($0, with: assistant) }, calculate: evaluate,
                              stop: { desk.jobs.first { $0.id == run }?.cancel() })
             if let id = current, let item = desk.state.current[id], case .result(let result) = item.record.content,
@@ -107,7 +109,12 @@ struct CalculatorPage: View {
         draft.failure = nil
         run = desk.perform("Read calculation", finish: { run = nil }) { library in
             do {
-                let reading = try await assistant.interpret(input, workspace: library.id, goal: goal)
+                let reading: CalculationReading
+                if let space = desk.connectedSpace {
+                    let mac = MacAssistant.host(try desk.link.online(space.id), space.id)
+                    guard case .review(let value) = try await mac.calculate(.interpret(input)) else { throw NearbyFailure.calculator }
+                    reading = value
+                } else { reading = try await assistant.interpret(input, workspace: library.id, goal: goal) }
                 guard !Task.isCancelled, desk.library === library, goal == desk.goal, input == draft.input else { return }
                 draft.reading = reading
             } catch {
@@ -122,10 +129,19 @@ struct CalculatorPage: View {
         draft.failure = nil
         current = nil
         run = desk.perform("Calculation", finish: { run = nil }) { library in
-            let output = try await Runner(library).calculate(input, goal: goal)
-            guard !Task.isCancelled, desk.library === library, goal == desk.goal else { return }
-            let saved = try desk.add(output.record, author: "Calculator", navigate: false)
-            current = saved.id
+            if let space = desk.connectedSpace {
+                let mac = MacAssistant.host(try desk.link.online(space.id), space.id)
+                guard case .computed(let answer) = try await mac.calculate(.evaluate(input)) else { throw NearbyFailure.calculator }
+                guard !Task.isCancelled, desk.library === library, goal == desk.goal else { return }
+                let saved = try answer.save(in: library, goal: goal)
+                desk.accept(saved)
+                current = saved.id
+            } else {
+                let output = try await Runner(library).calculate(input, goal: goal)
+                guard !Task.isCancelled, desk.library === library, goal == desk.goal else { return }
+                let saved = try desk.add(output.record, author: "Calculator", navigate: false)
+                current = saved.id
+            }
         }
     }
 }

@@ -6,29 +6,37 @@ import SwiftUI
 final class Desk: ObservableObject {
     static let shared = Desk()
     @Published var nearbyHost: NearbyHost?
-    @Published var referencePane: ReferenceReading?
     @Published var library: Library?
     private(set) var contentGeneration = 0
-    var isWorkspaceChat: Bool { chat?.record.content.conversation?.workspace == true }
     @Published var state = LibraryState() {
-        didSet { contentGeneration &+= 1; updateUsage() }
+        didSet { contentGeneration &+= 1; overviewCache = nil; updateUsage() }
+    }
+    private var overviewCache: WorkspaceOverview?
+    var overview: WorkspaceOverview {
+        if let overviewCache { return overviewCache }
+        let result = WorkspaceOverview(state)
+        overviewCache = result
+        return result
     }
     @Published private(set) var usage: UsageReport?
     private var usageTask: Task<Void, Never>?
     private var usageObserver: AnyCancellable?
+    private var catalogObserver: AnyCancellable?
     private var localReceipts: [UsageEntry]?
     @Published var navigation = NavigationSet() {
         didSet {
-            if let library, navigation != oldValue, let data = try? Codec.encode(navigation) {
+            if let library, !isolated, navigation != oldValue, let data = try? Codec.encode(navigation) {
                 UserDefaults.standard.set(data, forKey: "navigator.\(library.id)")
             }
         }
     }
     @Published var location = Location()
+    @Published var referencePane: ReferenceReading?
     let focusSource = PassthroughSubject<Reference, Never>()
     @Published var tabs: [Screen] = []
     @Published var layout = PaneLayout()
     @Published var lastDocument: UUID?
+    @Published var lastOpened: UUID?
     @Published var viewport = CGSize(width: 1600, height: 970)
     @Published var focusMode = false
     var reopenWindow: (() -> Void)?
@@ -53,6 +61,11 @@ final class Desk: ObservableObject {
     }
     @Published var notice: Notice?
     @Published var activeChat: UUID?
+    @Published var linkedWorkspaces: [WorkspaceBrief] = []
+    var isWorkspaceChat: Bool { chat?.record.content.conversation?.workspace == true }
+    @Published var preparedQuestion: Turn?
+    @Published var sketch: Reference?
+    @Published var drawing: SketchDraft?
     @Published var replyingTo: Reference?
     @Published var readAlong: [Reference] = []
     @Published var attachment: Reference? {
@@ -72,7 +85,7 @@ final class Desk: ObservableObject {
     var returningViewport: ReadingViewport?
 
     var openMaterial: Reference? {
-        guard access == .full, attachment == nil, extraContext.isEmpty, retryOf == nil, let item = selected,
+        guard access == .full, preparedQuestion == nil, attachment == nil, extraContext.isEmpty, retryOf == nil, let item = selected,
               !item.record.archived, !excludedContext.contains(item.id), !item.record.refers(to: excludedContext) else { return nil }
         let anchor = location.anchor.flatMap { $0.record == item.id ? $0 : nil }
         switch item.record.content {
@@ -91,15 +104,24 @@ final class Desk: ObservableObject {
     }
 
     var nextContext: ContextRequest {
-        ContextRequest(goal: modelGoal, selection: attachment ?? openMaterial, chat: activeChat,
+        var request = ContextRequest(goal: modelGoal, selection: attachment ?? openMaterial, chat: activeChat,
                        additional: extraContext, excluded: excludedContext, companions: readAlong, question: composer.trimmed,
-                       fullWorkspace: access == .full)
+                       fullWorkspace: access == .full, linkedWorkspaces: isWorkspaceChat ? linkedWorkspaces : [], sketch: sketch)
+        if isWorkspaceChat, let activeChat {
+            request.chore = Question(chat: activeChat, goal: request.goal, text: request.question, mode: mode,
+                                     selection: request.selection, additional: request.additional, excluded: request.excluded,
+                                     companions: request.companions, options: AgentOptions(access: access, literature: literature),
+                                     workspaceChat: true, linkedWorkspaces: request.linkedWorkspaces, sketch: sketch).chore
+        }
+        return request
     }
     var visibleReadings: [Reference] {
         let request = nextContext
         return readAlong.filter { !request.excludes($0.record) }
     }
-    @Published var composer = ""
+    @Published var composer = "" {
+        didSet { if composer.isEmpty, preparedQuestion != nil { preparedQuestion = nil } }
+    }
     weak var transcript: ChatScroll.Probe?
     var chatPositions: [UUID: ChatPosition] = [:]
     var predictionCadence = PredictionCadence()
@@ -126,6 +148,17 @@ final class Desk: ObservableObject {
     @Published var passagePrompt: PassagePrompt?
     @Published var clip: Reference?
     lazy var workspaces = WorkspaceList(defaults: isolated ? nil : .standard)
+    private lazy var devices = isolated ? FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString) :
+        URL.applicationSupportDirectory.appendingPathComponent("Formalith", isDirectory: true)
+    lazy var host = MacHost(store: isolated ? .memory() : DeviceStore("host", defaults: .standard),
+                            directory: devices.appendingPathComponent("Hosted Workspaces", isDirectory: true),
+                            name: isolated ? "Study Mac" : Host.current().localizedName ?? "Mac")
+    lazy var link = MacLink(store: isolated ? .memory() : DeviceStore("peer", defaults: .standard),
+                            root: devices.appendingPathComponent("Connected", isDirectory: true))
+    var connectedSpace: HostedSpace? {
+        guard let library, link.location(library.id).path == library.root.path else { return nil }
+        return link.cached.first { $0.id == library.id }
+    }
     var quitting = false
     func stopEditors() {
         for session in projectSessions.values { session.end() }
@@ -158,11 +191,17 @@ final class Desk: ObservableObject {
     private var noticeTimer: Task<Void, Never>?
     private var epoch = 0
     private var initial = true
-    private let isolated = CommandLine.arguments.contains("--gui")
+    private let isolated: Bool
+
+    init(isolated: Bool = CommandLine.arguments.contains("--gui")) {
+        self.isolated = isolated
+    }
+
+    deinit { timer?.cancel() }
     var goal: UUID? { location.goal }
     var selected: Saved? { location.screen.record.flatMap { state.current[$0] } }
     var chat: Saved? { activeChat.flatMap { state.current[$0] } }
-    var title: String { library?.root.lastPathComponent ?? "Formalith" }
+    var title: String { connectedSpace?.name ?? library.map { WorkspaceList.displayName($0.root) } ?? "Formalith" }
 
     func store() throws -> Library {
         guard let library else { throw Problem.message("Open a workspace first.") }
@@ -194,6 +233,11 @@ final class Desk: ObservableObject {
     func start() {
         guard initial else { return }
         initial = false
+        startDevices()
+        if !isolated {
+            catalogObserver = AccountModels.shared.$catalog.dropFirst().receive(on: RunLoop.main)
+                .sink { [weak self] _ in self?.host.changed() }
+        }
         usageObserver = NotificationCenter.default.publisher(for: UsageJournal.changed).receive(on: RunLoop.main)
             .sink { [weak self] notice in
                 guard let self, let workspace = self.library?.id, notice.object as? URL == UsageJournal(workspace).folder else { return }
@@ -202,6 +246,9 @@ final class Desk: ObservableObject {
             }
         if let index = CommandLine.arguments.firstIndex(of: "--gui") {
             if CommandLine.arguments.indices.contains(index + 1) { open(URL(fileURLWithPath: CommandLine.arguments[index + 1])) }
+        } else if !workspaces.showAtLaunch,
+                  let id = UserDefaults.standard.string(forKey: "lastConnectedWorkspace").flatMap(UUID.init(uuidString:)), link.includes(id) {
+            open(link.location(id))
         } else if let recent = workspaces.startup {
             open(recent)
         }
@@ -316,8 +363,12 @@ final class Desk: ObservableObject {
                 returningViewport = nil
                 unsent = [:]
                 chatPositions = [:]
+                preparedQuestion = nil
                 retryOf = nil
                 activeChat = nil
+                linkedWorkspaces = []
+                drawing = nil
+                sketch = nil
                 mode = .discuss
                 access = AgentOptions.defaultAccess
                 literature = false
@@ -326,14 +377,13 @@ final class Desk: ObservableObject {
                 trust = []
                 stopEditors()
                 projectSessions.removeAll()
-                workspaces.opened(lib.root)
+                let connected = connectedSpace
+                if connected == nil { workspaces.opened(lib.root) }
+                if !isolated { UserDefaults.standard.set(connected?.id.uuidString, forKey: "lastConnectedWorkspace") }
+                link.select(connected?.id)
                 lastSync = Date()
                 saveError = nil
-                if !isolated {
-                    if let key = Device.option("selection.\(lib.id)"), let id = UUID(uuidString: key), snapshot.current[id] != nil {
-                        visit(.item(id))
-                    }
-                }
+                lastOpened = isolated ? nil : Device.option("selection.\(lib.id)").flatMap(UUID.init(uuidString:))
                 timer = Task { [weak self] in
                     while !Task.isCancelled {
                         do { try await Task.sleep(for: .seconds(8)) } catch { return }
@@ -345,8 +395,10 @@ final class Desk: ObservableObject {
     }
 
     func remember() {
+        guard let item = selected, !item.record.archived, ![.relation, .proposal].contains(item.kind) else { return }
+        lastOpened = item.id
         if let library, !isolated {
-            UserDefaults.standard.set(location.screen.record?.uuidString, forKey: "selection.\(library.id)")
+            UserDefaults.standard.set(item.id.uuidString, forKey: "selection.\(library.id)")
         }
     }
 
@@ -437,6 +489,9 @@ final class Desk: ObservableObject {
         epoch += 1
         var snapshot = snapshot
         for id in dirty { snapshot.current[id] = state.current[id] }
+        if snapshot.admitted != state.admitted, let id = library?.id, host.shares.contains(where: { $0.id == id }) {
+            host.changed()
+        }
         if snapshot.current != state.current || snapshot.admitted != state.admitted || snapshot.conflicts != state.conflicts || snapshot.pending != state.pending ||
             snapshot.citationReviews != state.citationReviews { state = snapshot }
     }
@@ -445,6 +500,10 @@ final class Desk: ObservableObject {
         epoch += 1
         state.admitted[item.id, default: []].insert(item.revision)
         if !dirty.contains(item.id) { state.current[item.id] = item }
+        if let id = library?.id {
+            if host.shares.contains(where: { $0.id == id }) { host.changed() }
+            if connectedSpace != nil { link.localChange(id) }
+        }
     }
 
     @discardableResult

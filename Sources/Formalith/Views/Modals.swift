@@ -14,7 +14,7 @@ struct Modal: View {
                     ScrollView {
                         ForEach(link.targets, id: \.self) { ref in
                             if let item = try? desk.library?.dereference(ref), item.contains(ref) {
-                                Button { desk.follow(ref) } label: {
+                                Button { desk.openReference(ref) } label: {
                                     VStack(alignment: .leading) {
                                         Text(item.caption(for: ref))
                                         Text([item.record.content.source?.filename, item.date.formatted(), item.author]
@@ -31,6 +31,7 @@ struct Modal: View {
             }.padding().frame(width: 460)
         case .usage(let scope, let request): UsagePanel(scope: scope, request: request)
         case .nearby: NearbyPanel()
+        case .joinMac: NearbyPanel(opensDirectory: true)
         case .navigator: NavigatorSettings()
         case .switcher(let scope): Switcher(scope: scope)
         case .edition(let item, let link): EditionPanel(item: item, link: link)

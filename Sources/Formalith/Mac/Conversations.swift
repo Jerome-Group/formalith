@@ -3,6 +3,8 @@ import SwiftUI
 
 struct AnswerClock {
     let task: UUID
+    let requested: ModelPick
+    var execution: ModelPick?
     let start = ContinuousClock.now
     var pause: ContinuousClock.Instant?
     var waited = 0.0
@@ -21,6 +23,18 @@ struct AnswerClock {
 }
 
 extension Desk {
+    func workspaceChat(draft: String? = nil) {
+        attempt {
+            try flush()
+            let existing = state.records(.conversation).first { $0.record.content.conversation?.workspace == true }
+            let chat = try existing ?? add(Record(title: "Workspace chat", content: .conversation(Dialogue(workspace: true))), navigate: false)
+            chooseChat(chat, expanded: true)
+            if let draft, !draft.isEmpty {
+                composer += (composer.trimmed.isEmpty ? "" : "\n\n") + draft
+            }
+        }
+    }
+
     func newChat(expanded: Bool = false) {
         attempt {
             try flush()
@@ -59,7 +73,7 @@ extension Desk {
     }
 
     func chooseChat(_ item: Saved, expanded: Bool) {
-        if expanded { visit(.item(item.id)) }
+        if expanded || item.record.content.conversation?.workspace == true { visit(.item(item.id)) }
         else {
             switchChat(item.id, in: goal)
             inspect = true
@@ -83,33 +97,60 @@ extension Desk {
         guard let text = (override ?? composer).nonempty else { return }
         attempt {
             try flush()
+            guard drawing == nil else { throw Problem.message("Finish or cancel the sketch before sending.") }
+            if let sketch, excludedContext.contains(sketch.record) {
+                throw Problem.message("Remove the excluded sketch before sending.")
+            }
+            let remote = connectedSpace != nil
+            if remote {
+                guard let workspace = connectedSpace else { throw HostFailure.offline }
+                _ = try link.online(workspace.id)
+                guard link.model != nil else { throw HostFailure.account }
+                guard linkedWorkspaces.isEmpty, !literature else {
+                    throw Problem.message("Remove linked outlines and public search before sending through the host Mac.")
+                }
+            }
             let material = nextContext.selection
             let idToOpen = try modelChat()
             if location.screen == .home { visit(.item(idToOpen), goal: goal) }
             guard let chat, activity[chat.id] == nil else { throw Problem.message("Wait for this response, or start a separate conversation.") }
             var options = AgentOptions.load()
             options.applyModels(workspace: try store().id, chat: chat.id, project: modelProject, goal: modelGoal)
-            options.access = access
+            options.access = remote && link.services?.fullAccess != true ? .scoped : access
             options.literature = literature
-            let question = Question(chat: chat.id, goal: goal ?? chat.record.goals.first, text: text, mode: mode, selection: material,
+            let outlines = isWorkspaceChat ? linkedWorkspaces : []
+            if !outlines.isEmpty, access != .full {
+                throw Problem.message("Remove the outlines or choose Full access before sending.")
+            }
+            let prepared = preparedQuestion
+            let question = try Question(chat: chat.id, goal: isWorkspaceChat ? nil : goal ?? chat.record.goals.first, text: text, mode: mode, selection: material,
                                     additional: extraContext, excluded: excludedContext, annotate: annotate,
                                     replyingTo: annotate ? replyingTo : nil,
                                     companions: visibleReadings, options: options,
-                                    retryOf: chat.record.content.conversation?.turns.first { $0.id == retryOf && $0.question == text }?.id)
+                                    retryOf: chat.record.content.conversation?.turns.first { $0.id == retryOf && $0.question == text }?.id,
+                                    workspaceChat: isWorkspaceChat, linkedWorkspaces: outlines, sketch: sketch)
+                .resuming(prepared, in: chat)
             retryOf = nil
             let id = chat.id
             composer = ""
+            linkedWorkspaces = []
+            sketch = nil
             extraContext = []
             excludedContext = []
             attachment = nil
             access = AgentOptions.defaultAccess
             literature = false
             activity[id] = "Preparing context…"
-            answering[id] = AnswerClock(task: question.id)
+            answering[id] = AnswerClock(task: question.id, requested: question.requestedPick)
             streaming[id] = ""
             let stream = StreamBuffer()
             let hooks = AgentHooks(progress: { message in
                 await MainActor.run { self.activity[id] = message }
+            }, execution: { info in
+                await MainActor.run {
+                    guard self.answering[id]?.task == question.id else { return }
+                    self.answering[id]?.execution = ModelPick(model: info.model, effort: info.effort)
+                }
             }, delta: { text in
                 if let visible = await stream.append(text) {
                     await MainActor.run { self.streaming[id] = visible }
@@ -120,17 +161,32 @@ extension Desk {
                 try await MainActor.run { try self.flush() }
             }, changed: { item in
                 await MainActor.run { self.accept(item) }
-            })
+            }, preferences: .shared)
             perform("Agent · " + text.clipped(48), record: id, finish: { [self] in
                 streaming[id] = nil
                 activity[id] = nil
                 answering[id] = nil
-                AccountModels.shared.refresh(force: true)
+                if !remote { AccountModels.shared.refresh(force: true) }
                 for request in additions where request.task == question.id { decide(request, allow: false) }
             }) { [self] library in
-                let answer = try await Session(library: library, hooks: hooks).ask(question)
+                let answer: Answer
+                if remote {
+                    do { answer = try await askOnHost(question, base: chat.revision, hooks: hooks) }
+                    catch {
+                        if activeChat == id, composer.isEmpty, !Task.isCancelled {
+                            composer = text
+                            self.sketch = question.sketch
+                            extraContext = question.additional
+                            excludedContext = question.excluded
+                            access = question.options.access
+                            attachment = question.selection
+                            preparedQuestion = prepared
+                        }
+                        throw error
+                    }
+                } else { answer = try await Session(library: library, hooks: hooks).ask(question) }
                 if activeChat == id, goal == nil, let created = answer.conversation.record.goals.first,
-                   composer.isEmpty, attachment == nil, extraContext.isEmpty, excludedContext.isEmpty {
+                   composer.isEmpty, attachment == nil, sketch == nil, drawing == nil, extraContext.isEmpty, excludedContext.isEmpty {
                     if location.screen == .home || location.screen == .item(id) {
                         visit(.item(created))
                         chooseChat(answer.conversation, expanded: false)

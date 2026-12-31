@@ -16,30 +16,28 @@ struct NearbyIndicator: View {
     }
 }
 
-struct NearbyPanel: View {
+struct GuestAccess: View {
     @EnvironmentObject private var desk: Desk
     @State private var failure: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            SheetTop("Connect iPhone or iPad")
-            Text("Open the same workspace on both devices and join the same network. Allow Local Network for Formalith on both devices. If the Mac firewall asks, allow incoming connections for Formalith.")
+            Text("On a phone or iPad with a copy of this workspace, open a passage and choose Ask about this.")
             if let host = desk.nearbyHost {
                 PairingDetails(host: host)
             } else {
-                Text("Anyone with the pairing code can use your Codex subscription for short questions here. Only the question and chosen text go to the model. Tools and editing are off.")
+                Text("Anyone with this code can ask short questions and use Calculator. Codex receives the question and any selected text or image. SymPy runs reviewed expressions locally. Guest access cannot edit this Mac’s workspace.")
                     .foregroundStyle(.secondary)
                 Text("Access ends in two hours, when you switch workspaces or when you close the workspace window.")
                     .foregroundStyle(.secondary)
                 if let failure { Text(failure).foregroundStyle(Color.rust) }
-                Button("Start pairing") {
+                Button("Start guest access") {
                     do { try desk.startNearby() } catch { failure = error.localizedDescription }
                 }
                 .buttonStyle(.borderedProminent)
             }
         }
-        .frame(width: 490, alignment: .leading)
-        .padding(24)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -61,8 +59,8 @@ private struct PairingDetails: View {
                             .accessibilityHidden(true)
                     }
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("Open a passage, tap Ask on Mac and scan this code.")
-                        Text("Keep the code private. Each question uses your Codex allowance.").foregroundStyle(.secondary)
+                        Text("Open a passage, tap Ask about this and scan this code.")
+                        Text("Keep the code private. Questions and image readings use your Codex allowance. Calculations run locally.").foregroundStyle(.secondary)
                         Button(copied ? "Code copied" : "Copy pairing code") {
                             let board = NSPasteboard.general
                             board.clearContents()

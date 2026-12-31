@@ -248,6 +248,106 @@ final class MacHostTests: XCTestCase {
         }
     }
 
+    func testTwoDesksCoordinateActiveWritersChatsAndHostedCreation() async throws {
+        let main = Desk(isolated: true)
+        let guest = Desk(isolated: true)
+        main.host = host()
+        guest.link = MacLink(store: .memory(), root: directory.appendingPathComponent("Viewer"), loopback: true)
+        for desk in [main, guest] {
+            desk.startDevices()
+            desk.host.catalog = { [] }
+            desk.host.options = { AgentOptions(access: .scoped, model: "gpt-6-luna", effort: "max") }
+        }
+        defer {
+            for desk in [guest, main] {
+                desk.link.suspend()
+                desk.host.stop()
+                desk.quitting = true
+                desk.writer = nil
+            }
+        }
+        let mac = try Library(directory.appendingPathComponent("Main"), create: true)
+        main.open(mac.root)
+        try await waitFor("Host did not open") { !main.loading && main.library?.id == mac.id }
+        try main.host.share(try main.store())
+        let first = try main.add(Record(title: "On Mac", content: .note(Note())))
+        main.mutate(first.id) { $0.title = "Saved before sharing" }
+        try await guest.link.pair(main.host.invite().code, as: .mac)
+        let shared = try XCTUnwrap(guest.link.spaces.first)
+        try await guest.openConnected(shared)
+        try await waitFor("Viewer did not open") { !guest.loading && guest.connectedSpace?.id == mac.id }
+        XCTAssertEqual(guest.state.current[first.id]?.title, "Saved before sharing")
+        XCTAssertEqual(main.writer == nil, false)
+        XCTAssertEqual(guest.writer == nil, false)
+        let added = try guest.add(Record(title: "From laptop", content: .note(Note())))
+        try await waitFor("Host did not receive new note") { main.state.current[added.id]?.revision == added.revision }
+        guest.mutate(added.id) { $0.title = "Laptop edit" }
+        main.mutate(first.id) { $0.title = "Desktop edit" }
+        try await guest.link.sync(mac.id)
+        try await waitFor("An active edit was lost") {
+            main.state.current[added.id]?.title == "Laptop edit" && guest.state.current[first.id]?.title == "Desktop edit"
+        }
+        XCTAssertTrue(main.dirty.isEmpty && guest.dirty.isEmpty)
+        guest.newChat(expanded: true)
+        let chat = try XCTUnwrap(guest.chat?.id)
+        let chosen = Turn(mode: .discuss, question: "How many pairs?", passage: added.reference(),
+                          status: .finished, chatID: chat, submittedExcerpt: "Choose two from four.")
+        guest.mutate(chat) { $0.content = .conversation(Dialogue(turns: [chosen])) }
+        try guest.flush()
+        try await guest.link.sync(mac.id)
+        var requests = 0
+        main.host.answer = { library, question, hooks in
+            requests += 1
+            XCTAssertEqual(library.root.path, mac.root.path)
+            XCTAssertEqual(question.options.access, .scoped)
+            XCTAssertTrue(main.activity[question.chat] != nil)
+            let saved = try library.get(question.chat)
+            XCTAssertEqual(question.id, chosen.id)
+            XCTAssertEqual(question.selection, chosen.passage)
+            XCTAssertEqual(question.draft, saved.reference(block: chosen.id))
+            XCTAssertTrue(saved.record.content.conversation?.turns.first?.matchesDraft(chosen) == true)
+            var updated = saved.record
+            let turn = Turn(id: question.id, mode: question.mode, question: question.text, answer: "There are six.",
+                            status: .finished, provider: "Fixture", chatID: question.chat)
+            updated.content = .conversation(Dialogue(turns: [turn]))
+            let result = try library.save(updated, base: saved.revision)
+            await hooks.changed(result)
+            return Answer(conversation: result, turn: turn)
+        }
+        guest.prepareQuestion(try XCTUnwrap(guest.chat?.record.content.conversation?.turns.first))
+        XCTAssertEqual(guest.attachment, chosen.passage)
+        guest.link.suspend()
+        guest.send(annotate: false)
+        XCTAssertEqual(guest.notice?.message, HostFailure.offline.localizedDescription)
+        XCTAssertEqual(guest.composer, chosen.question)
+        XCTAssertEqual(guest.attachment, chosen.passage)
+        XCTAssertEqual(guest.preparedQuestion?.id, chosen.id)
+        XCTAssertTrue(guest.jobs.isEmpty)
+        guest.notice = nil
+        guest.link.resume()
+        try await waitFor("Viewer did not reconnect") { guest.link.connected }
+        XCTAssertEqual(requests, 0)
+        XCTAssertEqual(guest.preparedQuestion?.id, chosen.id)
+        guest.send(annotate: false)
+        try await waitFor("Remote answer not visible on both desks") {
+            [guest, main].allSatisfy { $0.jobs.isEmpty && $0.state.current[chat]?.record.content.conversation?.turns.first?.answer == "There are six." }
+        }
+        XCTAssertEqual(requests, 1)
+        XCTAssertEqual(guest.chat?.record.content.conversation?.turns.map(\.id), [chosen.id])
+        XCTAssertEqual(main.state.current[chat]?.revision, guest.state.current[chat]?.revision)
+        XCTAssertNil(main.activity[chat])
+        XCTAssertNil(guest.activity[chat])
+        let created = try await guest.link.create("Combinatorics")
+        try await guest.openConnected(created)
+        try await waitFor("Viewer did not enter the new workspace") { guest.connectedSpace?.id == created.id }
+        XCTAssertEqual(main.library?.id, mac.id)
+        let remote = try XCTUnwrap(main.host.shares.first { $0.id == created.id })
+        let remoteNote = try guest.add(Record(title: "From laptop", content: .note(Note())))
+        try await guest.link.sync(created.id)
+        XCTAssertEqual(try Library(remote.root).get(remoteNote.id).revision, remoteNote.revision)
+        XCTAssertNil(main.state.current[remoteNote.id])
+    }
+
     func testConnectionRestoresAfterSleepAndExchangesOfflineChangesOnce() async throws {
         let service = host()
         defer { service.stop() }

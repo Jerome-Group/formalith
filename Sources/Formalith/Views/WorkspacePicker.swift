@@ -37,6 +37,9 @@ struct WorkspacePicker: View {
                     }
                 }
             }
+            if list.remembersFolders {
+                DevicesButton(host: desk.host, opensDirectory: true)
+            }
             Divider()
             HStack {
                 Button("Create Workspace…") { desk.choose(create: true) }.buttonStyle(.borderedProminent)
@@ -51,7 +54,7 @@ struct WorkspacePicker: View {
                 Label(count == 0 ? "Already in Workspaces" : count == 1 ? "Added one workspace" : "Added \(count) workspaces",
                       systemImage: "checkmark.circle").foregroundStyle(Color.jade)
             case nil:
-                Text("You can keep workspaces on this Mac. Google Drive is optional.").foregroundStyle(.secondary)
+                Text("Open a local folder or connect to your main Mac.").foregroundStyle(.secondary)
             }
             if list.remembersFolders {
                 Toggle("Show workspaces at launch", isOn: $list.showAtLaunch)
@@ -69,7 +72,7 @@ struct WorkspacePicker: View {
                 HStack(spacing: 12) {
                     Image(systemName: current ? "folder.fill" : "folder").font(.title3).foregroundStyle(Color.jade)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(root.lastPathComponent).font(.headline)
+                        Text(WorkspaceList.displayName(root)).font(.headline)
                         Text((root.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath)
                             .font(.callout).foregroundStyle(.secondary)
                     }.lineLimit(1).truncationMode(.middle)
@@ -83,9 +86,9 @@ struct WorkspacePicker: View {
                 if !current {
                     Button("Remove from List") { list.forget(root) }
                 }
-            } label: { MenuGlyph("Options for \(root.lastPathComponent)", "ellipsis.circle") }
+            } label: { MenuGlyph("Options for \(WorkspaceList.displayName(root))", "ellipsis.circle") }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .accessibilityLabel("Options for \(root.lastPathComponent)")
+                .accessibilityLabel("Options for \(WorkspaceList.displayName(root))")
         }
         .padding(9)
         .background(selected ? Color.chalk : Color.clear, in: RoundedRectangle(cornerRadius: 7))

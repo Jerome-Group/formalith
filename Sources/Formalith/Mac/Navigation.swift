@@ -116,7 +116,7 @@ enum Inspector: String, CaseIterable, Codable {
 }
 
 enum Panel: Identifiable {
-    case usage(UUID?, request: UUID? = nil), nearby, workspaces
+    case usage(UUID?, request: UUID? = nil), nearby, joinMac, workspaces
     case citation(InlineLink)
     case switcher(SwitcherScope)
     case edition(Saved, Source.EditionLink)
@@ -271,6 +271,9 @@ extension Desk {
         }
         if location.screen != next.screen || location.anchor != next.anchor {
             activeBlock = next.anchor?.block
+        }
+        if isWorkspaceChat, next.screen.record != activeChat, next.screen.record.flatMap({ state.current[$0]?.kind }) != .conversation {
+            switchChat(defaultChat(next.goal)?.id, in: next.goal)
         }
         location = next
         if let id = next.screen.record, let item = state.current[id] {
