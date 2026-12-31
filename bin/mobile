@@ -9,7 +9,7 @@ bundle=org.formalith.Mobile
 configuration=Debug
 
 usage() {
-    echo "Usage: bin/mobile build simulator | build device | install SIMULATOR_UDID | launch SIMULATOR_UDID [APP_ARGS…] | interact SIMULATOR_UDID | verify SIMULATOR_UDID | paired SIMULATOR_UDID | shared IPAD_UDID IPHONE_UDID | hosted IPAD_UDID IPHONE_UDID" >&2
+    echo "Usage: bin/mobile build simulator | build device | install SIMULATOR_UDID | launch SIMULATOR_UDID [APP_ARGS…] | interact SIMULATOR_UDID | verify SIMULATOR_UDID | paired SIMULATOR_UDID | shared IPAD_UDID IPHONE_UDID | hosted IPAD_UDID IPHONE_UDID | review SIMULATOR_UDID NEW_DIRECTORY [--all]" >&2
     exit 2
 }
 
@@ -43,6 +43,36 @@ case "${1:-}" in
         simulator "$2"
         device="$2"; shift 2
         xcrun simctl launch "$device" "$bundle" "$@"
+        ;;
+    review)
+        [[ "$#" -ge 3 && ! -e "$3" ]] || usage
+        [[ "$#" -eq 3 || ( "$#" -eq 4 && "$4" == --all ) ]] || usage
+        simulator "$2"
+        "$0" install "$2"
+        mkdir "$3"
+        views=(home new-chat reader chat beside compose ink-question sketch roadmap usage settings)
+        firstAudit=${#views[@]}
+        run=$(uuidgen)
+        if [[ "${4:-}" == --all ]]; then
+            views+=(welcome sidebar search jump shelf-{goals,subjects,sources,notes,exercises,conversations,projects,results,calculator} calculator-review
+                open-{subject,goal,source,annotation,exercise,relation,manuscript,notebook,lean,python,sage,result,proposal}
+                create-{goal,subject,note,exercise,manuscript,lean,python,sage,notebook} edit history revision links edges choices metadata pair devices plan plan-account plan-chat plan-ask symbol)
+        fi
+        for index in "${!views[@]}"; do
+            view="${views[$index]}"
+            args=(--formalith-demo --formalith-with-usage)
+            if ((index == firstAudit)); then run=$(uuidgen); fi
+            if ((index >= firstAudit)); then args+=(--formalith-audit); fi
+            launch="$(SIMCTL_CHILD_FORMALITH_TEST_RUN="$run" xcrun simctl launch --terminate-running-process "$2" "$bundle" \
+                "${args[@]}" "--formalith-$view")"
+            pid="${launch##*: }"
+            [[ "$pid" =~ ^[0-9]+$ ]] || { echo "$launch" >&2; exit 1; }
+            if [[ "$view" == ink-question || "$view" == sketch ]]; then sleep 10; else sleep 5; fi
+            kill -0 "$pid" || { echo "$view closed before capture." >&2; exit 1; }
+            xcrun simctl io "$2" screenshot "$3/$view.png"
+            kill -0 "$pid" || { echo "$view closed during capture." >&2; exit 1; }
+            echo "$view · $pid" >> "$3/launches.txt"
+        done
         ;;
     hosted|shared)
         [[ "$#" -eq 3 && "$2" != "$3" ]] || usage
