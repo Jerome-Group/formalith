@@ -2,7 +2,7 @@
 
 Open **Usage** on the Mac to inspect a specific lesson, goal or workspace. **Limits** shows the allowance your account reports. **Cost** estimates the standard API price of the recorded tokens. A subscription request can show a cost here even when it adds nothing to your bill.
 
-[How to choose a model](workbench.md#models-suggestions-and-cost)
+[Estimate your own study week](https://jerome-group.github.io/formalith/usage.html) · [How to choose a model](workbench.md#models-suggestions-and-cost)
 
 ## Six undergraduate questions
 
@@ -37,6 +37,6 @@ For **Plus**, OpenAI estimates **350–3,000** local Luna messages, **17–180**
 
 **Pro 100, Pro 200 and Pro 500** use a shared weekly allowance with no general five-hour cap. The amount rises by tier. Some models and features can have their own limits. See [Pro tiers](https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers) and [how usage windows work](https://help.openai.com/en/articles/20001516-managing-usage-with-gpt-6-astra-in-chatgpt-and-codex).
 
-For a personal estimate, note how much remains before and after a batch of similar questions on one profile. Avoid other account activity or a reset during the sample. If 12 comparable questions used 4 percentage points, a whole window would support roughly 300 at that pace. With 60% left, that would leave about 180. This example is illustrative. Repeat for each window and profile.
+For a personal estimate, note how much remains before and after a batch of similar questions on one profile. Avoid other account activity or a reset during the sample. If 12 comparable questions used 4 percentage points, a whole window would support roughly 300 at that pace. With 60% left, that would leave about 180. This example is illustrative. Repeat for each window and profile. The [estimator](https://jerome-group.github.io/formalith/usage.html) runs entirely in your browser.
 
 [Reproduce a synthetic routing check](../Verification/Journeys.md) · [Return to Formalith](../README.md)
