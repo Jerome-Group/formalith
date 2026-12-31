@@ -129,6 +129,7 @@ enum Destination: Hashable {
     case practice(UUID, from: Reference)
     case snapshot(Saved, Reference? = nil)
     case shelf(Shelf)
+    case usage
     case map(Reference?, UUID?)
     case choices(InlineLink)
     case related(Saved)
@@ -271,6 +272,10 @@ struct Workbench: View {
                         case .edges(let root, let goal, let query, let tentative, let all):
                             MapConnections(graph: MapGraph(state: workspace.state, root: root?.record, anchor: root,
                                                            goal: goal, query: query, tentative: tentative, all: all))
+                        case .usage:
+                            if let report = workspace.usage {
+                                MobileUsageDetails(report: report, period: UsageWindow.recent(report.entries).period)
+                            }
                         case .shelf(let shelf):
                             ShelfPage(shelf: shelf, create: beginRecord, newWorkspace: { createWorkspace = true })
                         }
@@ -302,6 +307,8 @@ struct Workbench: View {
             let args = ProcessInfo.processInfo.arguments
             if args.contains("--formalith-demo"), let item = workspace.state.records(.note).first {
                 switch args.last {
+                case "--formalith-usage": path.pages = [.usage]
+                case "--formalith-settings": shelf = .workspace
                 case "--formalith-roadmap":
                     if let goal = workspace.overview.goals.first { path.pages = [.map(goal.ref, goal.id)] }
                 case "--formalith-open-notebook":

@@ -8,7 +8,10 @@ final class ReadingTests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["FORMALITH_TEST_RUN"] = run
-        app.launchArguments = ["--formalith-demo"] + (audit ? ["--formalith-audit"] : []) + ["--formalith-" + view]
+        app.launchArguments = ["--formalith-demo"]
+        if audit { app.launchArguments.append("--formalith-audit") }
+        if view == "settings" { app.launchArguments.append("--formalith-with-usage") }
+        app.launchArguments.append("--formalith-" + view)
         app.launch()
         return app
     }
@@ -25,6 +28,22 @@ final class ReadingTests: XCTestCase {
         tap("Show a worked example", in: app)
         let draft = app.descendants(matching: .any)["passage-question"].firstMatch
         XCTAssertEqual(draft.value as? String, example)
+    }
+
+    func testWorkspaceUsageFiltersSavedRequests() {
+        let app = open("settings")
+        tap("Workspace usage details", in: app)
+        XCTAssertTrue(app.staticTexts["92,500 tokens"].waitForExistence(timeout: 8))
+        tap("Cost", in: app)
+        XCTAssertTrue(app.staticTexts["≈ US$0.15"].waitForExistence(timeout: 5))
+        tap("Day", in: app)
+        XCTAssertTrue(app.buttons["All 7 rows"].waitForExistence(timeout: 6))
+        tap("usage-period", in: app)
+        tap("Past 24h", in: app)
+        XCTAssertTrue(app.staticTexts["Hourly usage"].waitForExistence(timeout: 6))
+        tap("Tokens", in: app)
+        XCTAssertTrue(app.staticTexts["18,750 tokens"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["All 7 rows"].exists)
     }
 
     func testPassageAndDrawingReopenInTheSameQuestion() {
