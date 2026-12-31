@@ -19,7 +19,10 @@ struct CalculationDraft: Equatable {
     var reading: CalculationReading? {
         didSet { expression = reading?.expression ?? "" }
     }
-    var expression = ""
+    var expression = "" {
+        didSet { exact = ExactNumber.evaluate(expression) }
+    }
+    private(set) var exact: ExactNumber?
     var failure: String?
 
     var formula: String? {
@@ -39,6 +42,7 @@ struct CalculationEntry: View {
     @Binding var draft: CalculationDraft
     let busy: Bool
     let assistant: String
+    var host: String?
     var pair: (() -> Void)?
     let draw: () -> Void
     let interpret: (CalculationInput) -> Void
@@ -136,6 +140,9 @@ struct CalculationEntry: View {
             if !draft.input.empty {
                 Button("Clear", systemImage: "xmark.circle") { draft = CalculationDraft(); entering = true }
                     .labelStyle(.iconOnly)
+                    #if os(macOS)
+                    .reviewControl("clear-calculation")
+                    #endif
             }
         }.buttonStyle(.borderless).font(.callout).foregroundStyle(Theme.accent)
     }
@@ -182,6 +189,10 @@ struct CalculationEntry: View {
             if draft.reading?.expression != nil {
                 if let model = draft.reading?.model, !draft.edited {
                     Text("\(model) suggested this expression. Check it before running.")
+                } else if draft.exact != nil {
+                    Text("Exact arithmetic on this device.")
+                } else if let host {
+                    Text("Runs with SymPy on \(host).")
                 } else {
                     #if os(macOS)
                     Text("Runs locally with SymPy. Saved in Results.")

@@ -196,6 +196,22 @@ def calculator(command, capture):
     capture("solve-result")
     command("window", "990", "745")
     capture("solve-narrow")
+    command("window", "calculator", "clear")
+    command("window", "calculator", "count")
+    assert command("window", "calculator", "check")["expression"] == "binomial(52, 5)"
+    command("window", "calculator", "run")
+    limit = time.monotonic() + 8
+    while time.monotonic() < limit:
+        rows = command("list", "--kind", "result")
+        if len(rows) == 2:
+            break
+        time.sleep(.2)
+    assert len(rows) == 2, rows
+    answers = [command("show", row["id"])["record"]["content"]["result"]["_0"] for row in rows]
+    local, = [answer for answer in answers if answer["source"] == "binomial(52, 5)"]
+    assert local["output"] == "2598960" and local["environment"] == "Formalith · exact arithmetic", local
+    assert set(local["files"]) == {"value.tex"}, local
+    capture("device-count")
     assert command("usage")["workspace"]["requests"] == 0
 
 
