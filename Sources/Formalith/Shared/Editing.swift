@@ -162,7 +162,11 @@ extension Record {
             guard link.reason.nonempty != nil, link.from.record != link.to.record || link.from.block != link.to.block else {
                 throw Problem.message("Link two different passages and describe their relationship.")
             }
-        case .conversation(let chat): try unique(chat.turns)
+        case .conversation(let chat):
+            try unique(chat.turns)
+            if chat.workspace == true, !goals.isEmpty || !subjects.isEmpty {
+                throw Problem.message("Workspace chat stays at the top level. File a regular conversation in a subject or goal.")
+            }
         case .exercise(let exercise): try unique(exercise.attempts)
         case .annotation(let mark):
             if let area = mark.passage.region {
