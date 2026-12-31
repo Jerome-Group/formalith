@@ -12,6 +12,24 @@ struct MapGraph {
         var order: Int?
         var id: String { ref.mapKey }
         var warning: Bool { connections.contains(where: \.warning) }
+        var displayTitle: String {
+            guard isPart else { return item.record.displayTitle }
+            if let block = ref.block {
+                if let note = item.record.content.note, let index = note.blocks.firstIndex(where: { $0.id == block }) {
+                    let section = note.blocks[index]
+                    if [.code, .equation].contains(section.role) {
+                        let context = note.blocks[..<index].last { $0.role == .heading }?.text
+                        return section.role.rawValue + " " + String(index + 1) + (context.map { " · " + StudyLabel.make($0, limit: 22) } ?? "")
+                    }
+                }
+                if let step = item.record.content.goal?.path.first(where: { $0.id == block }) { return step.displayTitle }
+                if let turn = item.record.content.conversation?.turns.first(where: { $0.id == block }),
+                   turn.suggestions?.valid == true, let alias = turn.suggestions?.title?.nonempty {
+                    return StudyLabel.make(alias)
+                }
+            }
+            return StudyLabel.make(title, limit: 34)
+        }
         var isPart: Bool { ref.mapKey != item.ref.mapKey }
     }
 
@@ -104,7 +122,7 @@ struct MapGraph {
         }
         missing = unavailable
         nodes = candidates.values.filter { node in
-            filter.isEmpty || ([node.title, node.subtitle, node.detail] + node.item.record.tags +
+            filter.isEmpty || ([node.title, node.displayTitle, node.subtitle, node.detail] + node.item.record.tags +
                 node.connections.map(\.label)).contains(where: { $0.localizedCaseInsensitiveContains(filter) })
         }.map { node in
             var result = node
@@ -337,6 +355,7 @@ private extension Saved {
             }
         case .project(let project):
             connect(project.basis, .evidence, "Based on")
+            for ref in project.paperReadings ?? [] { connect(ref, .citation, "Cites") }
             for cite in project.citations { connect(cite.current, .citation, "Cites", cite.key) }
             if parts {
                 for file in project.files.keys.sorted() { part(reference(file: file), "File") }

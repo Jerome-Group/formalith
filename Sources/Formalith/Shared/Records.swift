@@ -222,6 +222,7 @@ struct Milestone: Codable, Identifiable, Hashable, Sendable {
     }
     var id = UUID()
     var title: String
+    var shortTitle: String?
     var reason = ""
     var source: Reference?
     var companions: [Reference]?
@@ -502,6 +503,16 @@ enum TutorMode: String, Codable, CaseIterable, Sendable {
 }
 
 struct Dialogue: Codable, Hashable, Sendable {
+    static func initialTitle(_ question: String) -> String { question.clipped(65) }
+
+    func hasInitialTitle(_ title: String) -> Bool {
+        guard let first = turns.first?.question else { return false }
+        if title == Self.initialTitle(first) || title == first { return true }
+        // Earlier mobile copies clipped paired replies at 72 characters and drafts at 80.
+        return title.hasSuffix("…") && (title == first.clipped(72) || title == first.clipped(80))
+    }
+
+    var workspace: Bool?
     var origin: Reference?
     var turns: [Turn] = []
     var mode = TutorMode.discuss
@@ -535,6 +546,19 @@ struct UsageEntry: Codable, Identifiable, Hashable, Sendable {
     var active: Double { max(0, seconds - waiting) }
 }
 
+struct ReplySuggestions: Codable, Hashable, Sendable {
+    let directions: [String]
+    let draft: String
+    let title: String?
+
+    var valid: Bool {
+        directions.count == 3 && Set(directions.map { $0.trimmed.lowercased() }).count == 3 &&
+            directions.allSatisfy { (6...200).contains($0.trimmed.count) && !$0.contains("\n") } &&
+            (2...800).contains(draft.trimmed.count) && (title?.count ?? 0) <= 40 &&
+            (directions + [draft, title ?? ""]).allSatisfy { !$0.contains("[[") && !$0.contains("://") && !$0.contains("\0") }
+    }
+}
+
 struct Turn: Codable, Identifiable, Hashable, Sendable {
     enum Status: String, Codable, Sendable { case started, finished, cancelled, failed, stale }
     var id = UUID()
@@ -556,6 +580,7 @@ struct Turn: Codable, Identifiable, Hashable, Sendable {
     var context: [Reference] = []
     var tools: [String] = []
     var changes: [Change]?
+    var suggestions: ReplySuggestions?
     var suggestionUsage: UsageEntry?
 
     struct Change: Codable, Hashable, Sendable {
@@ -896,6 +921,7 @@ struct Record: Codable, Hashable, Identifiable, Sendable {
     var schema = 1
     var id = UUID()
     var title: String
+    var shortTitle: String?
     var content: Content
     var goals: [UUID] = []
     var subjects: [UUID] = []

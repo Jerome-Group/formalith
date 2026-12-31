@@ -2,9 +2,10 @@ import XCTest
 @testable import Formalith
 
 final class MathLabelTests: XCTestCase {
-    func testNativeTitles() {
+    func testNativeTitlesAndStudyLabels() {
         let label = "How many lines in 3^4-1?"
         XCTAssertEqual(MathLabel.plain(label), "How many lines in 3⁴ − 1?")
+        XCTAssertEqual(StudyLabel.make("Explain the count $3^4-1$"), "count 3⁴ − 1")
         XCTAssertEqual(MathLabel.plain(#"Compare $GL_n(\mathbb{F}_3)$ with \(SL_2(\R)\)"#), "Compare GLₙ(𝔽₃) with SL₂(ℝ)")
         XCTAssertEqual(MathLabel.plain(#"Does $G_x\subseteq G$?"#), "Does Gₓ ⊆ G?")
         XCTAssertEqual(MathLabel.plain(#"$\alpha^{n+1}\to 0$"#), "αⁿ⁺¹ → 0")
