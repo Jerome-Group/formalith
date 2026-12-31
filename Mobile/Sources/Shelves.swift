@@ -5,6 +5,7 @@ struct ShelfPage: View {
     let shelf: Shelf
     let create: (Kind, UUID?) -> Void
     let newWorkspace: () -> Void
+    @Environment(\.dynamicTypeSize) private var textSize
     @State private var query = ""
     @State private var filter: Kind?
 
@@ -161,103 +162,133 @@ struct ShelfPage: View {
     }
 
     private var settings: some View {
-        Page {
-            VStack(alignment: .leading, spacing: 12) {
-                if let usage = workspace.usage, usage.workspace.requests > 0 {
-                    SectionTitle("Workspace usage")
-                    CostDisclosure(value: usage.workspace)
-                }
-                SectionTitle("On this device")
-                Panel {
-                    ForEach(workspace.folders) { folder in
-                        Button {
-                            Task { _ = await workspace.run { try await workspace.disk.open(folder.id) } }
-                        } label: {
-                            HStack {
-                                Label(folder.name, systemImage: "externaldrive")
-                                Spacer()
-                                if folder == workspace.folder { Image(systemName: "checkmark.circle.fill") }
-                            }
-                        }
-                        .disabled(workspace.busy)
-                    }
-                    Divider()
-                    Button("Create a workspace", systemImage: "plus", action: newWorkspace)
-                }
+        GeometryReader { size in
+            let columns = size.size.width >= 810 && !textSize.isAccessibilitySize
+                ? AnyLayout(HStackLayout(alignment: .top, spacing: 24))
+                : AnyLayout(VStackLayout(alignment: .leading, spacing: 24))
+            Page(maxWidth: 1200) {
+                columns { devicesAndSync }
+                reviewChanges
             }
-            VStack(alignment: .leading, spacing: 12) {
-                if workspace.nearbySession != nil {
-                    Button("Forget Mac pairing code") { workspace.nearbySession = nil }
-                }
-                SectionTitle("Folder sync")
-                Panel {
-                    if workspace.linked, let id = workspace.folder?.id {
-                        Text(workspace.syncStatus).font(.subheadline)
-                        HStack {
-                            Button("Sync now", systemImage: "arrow.triangle.2.circlepath") { workspace.syncNow() }
-                            Button("Disconnect", systemImage: "link.badge.minus") {
-                                Task { _ = await workspace.run { try await workspace.disk.disconnect(id) } }
-                            }
-                        }.disabled(workspace.busy || workspace.syncing)
-                        Subtitle("Checks for changes when you open the app and after saves. Disconnecting keeps both copies.")
-                    } else {
-                        Text("Choose the shared copy you open on your Mac or other device. All workspace records, including chats and drawings, will merge both ways after saving and when you return to the app.")
-                            .font(.subheadline)
-                        Button("Link a sync folder…", systemImage: "link") { workspace.transfer = .link }.disabled(workspace.busy)
-                        Subtitle("If there’s no matching copy yet, export one first.")
-                    }
-                }
-                SectionTitle("Workspace transfer")
-                Panel {
-                    ForEach([Transfer.open, .receive, .send]) { action in
-                        Button(action.rawValue, systemImage: action == .send ? "square.and.arrow.up" : "folder") {
-                            workspace.transfer = action
-                        }
-                    }
-                    Subtitle("Open to switch or add a copy. Merge to bring in changes from this workspace. Export to publish a copy, or update one in the same folder.")
-                }
-            }
-            if !workspace.state.conflicts.isEmpty {
-                VStack(alignment: .leading, spacing: 12) {
-                    SectionTitle("Conflicting changes")
-                    Panel {
-                        ForEach(workspace.state.conflicts.keys.sorted(by: { $0.uuidString < $1.uuidString }), id: \.self) { id in
-                            NavigationLink(value: Destination.record(id)) {
-                                Label(workspace.state.conflicts[id]?.first?.title ?? "Record", systemImage: "arrow.triangle.branch")
-                            }
-                        }
-                    }
-                }
-            }
-            if !workspace.state.reviewSteps.isEmpty {
-                VStack(alignment: .leading, spacing: 12) {
-                    SectionTitle("Premise reviews")
-                    Panel {
-                        ForEach(workspace.state.reviewSteps) { step in
-                            NavigationLink(value: Destination.record(step.note)) {
-                                VStack(alignment: .leading, spacing: 5) {
-                                    Text(workspace.state.current[step.note]?.title ?? "Note")
-                                    Subtitle(step.reason)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            if !workspace.state.pending.isEmpty {
-                VStack(alignment: .leading, spacing: 12) {
-                    SectionTitle("Incomplete files")
-                    Panel {
-                        ForEach(Array(workspace.state.pending.enumerated()), id: \.offset) { _, message in
-                            Text(message).font(.callout).textSelection(.enabled)
-                        }
-                    }
-                }
-            }
-            Button("Refresh workspace", systemImage: "arrow.clockwise") {
-                Task { _ = await workspace.run { try await workspace.disk.refresh() } }
-            }.buttonStyle(.bordered)
         }
+    }
+
+    @ViewBuilder private var devicesAndSync: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionTitle("On this device")
+            Panel {
+                ForEach(workspace.folders) { folder in
+                    Button {
+                        Task { _ = await workspace.run { try await workspace.disk.open(folder.id) } }
+                    } label: {
+                        HStack {
+                            Label(folder.name, systemImage: "externaldrive")
+                            Spacer()
+                            if folder == workspace.folder { Image(systemName: "checkmark.circle.fill") }
+                        }
+                    }
+                    .disabled(workspace.busy)
+                }
+                Divider()
+                Button("Create a workspace", systemImage: "plus", action: newWorkspace)
+            }
+        }
+        VStack(alignment: .leading, spacing: 12) {
+            SectionTitle("Chat and devices")
+            Panel { PlanConnection() }
+            SectionTitle("Mac connection")
+            Panel {
+                Button(workspace.link.status, systemImage: "desktopcomputer") { workspace.showingDevices = true }
+                if workspace.link.paired {
+                    Subtitle(workspace.link.problem ?? "Open or create workspaces on the host Mac. Saved edits sync automatically.")
+                } else {
+                    Subtitle("Pair once to work from your Mac. You don’t need a shared folder.")
+                }
+            }
+            if workspace.nearbySession != nil {
+                Button("Forget Mac pairing code") { workspace.nearbySession = nil }
+            }
+            SectionTitle(workspace.fromMac ? "Sync this workspace" : "Folder sync")
+            Panel {
+                if workspace.fromMac {
+                    if let date = workspace.link.lastExchange {
+                        Text("Last connection " + date.formatted(date: .abbreviated, time: .shortened)).font(.subheadline)
+                    }
+                    Button("Sync now", systemImage: "arrow.triangle.2.circlepath") {
+                        guard let id = workspace.folder?.id else { return }
+                        Task {
+                            do { try await workspace.link.sync(id) } catch { workspace.alert = error.localizedDescription }
+                        }
+                    }.disabled(!workspace.link.connected || !workspace.link.syncing.isEmpty)
+                } else if workspace.linked, let id = workspace.folder?.id {
+                    Text(workspace.syncStatus).font(.subheadline)
+                    HStack {
+                        Button("Sync now", systemImage: "arrow.triangle.2.circlepath") { workspace.syncNow() }
+                        Button("Disconnect", systemImage: "link.badge.minus") {
+                            Task { _ = await workspace.run { try await workspace.disk.disconnect(id) } }
+                        }
+                    }.disabled(workspace.busy || workspace.syncing)
+                    Subtitle("Checks for changes when you open the app and after saves. Disconnecting keeps both copies.")
+                } else {
+                    Text("Choose the shared copy you open on your Mac or other device. All workspace records, including chats and drawings, will merge both ways after saving and when you return to the app.")
+                        .font(.subheadline)
+                    Button("Link a sync folder…", systemImage: "link") { workspace.transfer = .link }.disabled(workspace.busy)
+                    Subtitle("If there’s no matching copy yet, export one first.")
+                }
+            }
+            SectionTitle("Workspace transfer")
+            Panel {
+                ForEach([Transfer.open, .receive, .send]) { action in
+                    Button(action.rawValue, systemImage: action == .send ? "square.and.arrow.up" : "folder") {
+                        workspace.transfer = action
+                    }
+                }
+                Subtitle("Open to switch or add a copy. Merge to bring in changes from this workspace. Export to publish a copy, or update one in the same folder.")
+            }
+        }
+    }
+
+    @ViewBuilder private var reviewChanges: some View {
+        if !workspace.state.conflicts.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                SectionTitle("Conflicting changes")
+                Panel {
+                    ForEach(workspace.state.conflicts.keys.sorted(by: { $0.uuidString < $1.uuidString }), id: \.self) { id in
+                        NavigationLink(value: Destination.record(id)) {
+                            Label(MathLabel.plain(workspace.state.conflicts[id]?.first?.title ?? "Record"), systemImage: "arrow.triangle.branch")
+                        }
+                    }
+                }
+            }
+        }
+        if !workspace.state.reviewSteps.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                SectionTitle("Premise reviews")
+                Panel {
+                    ForEach(workspace.state.reviewSteps) { step in
+                        NavigationLink(value: Destination.record(step.note)) {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(mathLabel: workspace.state.current[step.note]?.title ?? "Note")
+                                Subtitle(step.reason)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if !workspace.state.pending.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                SectionTitle("Incomplete files")
+                Panel {
+                    ForEach(Array(workspace.state.pending.enumerated()), id: \.offset) { _, message in
+                        Text(message).font(.callout).textSelection(.enabled)
+                    }
+                }
+            }
+        }
+        Button("Refresh workspace", systemImage: "arrow.clockwise") {
+            Task { _ = await workspace.run { try await workspace.disk.refresh() } }
+        }.buttonStyle(.bordered)
     }
 
     private func filterButton(_ title: String, kind: Kind?) -> some View {

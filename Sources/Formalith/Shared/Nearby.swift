@@ -124,6 +124,22 @@ struct DeviceChannel: Sendable {
     }
 }
 
+enum PairingCode: Sendable {
+    case invitation(String)
+    case guest(String)
+
+    init?(_ text: String) {
+        let value = text.trimmed
+        if (try? DeviceChannel(code: value, purpose: .invitation)) != nil {
+            self = .invitation(value)
+        } else if (try? DeviceChannel(code: value, purpose: .reading)) != nil {
+            self = .guest(value)
+        } else {
+            return nil
+        }
+    }
+}
+
 struct NearbySession: Sendable {
     static let service = "_formalith._tcp"
     private let channel: DeviceChannel

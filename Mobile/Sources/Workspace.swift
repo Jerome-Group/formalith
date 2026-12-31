@@ -10,10 +10,10 @@ extension Kind {
         case .source: "Source"
         case .note: "Note"
         case .annotation: "Annotation"
-        case .conversation: "Conversation"
+        case .conversation: "Chat"
         case .relation: "Connection"
         case .exercise: "Exercise"
-        case .manuscript: "LaTeX"
+        case .manuscript: "LaTeX manuscript"
         case .python: "Python"
         case .sage: "SageMath"
         case .notebook: "Notebook"
@@ -62,6 +62,7 @@ enum Transfer: String, Identifiable {
 struct WorkspaceSession: Sendable {
     let folder: WorkspaceFolder
     let state: LibraryState
+    let overview: WorkspaceOverview
     let usage: UsageReport
     var linked = false
 }
@@ -206,8 +207,27 @@ actor MobileDisk {
         return try activate(current)
     }
 
+    func prepareLesson(_ draft: Turn, in chat: Saved, workspace: UUID) throws -> PlanLesson {
+        let library = try requireLibrary()
+        guard library.id == workspace else { throw HostFailure.stale }
+        return try library.planLesson(draft, in: chat)
+    }
+
+    func saveAnswer(_ answer: PlanAnswer, for lesson: PlanLesson, seconds: Double) throws -> (WorkspaceSession, Saved) {
+        let library = try requireLibrary()
+        let saved = try library.savePlanAnswer(answer, for: lesson, seconds: seconds)
+        return (try activate(library), saved)
+    }
+
     func drawing(for item: Saved) throws -> SketchDraft {
         try requireLibrary().sketchDraft(for: item)
+    }
+
+    func saveCalculation(_ result: ComputedValue, in workspace: UUID) throws -> (WorkspaceSession, Saved) {
+        let library = try requireLibrary()
+        guard library.id == workspace else { throw NearbyFailure.workspace }
+        let item = try result.save(in: library)
+        return (try activate(library), item)
     }
 
     func saveDrawing(_ draft: SketchDraft) throws -> (WorkspaceSession, Saved) {
@@ -216,16 +236,20 @@ actor MobileDisk {
         return (try activate(library), item)
     }
 
-    func preview(_ sketch: Sketch, dark: Bool) throws -> CGImage {
-        try requireLibrary().preview(sketch, dark: dark)
-    }
-
     func data(_ digest: String) throws -> Data {
         try requireLibrary().vault.data(digest)
     }
 
     func history(_ id: UUID) throws -> [Saved] {
         try requireLibrary().history(id)
+    }
+
+    func preview(_ sketch: Sketch, dark: Bool) throws -> CGImage {
+        try requireLibrary().preview(sketch, dark: dark)
+    }
+
+    func preview(_ reference: Reference) throws -> ReferencePreview {
+        try ReferencePreview.load(reference, in: requireLibrary())
     }
 
     func exact(_ reference: Reference) throws -> Saved {
@@ -275,8 +299,9 @@ actor MobileDisk {
     private func activate(_ opened: Library, state: LibraryState? = nil) throws -> WorkspaceSession {
         let state = try state ?? opened.reconcile()
         library = opened
-        return WorkspaceSession(folder: folder(for: opened), state: state, usage: UsageReport(state: state, local: []),
-                                linked: hasSyncFolder(opened.id))
+        return WorkspaceSession(folder: folder(for: opened), state: state, overview: WorkspaceOverview(state),
+                                usage: UsageReport(state: state, local: []),
+                                linked: fm.fileExists(atPath: syncLink(opened.id).path))
     }
 
     private func requireLibrary() throws -> Library {
@@ -323,12 +348,34 @@ final class MobileWorkspace {
     var folder: WorkspaceFolder?
     var folders: [WorkspaceFolder] = []
     var state = LibraryState()
+    private(set) var overview = WorkspaceOverview(LibraryState())
     var usage: UsageReport?
     var busy = false
     var alert: String?
     var notice: String?
     var transfer: Transfer?
     var nearbySession: NearbySession?
+    var services: HostServices? {
+        guard let id = folder?.id, (try? link.online(id)) != nil else { return nil }
+        return link.directory?.services
+    }
+
+    var mac: MacAssistant? {
+        if let id = folder?.id, services?.calculations == true, let peer = try? link.online(id) {
+            return .host(peer, id)
+        }
+        return nearbySession.map(MacAssistant.guest)
+    }
+
+    var tutor: MacAssistant? {
+        if services?.model != nil { return mac }
+        return nearbySession.map(MacAssistant.guest)
+    }
+    let link: MacLink
+    let plan: ChatGPTPlan
+    var showingDevices = false
+    var showingPlan = false
+    var fromMac: Bool { folder.map { link.includes($0.id) } ?? false }
     var drawing: SketchDraft?
     private(set) var linked = false
     private(set) var syncStatus = ""
@@ -376,16 +423,46 @@ final class MobileWorkspace {
         fixture = false
         verify = false
         #endif
-        let domain = fixture ? "org.formalith.Mobile.demo" : "org.formalith.Mobile"
+        let audit = fixture && ProcessInfo.processInfo.arguments.contains("--formalith-audit")
+        let domain = audit ? "org.formalith.Mobile.audit" : fixture ? "org.formalith.Mobile.demo" : "org.formalith.Mobile"
         preferences = UserDefaults(suiteName: domain) ?? .standard
-        disk = MobileDisk(directory: root.appendingPathComponent(fixture ? "Formalith-Demo" : "Formalith", isDirectory: true))
+        let folder = audit ? "Formalith-Audit" : fixture ? "Formalith-Demo" : "Formalith"
+        var storage = root.appendingPathComponent(folder, isDirectory: true)
+        var loopback = false
+        #if DEBUG && targetEnvironment(simulator)
+        if let request = Self.hostCheck {
+            storage = request.appendingPathComponent("Replica", isDirectory: true)
+            loopback = true
+        }
+        #endif
+        disk = MobileDisk(directory: storage)
+        #if DEBUG && targetEnvironment(simulator)
+        let route = ProcessInfo.processInfo.arguments.last ?? ""
+        if loopback || (audit && ["--formalith-plan-chat", "--formalith-plan-ask", "--formalith-plan-account"].contains(route)) {
+            plan = .sample()
+        } else {
+            plan = ChatGPTPlan(store: fixture ? .memory() : DeviceStore("plan", defaults: preferences))
+        }
+        #else
+        plan = ChatGPTPlan(store: DeviceStore("plan", defaults: preferences))
+        #endif
+        link = MacLink(store: fixture ? .memory() : DeviceStore("peer", defaults: preferences), root: storage, loopback: loopback)
     }
 
     func start() async {
         guard !started else { return }
         started = true
+        configureLink()
+        do { try plan.restore() } catch { alert = error.localizedDescription }
         #if DEBUG
         let args = ProcessInfo.processInfo.arguments
+        #if targetEnvironment(simulator)
+        if let request = Self.hostCheck {
+            await checkMac(request)
+            return
+        }
+        #endif
+        if fixture, args.contains("--formalith-welcome") { return }
         if fixture, args.dropLast().last == "--formalith-transfer", let raw = args.last, let id = UUID(uuidString: raw) {
             await MobileDisk.verifyTransfer(id)
             return
@@ -417,6 +494,35 @@ final class MobileWorkspace {
             }
         }
         #endif
+    }
+
+    private func configureLink() {
+        link.prepare = { [weak self] id in
+            guard let self else { throw HostFailure.offline }
+            if self.folder?.id == id && self.linked {
+                throw Problem.message("Disconnect the sync folder before connecting this workspace to your Mac.")
+            }
+        }
+        link.didReceive = { [weak self] id in
+            guard let self, self.folder?.id == id else { return }
+            do {
+                let updated = try await self.disk.refresh()
+                if self.folder?.id == id, updated.folder.id == id { self.accept(updated, sync: false) }
+            } catch { self.alert = error.localizedDescription }
+        }
+        do { try link.restore() } catch { alert = error.localizedDescription }
+    }
+
+    func openHosted(_ item: HostedSpace, merging: Bool = false) async throws {
+        guard !busy else { throw HostFailure.busy }
+        guard !(await disk.hasSyncFolder(item.id)) else {
+            throw Problem.message("Disconnect the sync folder in Workspace before connecting this copy to the host Mac.")
+        }
+        busy = true
+        defer { busy = false }
+        _ = try await link.open(item, merging: merging)
+        accept(try await disk.open(item.id))
+        folders = try await disk.folders()
     }
 
     func run(_ operation: () async throws -> WorkspaceSession) async -> Bool {
@@ -456,15 +562,25 @@ final class MobileWorkspace {
 
     func accept(_ session: WorkspaceSession, sync: Bool = true) {
         let changed = folder != session.folder
-        if changed { nearbySession = nil }
+        if changed {
+            nearbySession = nil
+            link.select(session.folder.id)
+        }
         folder = session.folder
         if changed { recent = preferences.stringArray(forKey: recentKey)?.compactMap(UUID.init(uuidString:)) ?? [] }
         state = session.state
+        overview = session.overview
         usage = session.usage
+        #if DEBUG
+        if fixture, ProcessInfo.processInfo.arguments.contains("--formalith-with-usage") {
+            usage = UsageReport(state: session.state, local: MobileDisk.sampleUsage)
+        }
+        #endif
         preferences.set(session.folder.id.uuidString, forKey: "activeWorkspace")
         linked = session.linked
         if changed || !linked { syncStatus = ""; updating = nil }
         if linked && sync { syncNow() }
+        else if sync && fromMac { link.localChange(session.folder.id) }
     }
 
     func perform(_ action: Transfer, url: URL) {
