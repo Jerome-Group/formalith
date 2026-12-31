@@ -426,6 +426,7 @@ struct Note: Codable, Hashable, Sendable {
     var sources: [Reference] = []
     var draft = false
     var sessionRecord: Bool?
+    var sketch: Sketch?
 
     var reviewSources: [Reference] {
         var seen = Set(blocks.flatMap { ($0.inlineLinks ?? []).compactMap(\.resolved) })
@@ -981,6 +982,7 @@ struct Record: Codable, Hashable, Identifiable, Sendable {
             }
         case .result(let value): values += value.files.values.map(Optional.some) + [value.execution]
         case .note(let value):
+            values += [value.sketch?.drawing, value.sketch?.preview]
             values += (value.sources + value.blocks.flatMap(\.citations)).compactMap { $0.region?.snapshot }
             values += value.blocks.flatMap { $0.inlineLinks ?? [] }.flatMap(\.targets).compactMap { $0.region?.snapshot }
             for premise in value.blocks.flatMap(\.premises) {
