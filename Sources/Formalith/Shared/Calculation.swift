@@ -9,12 +9,17 @@ struct CalculationInput: Codable, Equatable, Sendable {
     var text = ""
     var image: Data?
 
-    static let examples = [
+    static let arithmeticExamples = [
+        ("Count", "52 choose 5"),
+        ("Percent", "12.5% of 360"),
+        ("Fractions", "1/3 + 3/4")
+    ]
+    static let examples = arithmeticExamples + symbolicExamples
+    static let symbolicExamples = [
         ("Factor", "Factor x^4 - 1"),
         ("Solve", "Solve 2x^2 - 5x + 2 = 0 for x"),
         ("Integrate", "Integrate x^2 from 0 to 1"),
         ("Matrix", "Determinant of [[2,3],[4,5]]"),
-        ("Count", "52 choose 5"),
         ("Series", "series(sin(x), x, 0, 7)")
     ]
 

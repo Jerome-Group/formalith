@@ -15,6 +15,7 @@ struct ShelfPage: View {
             case .overview: overview
             case .map: MobileMap(root: nil, goal: nil)
             case .workspace: settings
+            case .calculator: MobileCalculator().id(workspace.folder?.id)
             default:
                 index
                     .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search " + shelf.rawValue.lowercased())

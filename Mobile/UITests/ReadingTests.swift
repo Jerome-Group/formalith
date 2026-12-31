@@ -4,11 +4,11 @@ import XCTest
 final class ReadingTests: XCTestCase {
     private let run = UUID().uuidString
 
-    private func open(_ view: String, plan: Bool = false) -> XCUIApplication {
+    private func open(_ view: String, audit: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["FORMALITH_TEST_RUN"] = run
-        app.launchArguments = ["--formalith-demo"] + (plan ? ["--formalith-audit"] : []) + ["--formalith-" + view]
+        app.launchArguments = ["--formalith-demo"] + (audit ? ["--formalith-audit"] : []) + ["--formalith-" + view]
         app.launch()
         return app
     }
@@ -45,7 +45,7 @@ final class ReadingTests: XCTestCase {
     }
 
     func testStandaloneReplyOffersFollowUps() {
-        let app = open("plan-ask", plan: true)
+        let app = open("plan-ask", audit: true)
         chooseExample(in: app)
         tap("Send question", in: app)
         XCTAssertTrue(app.staticTexts["Where next?"].waitForExistence(timeout: 12))
@@ -57,6 +57,22 @@ final class ReadingTests: XCTestCase {
         tap("Close", in: app)
         tap("Save question in Chats", in: app)
         XCTAssertTrue(app.staticTexts["Question saved in Chats"].waitForExistence(timeout: 8))
+    }
+
+    func testOfflineCountSavesTheExactAnswer() {
+        let app = open("shelf-calculator", audit: true)
+        tap("example-count", in: app)
+        XCTAssertFalse(app.buttons["Pair with Mac"].exists)
+        tap("Calculate", in: app)
+        XCTAssertTrue(app.staticTexts["Computed here"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.descendants(matching: .any)["2598960"].waitForExistence(timeout: 5))
+        tap("Save in Results", in: app)
+        tap("View in Results", in: app)
+        XCTAssertTrue(app.staticTexts["binomial(52, 5)"].waitForExistence(timeout: 8))
+        tap("Source used", in: app)
+        XCTAssertTrue(app.buttons["Copy source"].waitForExistence(timeout: 4))
+        tap("Source used", in: app)
+        XCTAssertFalse(app.buttons["Copy source"].exists)
     }
 
     func testOfflineWorkspaceChatNeverSendsWhileSaving() {

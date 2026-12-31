@@ -271,13 +271,15 @@ struct CalculationEntry: View {
 }
 
 struct CalculationExamples: View {
+    var title = "Try an example"
+    var choices = CalculationInput.examples
     let select: (String) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Try an example").font(.headline)
+            Text(title).font(.headline)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 230), spacing: 12)], alignment: .leading, spacing: 11) {
-                ForEach(CalculationInput.examples, id: \.0) { example in
+                ForEach(choices, id: \.0) { example in
                     Button {
                         select(example.1)
                     } label: {
@@ -294,6 +296,8 @@ struct CalculationExamples: View {
                     .buttonStyle(.plain)
                     #if os(macOS)
                     .reviewControl("example-" + example.0.lowercased())
+                    #else
+                    .accessibilityIdentifier("example-" + example.0.lowercased())
                     #endif
                 }
             }

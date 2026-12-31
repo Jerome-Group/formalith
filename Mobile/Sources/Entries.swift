@@ -507,6 +507,7 @@ struct ResultReader: View {
     @Environment(MobileWorkspace.self) private var workspace
     let result: ResultRecord
     @State private var basis: Reference?
+    @State private var equation: String?
 
     private var symbol: String {
         switch result.state {
@@ -535,6 +536,12 @@ struct ResultReader: View {
                 ReferenceLink(reference: basis)
             }
         }
+        .task(id: result.files["work.tex"] ?? result.files["value.tex"]) {
+            equation = nil
+            if let key = result.files["work.tex"] ?? result.files["value.tex"], let data = try? await workspace.disk.data(key), !Task.isCancelled {
+                equation = String(decoding: data, as: UTF8.self)
+            }
+        }
         .task(id: result.input) {
             basis = nil
             guard result.action == "Lean check", let input = result.input else { return }
@@ -551,7 +558,8 @@ struct ResultReader: View {
         if result.output.nonempty != nil {
             Panel {
                 SectionTitle(result.action == "Lean check" ? "Observed check" : "Output")
-                resultText(result.readerOutput)
+                if let equation { MathText("$$\n" + equation + "\n$$") }
+                else { resultText(result.readerOutput) }
             }
         }
         if result.diagnostics.nonempty != nil { Panel { SectionTitle("Diagnostics"); resultText(result.diagnostics) } }
@@ -566,7 +574,7 @@ struct ResultReader: View {
         if result.source.nonempty != nil {
             DisclosureGroup("Source used") {
                 SourceListing(text: result.source)
-            }
+            }.disclosureGroupStyle(SourceDisclosureStyle())
         }
         if result.environment.nonempty != nil || result.readerOutput != result.output {
             DisclosureGroup("Run details") {
