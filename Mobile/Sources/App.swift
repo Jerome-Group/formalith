@@ -302,6 +302,8 @@ struct Workbench: View {
             let args = ProcessInfo.processInfo.arguments
             if args.contains("--formalith-demo"), let item = workspace.state.records(.note).first {
                 switch args.last {
+                case "--formalith-roadmap":
+                    if let goal = workspace.overview.goals.first { path.pages = [.map(goal.ref, goal.id)] }
                 case "--formalith-open-notebook":
                     if let book = workspace.state.records(.notebook).first { path.pages = [.record(book.id)] }
                 case "--formalith-calculator-review", "--formalith-shelf-calculator": shelf = .calculator

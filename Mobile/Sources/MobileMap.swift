@@ -10,7 +10,7 @@ private extension MapGraph.Node {
     }
 }
 
-struct MobileMap: View {
+private struct LinkMap: View {
     @Environment(MobileWorkspace.self) private var workspace
     let root: Reference?
     let goal: UUID?
@@ -93,7 +93,7 @@ struct MobileMap: View {
                     NavigationLink("Map", value: Destination.map(nil, nil))
                     ForEach(graph.ancestors) { item in
                         Image(systemName: "chevron.forward").font(.caption2)
-                        NavigationLink(item.title.clipped(40), value: Destination.map(item.ref, graph.goal))
+                        NavigationLink(MathLabel.plain(item.record.displayTitle), value: Destination.map(item.ref, graph.goal))
                     }
                 }
                 .font(.subheadline).foregroundStyle(Theme.accent)
@@ -101,7 +101,7 @@ struct MobileMap: View {
             HStack(spacing: 10) {
                 NavigationLink(value: center.destination) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(center.title).font(.system(.title3, design: .serif, weight: .semibold))
+                        Text(mathLabel: center.title).font(.system(.title3, design: .serif, weight: .semibold))
                             .lineLimit(2).multilineTextAlignment(.leading)
                         Text("Open " + center.subtitle).font(.subheadline).foregroundStyle(Theme.accent).lineLimit(1)
                     }
@@ -129,7 +129,7 @@ struct MobileMap: View {
                                 Glyph(name: node.item.kind.glyph)
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(node.edgeLabel).foregroundStyle(Theme.accent).font(.subheadline.weight(.medium))
-                                    Text(node.title).font(.subheadline.weight(.semibold)).lineLimit(3)
+                                    Text(mathLabel: node.displayTitle).font(.subheadline.weight(.semibold)).lineLimit(3)
                                     if let reason = node.connections.first?.detail.nonempty {
                                         Subtitle(reason).lineLimit(2)
                                     }
@@ -160,7 +160,7 @@ struct MapConnections: View {
     var body: some View {
         Page(maxWidth: 760) {
             ForEach(graph.nodes) { node in
-                SectionTitle(node.title)
+                SectionTitle(node.displayTitle)
                 ForEach(node.connections, id: \.self) { edge in
                     Panel {
                         ReferenceLink(reference: edge.start)
@@ -289,7 +289,7 @@ private struct MapDiagram: View {
         let title = node?.title ?? "All work"
         let badge = node?.edgeLabel ?? "Workspace"
         let warning = node?.warning == true
-        let color = home ? Theme.cream : Theme.ink
+        let color = home ? Theme.onAccent : Theme.ink
         let body = VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 4) {
                 Image(systemName: node?.item.kind.glyph ?? "house")
@@ -300,13 +300,13 @@ private struct MapDiagram: View {
                 if node?.emphasis == 5 { Image(systemName: "star.fill") }
             }
             .font(.system(size: 12, weight: .medium))
-            .foregroundStyle(home ? Theme.seafoam : Theme.accent)
-            Text(title).font(.system(size: home ? 16 : 15, weight: .medium, design: home ? .serif : .default))
+            .foregroundStyle(home ? Theme.onAccent : Theme.accent)
+            Text(mathLabel: node?.displayTitle ?? title).font(.system(size: home ? 16 : 15, weight: .medium, design: home ? .serif : .default))
                 .foregroundStyle(color).lineLimit(2).multilineTextAlignment(.leading)
         }
         .padding(.horizontal, 12)
         .frame(width: MapLayout.node.width, height: MapLayout.node.height, alignment: .leading)
-        .background(home ? Theme.navy : Theme.card, in: RoundedRectangle(cornerRadius: 13))
+        .background(home ? Theme.accent : Theme.card, in: RoundedRectangle(cornerRadius: 13))
         .overlay {
             RoundedRectangle(cornerRadius: 13)
                 .strokeBorder(warning ? Color.orange : Theme.accent.opacity(focused == key ? 1 : 0.45),
@@ -342,5 +342,109 @@ private struct MapDiagram: View {
         .scaleEffect(scale)
         .position(position(key, layout, scale))
         .zIndex(moving?.key == key ? 1 : 0)
+    }
+}
+
+struct MobileMap: View {
+    @Environment(MobileWorkspace.self) private var workspace
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let root: Reference?
+    let goal: UUID?
+    @State private var allLinks = false
+
+    var body: some View {
+        if let root, root.block == nil, let item = workspace.state.current[root.record],
+           let plan = item.record.content.goal {
+            VStack(spacing: 0) {
+                Picker("Map", selection: $allLinks) {
+                    Text("Roadmap").tag(false)
+                    Text("All links").tag(true)
+                }.pickerStyle(.segmented).frame(maxWidth: 360).padding(.horizontal).padding(.vertical, 8)
+                if allLinks { LinkMap(root: root, goal: goal) }
+                else {
+                    GeometryReader { frame in
+                        Page(maxWidth: 1120) {
+                            NavigationLink(value: Destination.record(item.id)) {
+                                Label(MathLabel.plain(item.title), systemImage: "scope").font(.system(.title2, design: .serif, weight: .semibold))
+                                    .multilineTextAlignment(.leading)
+                            }.buttonStyle(.plain)
+                            if let objective = plan.objective.nonempty { MathText(objective) }
+                            let materials = GoalMaterials(item, in: workspace.state)
+                            if frame.size.width >= 790 && !typeSize.isAccessibilitySize {
+                                HStack(alignment: .top, spacing: 25) {
+                                    steps(plan, item: item)
+                                    supporting(materials).frame(width: min(410, frame.size.width * 0.39))
+                                }
+                            } else {
+                                steps(plan, item: item)
+                                supporting(materials)
+                            }
+                        }
+                    }.toolbar { JumpButton(title: workspace.folder?.name ?? "Go to") }
+                }
+            }.background(Theme.paper).navigationBarTitleDisplayMode(.inline)
+        } else { LinkMap(root: root, goal: goal) }
+    }
+
+    private func steps(_ plan: Goal, item: Saved) -> some View {
+        let focus = plan.resumeStep?.id
+        return VStack(alignment: .leading, spacing: 12) {
+            SectionTitle("Reading path")
+            if plan.path.isEmpty { Subtitle("Open the goal to add a step and its reading.") }
+            ForEach(Array(plan.path.enumerated()), id: \.element.id) { position, step in
+                let active = step.id == focus
+                HStack(alignment: .top, spacing: 11) {
+                    VStack(spacing: 6) {
+                        Text((position + 1).formatted()).font(.subheadline.weight(.semibold).monospacedDigit())
+                            .frame(width: 32, height: 32).foregroundStyle(active ? Theme.onAccent : Theme.secondary)
+                            .background(active ? Theme.accent : Theme.control, in: Circle())
+                        if position < plan.path.count - 1 {
+                            Rectangle().fill(Theme.border).frame(width: 2)
+                            Image(systemName: "chevron.down").font(.caption2).foregroundStyle(Theme.secondary)
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 10) {
+                        NavigationLink(value: Destination.record(item.id, item.reference(block: step.id))) {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(step.stage.rawValue).font(.caption.weight(.semibold))
+                                    .foregroundStyle(step.stage == .revisit ? Theme.warning : active ? Theme.accent : Theme.secondary)
+                                Text(mathLabel: step.displayTitle).font(.headline).multilineTextAlignment(.leading)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                        }.buttonStyle(.plain).accessibilityLabel(step.title)
+                        if active, let reason = step.reason.nonempty { MathText(reason) }
+                        if let ref = step.source {
+                            ReferenceLink(reference: ref, compact: true)
+                                .frame(minHeight: 44).accessibilityIdentifier("step-reading-\(position)")
+                        }
+                    }
+                    .padding(12).background(active ? Theme.card : Color.clear, in: RoundedRectangle(cornerRadius: 14))
+                }
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func supporting(_ materials: GoalMaterials) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if !materials.work.isEmpty {
+                SectionTitle("Work in this goal")
+                Panel {
+                    ForEach(materials.work) { item in
+                        NavigationLink(value: Destination.record(item.id)) { EntryRow(saved: item) }.buttonStyle(.plain)
+                        if item.id != materials.work.last?.id { Divider() }
+                    }
+                }
+            }
+            if materials.sources.count == 1, let source = materials.sources.first {
+                SectionTitle("Source")
+                ReferenceLink(reference: source.ref)
+            } else if !materials.sources.isEmpty {
+                DisclosureGroup("Sources · \(materials.sources.count)") {
+                    ForEach(materials.sources) { item in
+                        ReferenceLink(reference: item.ref).frame(minHeight: 44, alignment: .leading)
+                    }
+                }.disclosureGroupStyle(SourceDisclosureStyle())
+            }
+        }
     }
 }
