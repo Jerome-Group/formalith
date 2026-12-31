@@ -63,12 +63,15 @@ enum CLI {
     Link a new note, project or exercise to --source ID [--revision HASH] [--block ID | --page N]
     On PDFs, --rect X,Y,WIDTH,HEIGHT uses points from the top left. --quote TEXT checks an exact passage.
     lean-goals ID --base HASH --line N --column N [--file NAME] | ask CHAT_ID|new QUESTION [--source ID --page N]
-    ask options: [--model NAME] [--effort LEVEL] --mode MODE [--retry-of TURN] [--annotate | --reply-to ANNOTATION --base HASH] --review [--full | --scoped] [--literature] --goal ID
+    ask options: [--profile light|balanced|deep] [--model NAME] [--effort LEVEL] --mode MODE [--retry-of TURN] [--annotate | --reply-to ANNOTATION --base HASH] --review [--full | --scoped] [--literature] --goal ID
     ask and context: --step ID or --source ID [--revision HASH] [--unit ID --page N | --printed LABEL | --file NAME | --block ID]
                      --include ID,ID --exclude ID,ID
     For one exchange in a fresh chat use --source CHAT_ID --block TURN_ID [--revision HASH]
     trace CHAT_ID TURN_ID | review PROPOSAL_ID accept|decline --base HASH [--file-chat ID --chat-base HASH]
     window show|close|workspaces|resume|fullscreen|normal|fit | window WIDTH HEIGHT
+    With --gui FOLDER --verify-ui and --instance, window \(WindowReviewAction.allCases.map(\.rawValue).joined(separator: "|"))
+    window audit VIEW (see bin/verify-learning --audit for a list of review views)
+    window compose JSON fills a draft. window submit also requires --verify-ui --live-codex and Codex sign-in.
     select ID [--block ID | --file NAME --line N | --page N | --unit ID] [--bookmark] [--map | --beside] | select --map | select --home | select --back
     usage [--record ID] | views [VIEW_ID] | jobs | cancel JOB_ID | models [--account]
 

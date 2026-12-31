@@ -137,6 +137,12 @@ extension CommandService {
                 throw Problem.message("Unknown conversation mode.")
             }
             var options = AgentOptions.load()
+            if let name = try args.singleOption("profile") {
+                guard let profile = MathProfile.allCases.first(where: { $0.rawValue.lowercased() == name.lowercased() }) else {
+                    throw Problem.message("Choose --profile light, balanced or deep.")
+                }
+                options.profile = profile
+            }
             let project = context.selection.flatMap { state.current[$0.record] }.flatMap { $0.record.content.project == nil ? nil : $0.id }
             options.applyModels(workspace: library.id, chat: id, project: project, goal: context.goal,
                                 model: args.option("model"), effort: args.option("effort"))

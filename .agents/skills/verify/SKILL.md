@@ -20,11 +20,22 @@ For the shared store, run `swift test --filter TransferTests` and [guarded-save]
 
 For pairing and reconciliation, run `swift test --filter 'MacHostTests|DeviceMergeTests'`. Compare the restored device list, workspace identity, both parents and reply receipts. Set `FORMALITH_KEYCHAIN_LIVE_TEST=1` to check storage under a disposable account identifier. Test revocation and a second use of the same invitation. Keep invitation codes and Keychain data private.
 
-Run `swift test --filter 'Plan(SignIn|Accounts|Answer|Conversation)Tests'` for local ChatGPT plan fixtures. Check signed identity, refresh, revoke, stale input and concurrent responses. Verify the callback and returning account on a physical installation before claiming a real account connection.
-
 For interaction checks, use a temporary directory and start the packaged executable with `--workspace "$folder" init`, then `--gui "$folder"`. Poll `doctor` for up to 30 seconds until `owner` is `desktop` and `windowVisible` is true. Ignore temporary reader identities during launch. Use the desktop instance UUID for the rest of the drive. Pass `--instance UUID` before the command. Use `select` for a record or anchor, `observe` for layout, `jobs` and `cancel ID` for running work. Inspect the actual window for rendering and focus. Quit this instance only. Reopen the same folder to inspect saved effects.
 
 On surprises, check doctor, selected tool paths, receipts, missing assets and conflicts first. Separate a missing dependency, stale driver expectation and product defect. Keep trace logs private. For live requests use synthetic inputs, the selected account and its authorized billing route. Record the actual response and trace separately from the preview. Update the map and affected checks when entry points change.
+
+For desktop interactions, run `bin/verify-learning "$app" --evidence "$evidence/learning" --paper "$PWD/Resources/Examples/Orbit.pdf" --full --appearance dark`. Repeat in light appearance with a new destination. Inspect the actual sizes in the log. The driver sets a 1728 × 1117 window, a narrow window and native full screen on the current display. A sized window only proves windowed layout. Check both target full-screen resolutions separately. With a matching attached display, run `--full --display 1728x1117` and `--full --display 2560x1440` without `--paper`. The driver compares the screen, the native window and the observed layout. It accepts a long Tab draft, clicks Follow latest and appends the second question without sending. Check the resulting text and the three full questions. Use one fresh destination per mode below.
+
+| Additional mode | Check |
+| --- | --- |
+| `--empty` and `--audit` separately | Landing actions, collections, editor sheets, review, search, usage and settings |
+| `--editor` | Typing, Escape and Tab in each editor and a notebook cell. Dismiss Project files by clicking outside and pressing Escape. Cancel a discard prompt and inspect the retained title. |
+| `--compile on` then `--compile off` | With TeX, inspect auto-build, edits, failure, recovery and manual-only behavior |
+| `--calculator` | With SymPy, inspect the formula, action, stored answer and narrow layout |
+
+For an authorized metered check, use `bin/verify-routing "$app" --live --desktop --typeset --evidence "$evidence/requests"`. Use `--cases` and `--profiles` for a subset. The driver checks the actual model and effort, actions, revision targets and paper links. Read the mathematical answers and hint stopping points separately. Keep all request files private.
+
+To exercise a live follow-up prediction and decline then approve a preference change in an isolated settings domain, run `FORMALITH_DIRECTIONS_LIVE_TEST=1 FORMALITH_SETTINGS_LIVE_TEST=1 swift test --filter RoutingTests`. These checks also use the signed-in Codex account.
 
 For notes and conversations, run the Typeset notes and replies journey. Compare a saved reference with its destination after following it in each reader. Check the chat offset in `observe` at the question and again after following the reply. For the Agent journey, check **Chats** in a tab and the title menu in the side pane while resizing a draft.
 

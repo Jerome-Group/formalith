@@ -591,6 +591,9 @@ final class Desk: ObservableObject {
             switch request.command {
             case "window":
                 let width = try args.argument(1)
+                if let action = WindowReviewAction(rawValue: width) {
+                    return try await reviewWindow(action, instance: request.instance, route: args.values.dropFirst(2).first)
+                }
                 if width == "workspaces" || width == "resume" {
                     if width == "workspaces" {
                         try await changeWindow("show")

@@ -1,0 +1,526 @@
+#!/usr/bin/env python3
+"""Review the packaged desktop app with synthetic records and no provider turn."""
+import argparse
+import base64
+from datetime import datetime, timedelta, timezone
+import json
+from pathlib import Path
+import struct
+import subprocess
+import tempfile
+import time
+import uuid
+
+
+PROFILES = {"light": ("gpt-6-luna", "max"), "balanced": ("gpt-6.2-sol", "medium"),
+            "deep": ("gpt-6.3-astra", "medium")}
+
+
+EXAMPLE_QUESTION = ("Find two representatives in S₃ that give different answers. Can you write both cosets "
+                    "out in full and show exactly which product changes?")
+
+
+TAB_QUESTION = ("Walk me through the converse using the same letters. If the product is well-defined, "
+                "how does changing just the representative of $H$ force $b^{-1}hb$ to lie in $H$? "
+                "Please show exactly where we use the equality of cosets, and why the inclusion in one "
+                "direction gives equality after replacing $b$ by its inverse.")
+
+
+def identity():
+    return str(uuid.uuid4()).upper()
+
+
+def seed(command, root, bundle):
+    def create(kind, title, *args):
+        saved = command("new", kind, title, *args)
+        return command("show", saved["id"])
+
+    def change(saved, **changes):
+        record = saved["record"]
+        record["content"][saved["kind"]]["_0"].update(changes)
+        path = root.parent / (saved["id"] + ".json")
+        path.write_text(json.dumps(record))
+        return command("replace", saved["id"], "--base", saved["revision"], "--from", path)
+
+    subject = create("subject", "Algebra")
+    topic = change(create("subject", "Finite groups"), parent=subject["id"])
+    create("subject", "Geometry")
+    goal = create("goal", "When does multiplication of cosets give a well-defined operation?")
+    group = ["--goal", goal["id"]]
+    source = command("import", bundle / "Resources/Examples/Cosets.pdf", *group)[0]
+    page = command("locate", "Cosets, p. 2", *group)[0]["targets"][0]
+    path = [
+        ("Choose representatives", "Discussed", "Identify the choices that might affect a product."),
+        ("Track the conjugate", "In progress", "Changing the first representative introduces a conjugate. Find the precise condition that removes it."),
+        ("Prove the converse", "Up next", "Recover normality from well-defined multiplication."),
+        ("Test a nonnormal subgroup", "Up next", "Exhibit a product that depends on the chosen representative.")
+    ]
+    goal["record"]["subjects"] = [topic["id"]]
+    goal["record"]["shortTitle"] = "Coset multiplication"
+    change(goal, path=[dict(id=identity(), title=t, stage=s, reason=r, author="Example", source=page) for t, s, r in path])
+    statement = r"Lemma 2.1. If $H$ is normal in $G$, then $b^{-1}hb\in H$ for all $h\in H$ and $b\in G$."
+    note = create("note", "Conjugation and the normality criterion", *group, "--text", statement + "\n\nProof. Apply normality to the conjugate subgroup.")
+    change(note, sources=[page])
+    note = command("show", note["id"])
+    ref = dict(record=note["id"], revision=note["revision"], quote=statement,
+               block=note["record"]["content"]["note"]["_0"]["blocks"][0]["id"])
+    change(create("exercise", "Change one representative in the symmetric group", *group),
+           prompt="Can changing one representative change the product coset in S₃?", source=page)
+    history = create("conversation", "Examples of nonnormal subgroups", *group)
+    chat = create("conversation", "Why do we need normality here?", *group)
+    now = datetime.now(timezone.utc) - timedelta(seconds=4)
+
+    def turn(index, question, answer):
+        tid = identity()
+        model = "gpt-6.2-sol" if index % 2 else "gpt-6-luna"
+        date = (now - timedelta(days=index)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        samples = [dict(model=model, input=1800 + (index % 7) * 410, cached=300, output=340, combined=False)]
+        usage = dict(id=tid, date=date, purpose="prediction" if index % 4 == 3 else "answer",
+                     route="api" if index % 3 == 2 else "subscription", model=model, samples=samples,
+                     status="finished", seconds=8, waiting=0, tools=1, goal=goal["id"])
+        return dict(id=tid, date=date, mode="Teach", question=question, answer=answer, trace="", provider="Example",
+                    status="finished", context=[], tools=[], usage=usage)
+
+    change(history, turns=[turn(i, "How does changing a representative affect this product?", "Compare both left cosets.")
+                           for i in range(16, 0, -1)])
+    lesson = turn(0, "Why do we need normality here?", r"""The product must stay in the same coset when either representative changes.
+
+## 1. Change the representatives
+
+Replace $a$ by $ah$ and $b$ by $bk$, where $h,k\in H$. Inserting $bb^{-1}$ gives
+
+$$ (ah)(bk)=ab\,(b^{-1}hb)\,k. $$
+
+**Key observation.** Only the factor $b^{-1}hb$ might leave $H$.
+
+## 2. Apply normality
+
+**Lemma 2.1.** If $H$ is normal in $G$, then $b^{-1}hb\in H$ for all $h\in H$ and $b\in G$.
+
+See Definition 2 for the condition on $H$.
+
+Since $k\in H$ too, their product lies in $H$. Hence $(ah)(bk)H=abH$.
+
+**Takeaway.** The output depends only on the two cosets.""")
+    lesson.update(inlineLinks=[dict(text="Lemma 2.1", label="Lemma 2.1", targets=[ref]),
+                               dict(text="Definition 2", label="Definition 2", targets=[dict(page, quote="Definition 2.")])],
+                  suggestions=dict(title="Why normality matters",
+                                   directions=["Show why the inserted identity creates a conjugate.",
+                                               EXAMPLE_QUESTION,
+                                               "Prove the converse by starting with a well-defined product."],
+                                   draft=TAB_QUESTION))
+    change(chat, turns=[lesson])
+    return goal["id"], note["id"], chat["id"], source["id"]
+
+
+def seed_audit(command, goal, source):
+    group = ["--goal", goal]
+    for kind, name in (("manuscript", "Counting cosets"), ("notebook", "Factor a polynomial"),
+                       ("python", "Exact factors"), ("sage", "Order of a symmetric group"), ("lean", "Adding zero")):
+        command("new", kind, name, *group)
+    command("annotate", source, "--page", "2", "--text", "Check how changing representatives affects the product.", *group)
+    command("calculate", "(3^4-1)/2", *group)
+    titles = command("new", "conversation", "Why 3^4-1 nonzero vectors?", *group)
+    return {**{row["kind"]: row["id"] for row in command("list")}, "math-title": titles["id"]}
+
+
+def audit(command, capture, records, goal, note, chat, source):
+    def view(route):
+        command("window", "audit", route)
+        capture(route)
+
+    def panels(*names):
+        for name in names:
+            view(name)
+            event = {"create-manuscript": "outside", "create-note": "escape", "search": "outside"}
+            command("window", event.get(name, "dismiss"))
+            time.sleep(.36)
+
+    command("window", "1728", "1117")
+    command("select", "--home")
+    capture("home")
+    for name in "review calculator literature".split():
+        view(name)
+    for kind in "library notes questions manuscripts lab conversations results archive".split():
+        view("list-" + kind)
+    for kind in "math-title subject exercise annotation manuscript notebook python sage lean result".split():
+        command("select", records[kind])
+        capture(kind)
+    command("select", goal)
+    capture("goal")
+    panels("path")
+    command("select", note)
+    for section in "notes history details agent".split():
+        view("inspector-" + section)
+    panels("link", "export", "comment", "premises", "previous")
+    command("select", source, "--page", "2")
+    capture("source")
+    panels("passages")
+    command("select", chat)
+    panels("context", "search", "gather", "jobs", "jump", "commands")
+    command("select", "--home")
+    panels("navigator", "pair", "join-mac", "exchange", "create-goal", "create-subject", "create-note", "create-manuscript", "create-exercise",
+           "create-lean", "create-python", "create-sage", "create-notebook")
+    command("window", "workspaces")
+    capture("workspaces")
+    command("window", "dismiss")
+    time.sleep(.4)
+    command("window", "settings")
+    capture("settings-agent")
+    for page in "learning editor layout workspace tools about".split():
+        view("settings-" + page)
+    command("select", "--home")
+    assert command("doctor")["owner"] == "desktop"
+
+
+def calculator(command, capture):
+    command("window", "1728", "1117")
+    command("window", "audit", "calculator")
+    capture("calculator")
+    command("window", "calculator", "solve")
+    capture("solve-review")
+    formula = command("window", "calculator", "check")["expression"]
+    assert formula == "solve(Eq(2*x^2 - 5*x + 2, 0), x)", formula
+    assert not command("list", "--kind", "result")
+    command("window", "calculator", "run")
+    limit = time.monotonic() + 15
+    while time.monotonic() < limit:
+        rows = command("list", "--kind", "result")
+        if rows:
+            break
+        time.sleep(.2)
+    assert len(rows) == 1, rows
+    receipt = command("show", rows[0]["id"])["record"]["content"]["result"]["_0"]
+    assert receipt["source"] == formula and receipt["state"] == "completed" and receipt["output"] == "[1/2, 2]", receipt
+    assert {"calculation.py", "work.tex", "value.tex"}.issubset(receipt["files"])
+    capture("solve-result")
+    command("window", "990", "745")
+    capture("solve-narrow")
+    assert command("usage")["workspace"]["requests"] == 0
+
+
+def completions(command, capture):
+    command("window", "1728", "1117")
+    samples = [
+        ("python", "linear", "import numpy as ", "np", None),
+        ("sage", "field", "G = SymmetricGro", "up", None),
+        ("lean", "logic", "theorem swap (P Q : Prop) (h : P ∧ Q) : Q ∧ P := by\n  exact ", "⟨h.2, h.1⟩", None),
+        ("manuscript", "formalith", "\\section{Orbit}\n\\begin{lemma}\nA lemma.\n\\end{lem", "ma}", None),
+        ("notebook", "sequence", "import sympy as ", "sp", 2),
+    ]
+    for language, template, prompt, suffix, cell in samples:
+        name = command("new", language, "Editor " + language, "--template", template)["id"]
+        command("select", name)
+        time.sleep(1.05)
+        if language in ("python", "manuscript"):
+            command("window", "audit", "project-files")
+            capture(language + "-files")
+            command("window", "outside" if language == "python" else "escape")
+        if cell:
+            command("window", "completion", "edit-cell-" + str(cell))
+            time.sleep(.65)
+        offer = command("window", "completion", "type:" + prompt)
+        assert offer["suffix"] == suffix, (language, offer)
+        capture(language + "-completion")
+        if language == "python":
+            refused = command("window", "completion", "escape")
+            assert refused["text"] == prompt and not refused["suffix"], refused
+            spaces = command("window", "completion", "tab")
+            assert spaces["text"] == prompt + "    ", spaces
+            command("window", "completion", "type:" + prompt)
+        done = command("window", "completion", "tab")
+        assert done["text"] == prompt + suffix and not done["suffix"], done
+        time.sleep(.85)
+        project = command("show", name)["record"]["content"]["project"]["_0"]
+        path = "sections/introduction.tex" if language == "manuscript" else project["root"]
+        text = project["files"][path]["text"]["_0"]
+        if cell:
+            text = json.loads(text)["cells"][cell - 1]["source"]
+        assert text == done["text"], (language, text)
+    assert command("usage")["workspace"]["requests"] == 0
+    command("window", "audit", "create-note")
+    capture("clean-form")
+    assert command("window", "escape", "edited")["discardConfirmation"]
+    assert command("window", "escape", "keep")["title"] == "Working title"
+    capture("kept-form")
+
+
+def autocompile(command, capture, enabled):
+    paper = command("new", "manuscript", "Counting cosets")
+    file = "sections/introduction.tex"
+    command("window", "1728", "1117")
+    command("select", paper["id"], "--file", file, "--line", "1")
+    history = set()
+
+    def builds():
+        return [x["id"] for x in command("list") if x["kind"] == "result"]
+
+    def wait(revision, phrase, success=True):
+        start = time.monotonic()
+        view = {}
+        while time.monotonic() - start < 65:
+            time.sleep(.45)
+            view = command("window", "manuscript")
+            assert view["file"] == file, view
+            if view["queued"] == "true" or view["running"] == "true":
+                continue
+            latest = set(builds()) - history
+            if latest and phrase in view["text"]:
+                record, = latest
+                history.add(record)
+                run = command("show", record)["record"]["content"]["result"]["_0"]
+                assert run["input"]["revision"] == revision, run
+                assert (run["state"] == "completed") == success, run["diagnostics"]
+                return
+        raise AssertionError((revision, phrase, view))
+
+    def edit(current, text):
+        return command("edit", paper["id"], "--base", current["revision"], "--file", file,
+                       "--text", "\\section{Introduction}\n" + text)
+    if not enabled:
+        time.sleep(2)
+        edit(paper, "Manual compilation only.")
+        time.sleep(2.5)
+        view = command("window", "manuscript")
+        assert not builds() and view["queued"] == view["running"] == "false" and not view["text"]
+        capture("manual")
+        return
+    wait(paper["revision"], "Introduction")
+    capture("opened")
+    updated = edit(edit(paper, "Before the last edit."), "A group acts on a set.")
+    wait(updated["revision"], "A group acts on a set.")
+    capture("updated")
+    bad = edit(updated, r"\missingFormalithCommand")
+    wait(bad["revision"], "A group acts on a set.", success=False)
+    capture("previous-good")
+    fixed = edit(bad, "The stabilizer fixes a point.")
+    wait(fixed["revision"], "The stabilizer fixes a point.")
+    command("window", "990", "745")
+    capture("recovered")
+    command("select", "--home")
+    time.sleep(.6)
+    command("select", paper["id"])
+    time.sleep(2.5)
+    assert len(builds()) == 4, "Reopening an unchanged revision compiled it twice"
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("executable", type=Path)
+    parser.add_argument("--evidence", type=Path, required=True)
+    parser.add_argument("--full", action="store_true")
+    parser.add_argument("--display", help="For --full, run on an attached display matching WIDTHxHEIGHT in points")
+    parser.add_argument("--empty", action="store_true")
+    parser.add_argument("--audit", action="store_true", help="Inspect additional product surfaces in a populated workspace")
+    parser.add_argument("--calculator", action="store_true", help="Review and evaluate a local algebra question")
+    parser.add_argument("--editor", action="store_true", help="Type in code files and a notebook cell, dismiss and accept local completions")
+    parser.add_argument("--compile", choices=("on", "off"), help="Open, edit, break and repair a manuscript in the active editor")
+    parser.add_argument("--appearance", choices=("light", "dark"))
+    parser.add_argument("--profile", choices=PROFILES, default="balanced")
+    parser.add_argument("--model", default="", help="Exercise a named local model choice without making a request")
+    parser.add_argument("--paper", type=Path, help="Two-page Orbit fixture from ManuscriptTests")
+    args = parser.parse_args()
+    if args.display and (not args.full or args.paper):
+        parser.error("Use --display with --full. Use --paper in the windowed run.")
+    if args.calculator and (args.editor or args.compile or args.audit or args.full or args.empty or args.paper):
+        parser.error("Use --calculator on its own.")
+    if args.editor and (args.compile or args.audit or args.full or args.empty or args.paper):
+        parser.error("Use --editor on its own.")
+    if args.compile and (args.audit or args.full or args.empty or args.paper):
+        parser.error("Use --compile on its own.")
+    if args.paper and (args.empty or args.audit):
+        parser.error("Use --paper with the populated reading check.")
+    if args.audit and (args.full or args.empty):
+        parser.error("Use --audit separately from --full and --empty.")
+    exe = args.executable.absolute()
+    evidence = args.evidence.absolute()
+    evidence.mkdir(parents=True, exist_ok=False)
+    with tempfile.TemporaryDirectory(prefix="study-") as temp, (evidence / "actions.jsonl").open("x") as log:
+        root = Path(temp) / "Symmetry"
+        instance = []
+
+        def command(*argv):
+            response = subprocess.run([exe, "--workspace", root, *instance, *argv],
+                                      text=True, capture_output=True, timeout=50)
+            if response.returncode:
+                raise RuntimeError((argv, response.stderr[:800]))
+            result = json.loads(response.stdout)
+            if argv not in [("window", "capture"), ("window", "preview")]:
+                print(json.dumps(dict(command=list(map(str, argv)), result=result)), file=log, flush=True)
+            return result
+
+        def check_model():
+            actual = command("window", "model")["label"]
+            if args.model:
+                assert actual.split(" · ")[0] == args.model, actual
+            else:
+                assert actual == " · ".join(PROFILES[args.profile]), actual
+
+        def capture(name):
+            time.sleep(0.85)
+            state = command("observe")
+            if name.endswith("-full"):
+                layout = state["layout"]
+                assert f"{layout['width']}x{layout['height']}" == dimensions["screen"], layout
+            result = command("window", "preview" if name.startswith("hover") else "capture")
+            png = base64.b64decode(result["data"], validate=True)
+            (evidence / (name + ".png")).write_bytes(png)
+            assert png[:8] == b"\x89PNG\r\n\x1a\n" and png[12:16] == b"IHDR" and png[-8:-4] == b"IEND", name
+            width, height = struct.unpack(">II", png[16:24])
+            assert width >= 60 and height >= 24, (name, width, height)
+            print(name, result["renderer"], len(png), state.get("layout"), flush=True)
+
+        command("init")
+        if not args.empty and not args.compile and not args.editor and not args.calculator:
+            goal, note, chat, source = seed(command, root, exe.parents[1])
+            if args.audit:
+                records = seed_audit(command, goal, source)
+            if args.paper:
+                paper = command("import", args.paper.absolute())[0]["id"]
+        with (evidence / "desktop.log").open("x") as output:
+            app = subprocess.Popen([exe, "--gui", root, "--verify-ui", "-window.fullScreen", "NO",
+                                    "-agent.useAPI", "NO", "-agent.profile", args.profile.title(),
+                                    "-agent.model", args.model, "-agent.effort", "",
+                                    "-agent.instructions", "", "-tex.auto", "YES" if args.compile == "on" else "NO", "-editor.preview", "NO", "-editor.local", "YES",
+                                    "-composer.preview", "NO", "-reference.hover", "YES", "-composer.local", "YES",
+                                    "-learning.directions", "YES"], stdout=output, stderr=output)
+            try:
+                start = time.monotonic()
+                while time.monotonic() - start < 30 and app.poll() is None:
+                    doctor = command("doctor")
+                    if doctor["owner"] == "desktop" and doctor["windowVisible"]:
+                        instance = ["--instance", doctor["instance"]]
+                        break
+                    time.sleep(0.3)
+                assert instance and not doctor["conflicts"] and not doctor["pending"]
+                command("window", "normal")
+                if args.appearance:
+                    command("window", "audit", args.appearance)
+                if args.calculator:
+                    calculator(command, capture)
+                    return
+                if args.editor:
+                    completions(command, capture)
+                    return
+                if args.compile:
+                    autocompile(command, capture, args.compile == "on")
+                    return
+                if args.audit:
+                    audit(command, capture, records, goal, note, chat, source)
+                    return
+                sizes = [] if args.display else [(1728, 1117), (990, 745)]
+                if args.full:
+                    sizes.append(None)
+                for size in sizes:
+                    if size:
+                        command("window", *map(str, size))
+                        label = str(size[0])
+                    else:
+                        if args.display:
+                            command("window", "display", args.display)
+                        assert command("window", "fullscreen")["fullScreen"]
+                        dimensions = command("window", "display")
+                        assert dimensions["window"] == dimensions["screen"], dimensions
+                        if args.display:
+                            assert dimensions["screen"] == args.display, dimensions
+                        print("Full screen", dimensions, flush=True)
+                        label = "full"
+                    command("select", "--home")
+                    capture("home-" + label)
+                    if args.empty:
+                        check_model()
+                        state = command("observe")
+                        assert not state.get("selection") and state["records"] == 0, state
+                        continue
+                    if label == "1728" and args.paper:
+                        command("select", paper, "--page", "2")
+                        capture("paper")
+                        command("window", "hover-pdf")
+                        capture("hover-pdf")
+                    command("select", goal, "--map")
+                    capture("map-" + label)
+                    command("select", note)
+                    if label == "1728":
+                        capture("note")
+                        command("window", "sources")
+                        capture("note-sources")
+                        command("window", "open-source")
+                        time.sleep(0.35)
+                        witness = command("observe")
+                        assert witness["selection"] == note and witness["reference"]["record"] == source
+                        assert witness["layout"]["inspectorWidth"] == 0
+                        capture("note-beside")
+                        command("select", "--back")
+                        time.sleep(0.85)
+                        command("window", "follow-source")
+                        time.sleep(0.35)
+                        witness = command("observe")
+                        assert witness["selection"] == note and witness["layout"]["inspectorWidth"] > 0
+                        assert witness["reference"]["record"] == source
+                        capture("chat-beside")
+                        check_model()
+                        command("select", "--back")
+                    command("select", chat)
+                    capture("lesson-" + label)
+                    check_model()
+                    if label == "1728":
+                        command("window", "hover-symbol")
+                        capture("hover-symbol")
+                        command("window", "hover-source")
+                        capture("hover-source")
+                        command("window", "hover-citation")
+                        capture("hover")
+                        command("window", "follow-citation")
+                        time.sleep(0.35)
+                        witness = command("observe")
+                        assert witness["reference"]["record"] == note and witness["selection"] == chat
+                        capture("statement")
+                        command("select", "--back")
+                    command("select", source, "--page", "2", "--beside")
+                    observed = command("observe")
+                    assert observed["selection"] == chat and observed["reference"]["record"] == source
+                    capture("beside-" + label)
+                    command("select", "--back")
+                    command("window", "usage")
+                    capture("usage-" + label)
+                    command("window", "outside" if label == "1728" else "escape")
+                    time.sleep(0.45)
+                    command("window", "settings")
+                    capture("settings-" + label)
+                    command("select", "--back")
+                    assert command("observe")["selection"] == chat
+                if args.empty:
+                    assert command("usage")["workspace"]["requests"] == 0
+                    return
+                time.sleep(0.95)
+                inserted = command("window", "tab")
+                assert inserted["draft"] == TAB_QUESTION, inserted
+                capture("accepted-draft")
+                command("window", "latest")
+                capture("directions")
+                transcript = command("observe")["transcript"]
+                assert transcript["following"] and abs(transcript["offset"] - transcript["range"]) < 3, transcript
+                combined = command("window", "direction", "2")
+                assert combined["draft"] == TAB_QUESTION + "\n" + EXAMPLE_QUESTION, combined
+                capture("added-direction")
+                command("window", "workspace-chat")
+                capture("workspace-chat")
+                command("window", "sketch")
+                capture("sketch")
+                ink = command("window", "attach-drawing")
+                command("select", ink["record"])
+                capture("saved-sketch")
+                assert command("show", ink["record"])["revision"] == ink["revision"]
+                assert command("doctor")["owner"] == "desktop"
+            finally:
+                if app.poll() is None:
+                    try:
+                        if instance:
+                            command("doctor")
+                    finally:
+                        app.terminate()
+                        app.wait(timeout=15)
+
+
+if __name__ == "__main__":
+    main()
