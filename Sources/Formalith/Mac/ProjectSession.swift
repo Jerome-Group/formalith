@@ -33,7 +33,7 @@ final class ProjectSession: ObservableObject {
         insight = nil
         issue = "Project files changed outside the editor. Review them before running again."
     }
-    @Published var autoEnabled = false
+    @Published private(set) var buildScheduled = false
     @Published var version = ""
     private var inspection: Task<Void, Never>?
     private var typingDelay: Task<Void, Never>?
@@ -63,7 +63,6 @@ final class ProjectSession: ObservableObject {
     private var token = UUID()
     private var nextBuild = false
     var actual: Saved?
-    var filesAtLaunch: [String: FileValue]?
     let cursor = EditorCursor()
     let reader = ReaderController()
 
@@ -71,7 +70,7 @@ final class ProjectSession: ObservableObject {
     func setup(_ item: Saved, anchor: Reference?) {
         guard let project = item.record.content.project else { return }
         if path.isEmpty {
-            path = project.root
+            path = project.writingFile
             if project.language == .manuscript { showing = .split }
             if project.language == .notebook { showing = .notebook }
         }
@@ -81,46 +80,50 @@ final class ProjectSession: ObservableObject {
         }
     }
 
-    func jump(_ file: String, line: Int, column: Int = 1) {
+    func showFile(_ file: String) {
         if showing == .preview { showing = .split }
         if showing == .notebook { showing = .source }
         path = file
+    }
+
+    func jump(_ file: String, line: Int, column: Int = 1) {
+        showFile(file)
         DispatchQueue.main.async { [weak self] in self?.cursor.jump(file: file, line: line, column: column) }
     }
 
     func end() {
         pause()
         reviewed = nil
-        nextBuild = false
-        autoEnabled = false
         live = false
     }
 
     func pause() {
         cancelInspection()
         cursor.assistance.dismiss()
-        auto?.cancel()
+        cancelBuildDelay()
         reader.onDoubleClick = nil
     }
 
     func run(_ id: UUID, desk: Desk, through: Int? = nil, kernel: String? = nil, automatic: Bool = false, openPreview: Bool = false) {
         guard job == nil else { if automatic { nextBuild = true }; return }
+        cancelBuildDelay()
+        if automatic && !needsBuild(id, desk: desk) { return }
         desk.attempt {
             try desk.flush()
             let input = try desk.store().get(id)
             guard let project = input.record.content.project else { return }
+            if automatic {
+                guard project.language == .manuscript, desk.selected?.revision == input.revision,
+                      needsBuild(id, desk: desk) else { return }
+            }
             if project.language != .manuscript && !permits(project) { throw Problem.message("Review the project before running its code.") }
             let label = project.language == .manuscript ? "Build" : project.language == .lean ? "Check" : "Run"
-            if project.language == .manuscript { autoEnabled = true }
             issue = nil
-            filesAtLaunch = project.files
             let jobID = desk.perform("\(label) · \(input.title)", record: id, finish: { [self] in
                 job = nil
-                guard nextBuild else { return }
-                nextBuild = false
-                if !desk.quitting && !Task.isCancelled && desk.selected?.id == id &&
-                    desk.state.current[id]?.record.content.project?.files != filesAtLaunch {
-                    run(id, desk: desk, automatic: true)
+                if nextBuild {
+                    nextBuild = false
+                    if !Task.isCancelled { run(id, desk: desk, automatic: true) }
                 }
             }) { [self] library in
                 let output = try await Runner(library).execute(input, through: through, kernel: kernel)
@@ -143,13 +146,12 @@ final class ProjectSession: ObservableObject {
 
     func repair(_ id: UUID, desk: Desk) {
         guard job == nil else { return }
-        auto?.cancel()
-        nextBuild = false
+        cancelBuildDelay()
         issue = nil
         footer = true
         job = desk.perform("Fix build", record: id, finish: { [self] in
             job = nil
-            if nextBuild { nextBuild = false; queueBuild(id, desk: desk) }
+            if nextBuild { queueBuild(id, desk: desk, enabled: !Task.isCancelled) }
         }) { [self] library in
             let input = try library.get(id)
             let output = try await Runner(library).repair(input, review: AgentOptions.load().reviewChanges) {
@@ -158,7 +160,6 @@ final class ProjectSession: ObservableObject {
             }
             let current = try library.get(id)
             if current.revision == output.result.input?.revision {
-                filesAtLaunch = current.record.content.project?.files
                 desk.accept(current)
             }
             actual = try desk.add(output.record, author: "Tool", navigate: false)
@@ -171,13 +172,33 @@ final class ProjectSession: ObservableObject {
         }
     }
 
-    func queueBuild(_ id: UUID, desk: Desk) {
+    private func cancelBuildDelay() {
         auto?.cancel()
-        guard autoEnabled, desk.selected?.id == id else { return }
-        auto = Task { [weak self] in
-            do { try await Task.sleep(for: .milliseconds(1450)) } catch { return }
-            guard let self, desk.selected?.id == id, self.autoEnabled,
-                  desk.selected?.record.content.project?.files != self.filesAtLaunch else { return }
+        auto = nil
+        nextBuild = false
+        buildScheduled = false
+    }
+
+    private func needsBuild(_ id: UUID, desk: Desk) -> Bool {
+        guard !desk.quitting, let item = desk.selected, item.id == id, item.kind == .manuscript,
+              !item.record.archived, desk.state.conflicts[id] == nil, desk.state.waiting[id] == nil,
+              Device.canTypeset else { return false }
+        if desk.dirty.contains(id) { return true }
+        return !desk.state.results(for: id).contains { saved, result in
+            result.input?.revision == item.revision && desk.state.conflicts[saved.id] == nil && desk.state.waiting[saved.id] == nil
+        }
+    }
+
+    func queueBuild(_ id: UUID, desk: Desk, enabled: Bool, delay: Duration = .milliseconds(950)) {
+        cancelBuildDelay()
+        guard enabled, needsBuild(id, desk: desk) else { return }
+        buildScheduled = true
+        auto = Task { [weak self, weak desk] in
+            do { try await Task.sleep(for: delay) } catch { return }
+            guard let self, let desk else { return }
+            self.auto = nil
+            self.buildScheduled = false
+            guard self.needsBuild(id, desk: desk) else { return }
             self.run(id, desk: desk, automatic: true)
         }
     }

@@ -5,6 +5,99 @@ import XCTest
 @testable import Formalith
 
 final class ManuscriptTests: XCTestCase {
+    @MainActor func testAutocompileUsesGlobalPreferenceAndOnlyBuildsTheActiveManuscript() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let prefs = StudyPreferences(defaults: defaults)
+        XCTAssertEqual(prefs.value(.autoBuild), "true")
+        try prefs.apply(.autoBuild, from: "true", to: "false")
+        XCTAssertEqual(StudyPreferences(defaults: defaults).value(.autoBuild), "false")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let library = try Library(dir, create: true)
+        let paper = try library.save(Record.make(kind: .manuscript, title: "Conjugation"))
+        let script = try library.save(Record.make(kind: .python, title: "A computation"))
+        let desk = Desk()
+        desk.library = library
+        desk.state = try library.read()
+        desk.visit(.item(paper.id))
+        let session = desk.session(paper.id)
+        session.queueBuild(paper.id, desk: desk, enabled: true, delay: .milliseconds(80))
+        session.queueBuild(paper.id, desk: desk, enabled: false)
+        XCTAssertFalse(session.buildScheduled)
+        desk.visit(.item(script.id))
+        session.queueBuild(paper.id, desk: desk, enabled: true)
+        desk.session(script.id).queueBuild(script.id, desk: desk, enabled: true)
+        XCTAssertFalse(session.buildScheduled)
+        XCTAssertFalse(desk.session(script.id).buildScheduled)
+        try await Task.sleep(for: .milliseconds(125))
+        XCTAssertTrue(desk.jobs.isEmpty)
+        XCTAssertTrue(try library.read().records(.result).isEmpty)
+    }
+
+    @MainActor func testAutocompileDebouncesAndRecoversFromABadEdit() async throws {
+        guard Device.canTypeset else { throw XCTSkip("TeX Live required") }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let library = try Library(dir, create: true)
+        let paper = try library.save(Record.make(kind: .manuscript, title: "An orbit"))
+        let desk = Desk()
+        desk.library = library
+        desk.state = try library.read()
+        desk.visit(.item(paper.id))
+        let session = desk.session(paper.id)
+        session.setup(paper, anchor: nil)
+        let path = "sections/introduction.tex"
+        func edit(_ text: String) {
+            desk.mutate(paper.id) { record in
+                if case .project(var project) = record.content {
+                    project.files[path] = .text("\\section{Introduction}\n" + text)
+                    record.content = .project(project)
+                }
+            }
+            session.queueBuild(paper.id, desk: desk, enabled: true, delay: .milliseconds(60))
+        }
+        func waitForBuild() async throws -> [(Saved, ResultRecord)] {
+            let limit = ContinuousClock.now + .seconds(75)
+            while session.buildScheduled || session.job != nil {
+                XCTAssertLessThanOrEqual(desk.jobs.count, 1)
+                guard ContinuousClock.now < limit else { throw Problem.message("Timed out during automatic build.") }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            return desk.state.results(for: paper.id)
+        }
+        session.queueBuild(paper.id, desk: desk, enabled: true, delay: .milliseconds(10))
+        let initial = try await waitForBuild()
+        XCTAssertEqual(initial.count, 1)
+        let first = try XCTUnwrap(initial.first?.1.builtPDF)
+        session.queueBuild(paper.id, desk: desk, enabled: true)
+        XCTAssertFalse(session.buildScheduled, "An unchanged project should reuse its saved PDF.")
+
+        edit("Transient text")
+        edit(#"A broken \undefinedControlSequenceForTest"#)
+        let failed = try await waitForBuild()
+        XCTAssertEqual(failed.count, 2)
+        XCTAssertNotEqual(failed.first?.1.state, .completed)
+        XCTAssertEqual(BuildPreview(failed).visible(preferPartial: false)?.builtPDF, first)
+        session.queueBuild(paper.id, desk: desk, enabled: true)
+        XCTAssertFalse(session.buildScheduled, "Do not keep retrying the same failed input.")
+
+        edit("First repair")
+        try await Task.sleep(for: .milliseconds(140))
+        edit("Latest correction")
+        let repaired = try await waitForBuild()
+        XCTAssertEqual(repaired.count, 4)
+        let latest = try XCTUnwrap(repaired.first?.1)
+        XCTAssertEqual(latest.input?.revision, try library.get(paper.id).revision)
+        let digest = try XCTUnwrap(latest.builtPDF)
+        XCTAssertNotEqual(digest, first)
+        let pdf = try XCTUnwrap(PDFDocument(data: library.vault.data(digest)))
+        XCTAssertTrue(pdf.string?.contains("Latest correction") == true)
+        XCTAssertFalse(pdf.string?.contains("First repair") == true)
+        session.end()
+    }
+
     func testGeneratedPaperBuildsReproduciblyWithLinkedStatementsAndSourceNavigation() async throws {
         guard Device.canTypeset else { throw XCTSkip("TeX Live required") }
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -152,6 +245,20 @@ final class ManuscriptTests: XCTestCase {
         let origin = try await Device.engines.pdfToTeX(build: navigation, page: target.page, x: target.x, y: target.y)
         XCTAssertEqual(origin?.path, path)
         XCTAssertEqual(try library.read().paperLinks(for: saved), [source.ref])
+    }
+
+    @MainActor func testChoosingAFileRevealsItsEditorFromAPreviewOrNotebook() {
+        let session = ProjectSession()
+        session.showing = .preview
+        session.showFile("sections/abstract.tex")
+        XCTAssertEqual(session.path, "sections/abstract.tex")
+        XCTAssertEqual(session.showing, .split)
+        session.showing = .notebook
+        session.showFile("data.py")
+        XCTAssertEqual(session.showing, .source)
+        session.showFile("more.py")
+        XCTAssertEqual(session.showing, .source)
+        XCTAssertEqual(session.path, "more.py")
     }
 
     func testReviewShowsOnlyChangedFilesAndDetectsANewerEdit() throws {

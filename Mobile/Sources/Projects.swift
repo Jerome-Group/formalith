@@ -148,23 +148,39 @@ struct ProjectFields: View {
     @Binding var project: Project
     @State private var file = ""
     @State private var newPath = ""
+    @State private var template: ProjectTemplate?
     @State private var error: String?
     @State private var remark = ""
     @State private var line = 1
     @State private var showRemove = false
 
+    init(project: Binding<Project>) {
+        _project = project
+        _file = State(initialValue: project.wrappedValue.writingFile)
+    }
+
     var body: some View {
         Section("Project") {
             if project.language == .lean { TextField("Declaration to check", text: $project.declaration) }
-            Picker("Entry file", selection: $project.root) {
-                ForEach(project.files.keys.filter { project.files[$0]?.text != nil }.sorted(), id: \.self) { path in
-                    Text(path).tag(path)
+            let entries = project.files.keys.filter { project.files[$0]?.text != nil }.sorted()
+            if entries.count > 1 {
+                Picker("Entry file", selection: $project.root) {
+                    ForEach(entries, id: \.self) { path in Text(path).tag(path) }
                 }
             }
-            Picker("Edit file", selection: $file) {
-                ForEach(project.files.keys.sorted(), id: \.self) { path in Text(path).tag(path) }
+            if project.files.count > 1 {
+                Picker("Edit file", selection: $file) {
+                    ForEach(project.files.keys.sorted(), id: \.self) { path in Text(path).tag(path) }
+                }
+            } else {
+                LabeledContent("File", value: project.root)
             }
             if project.files[file]?.text != nil {
+                if file == "sections/abstract.tex", project.files[file]?.text?.isEmpty == true {
+                    Button("Insert abstract environment", systemImage: "text.badge.plus") {
+                        fileText.wrappedValue = "\\begin{abstract}\n\n\\end{abstract}\n"
+                    }
+                }
                 let ext = (file as NSString).pathExtension.lowercased()
                 if ext == "ipynb" {
                     NotebookFields(source: fileText).id(file)
@@ -182,6 +198,7 @@ struct ProjectFields: View {
         Section("New file") {
             TextField("Relative path, e.g. sections/proof.tex", text: $newPath)
                 .autocorrectionDisabled().textInputAutocapitalization(.never)
+            NewFilePicker(path: newPath, selection: $template)
             Button("Add file", systemImage: "plus", action: addFile).disabled(newPath.nonempty == nil)
             if let error { Text(error).foregroundStyle(.red) }
         }
@@ -207,7 +224,6 @@ struct ProjectFields: View {
         Color.clear.frame(height: 0)
             .listRowBackground(Color.clear)
             .accessibilityHidden(true)
-            .onAppear { if file.isEmpty { file = project.root } }
             .onChange(of: file) { _, _ in line = 1 }
             .confirmationDialog("Remove \(file) from the draft?", isPresented: $showRemove, titleVisibility: .visible) {
                 Button("Remove file", role: .destructive) {
@@ -230,11 +246,12 @@ struct ProjectFields: View {
             try Project.checkPath(path)
             guard project.files[path] == nil else { throw Problem.message("This file already exists.") }
             var updated = project
-            updated.files[path] = .text("")
+            updated.files[path] = .text(try ProjectTemplate.newFile(at: path, selection: template))
             try updated.validate()
             project = updated
             file = path
             newPath = ""
+            template = nil
             error = nil
         } catch let failure {
             error = failure.localizedDescription

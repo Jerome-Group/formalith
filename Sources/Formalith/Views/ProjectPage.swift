@@ -9,7 +9,7 @@ struct ProjectPage: View {
     @ObservedObject var session: ProjectSession
     @AppStorage("editor.font") var fontSize = TextSize.editor
     @AppStorage("editor.wrap") var wrap = true
-    @AppStorage("tex.auto") var auto = true
+    @AppStorage(StudyPreference.autoBuild.rawValue) var auto = true
     @AppStorage("editor.preview") var suggestions = false
     @State private var panel: EditorPanel?
     @State private var sourceShare = 0.5
@@ -106,12 +106,18 @@ struct ProjectPage: View {
                 session.footer = manuscript || notebook ? latest.1.state != .completed : true
             }
         }
+        .onChange(of: auto, initial: true) { _, enabled in
+            if manuscript { session.queueBuild(item.id, desk: desk, enabled: enabled) }
+        }
+        .onChange(of: item.revision) { _, _ in
+            if manuscript { session.queueBuild(item.id, desk: desk, enabled: auto) }
+        }
         .onChange(of: desk.location.anchor) { _, next in session.setup(item, anchor: next) }
         .onChange(of: session.path) { _, _ in session.cursor.assistance.dismiss(); session.cancelInspection(); session.insight = nil }
         .onChange(of: project.files) { before, after in
             session.invalidateIfNeeded(project)
             if after[path] == nil { session.path = project.root }
-            if manuscript && auto && before != after { session.queueBuild(item.id, desk: desk) }
+            if manuscript && before != after { session.queueBuild(item.id, desk: desk, enabled: auto) }
             if proof && before != after { session.insight = nil }
             if proof && session.live { session.inspect(item, wait: true) }
         }
@@ -122,15 +128,22 @@ struct ProjectPage: View {
     private var toolbar: some View {
         HStack(spacing: 4) {
             Glyph("Project files", "folder") { panel = .files }
-            Menu {
-                ForEach(project.files.keys.sorted(), id: \.self) { name in
-                    Button((name == project.root ? "● " : "") + name) {
-                        session.path = name
-                        if name != project.root && session.showing == .notebook { session.showing = .source }
-                    }
+            let filename = Text(path).lineLimit(1).truncationMode(.middle).font(.callout.monospaced())
+            Group {
+                if project.files.count == 1 {
+                    filename
+                } else {
+                    Menu {
+                        ForEach(project.files.keys.sorted(), id: \.self) { name in
+                            Button { session.showFile(name) } label: {
+                                if name == path && session.showing != .preview {
+                                    Label(name, systemImage: "checkmark")
+                                } else { Text(name) }
+                            }
+                        }
+                    } label: { filename }.menuStyle(.borderlessButton).help("Open project file")
                 }
-            } label: { Text(path).lineLimit(1).truncationMode(.middle).font(.callout.monospaced()) }
-                .menuStyle(.borderlessButton).frame(minWidth: 65, idealWidth: 140, maxWidth: 245)
+            }.frame(minWidth: 65, idealWidth: 140, maxWidth: 245, alignment: .leading)
             if manuscript || notebook {
                 Group {
                     if space.width < 575 { modePicker.pickerStyle(.menu).frame(width: 92) }
@@ -150,15 +163,18 @@ struct ProjectPage: View {
             if proof { Glyph("Inspect goal", "scope", active: session.live) { execute(.inspect) } }
             Menu {
                 Button("Ask about selection") { ask() }
-                Button("Suggest insertion · ⌥⌘Return") { session.cursor.assistance.request(item.id, desk: desk, cursor: session.cursor, file: path) }
+                if !notebook {
+                    Button("Suggest insertion · ⌥⌘Return") {
+                        session.cursor.assistance.request(item.id, desk: desk, cursor: session.cursor, file: path)
+                    }
+                }
                 if suggestions {
                     Toggle("Automatic suggestions for this document", isOn: $trustedSuggestions)
                 }
-                Button("Complete word") { session.cursor.text?.complete(nil) }
+                if !notebook { Button("Complete word") { session.cursor.text?.complete(nil) } }
                 Divider()
                 Button("Comments (\(project.remarks.filter { !$0.resolved }.count))") { panel = .comments }
                 if manuscript {
-                    Toggle("Rebuild after edits", isOn: $auto)
                     Button("Fix build") { session.repair(item.id, desk: desk) }.disabled(session.job != nil)
                     Button("Discuss build failure…") { askForRepair() }.disabled(latest?.1.diagnostics.isEmpty != false)
                 }
@@ -178,6 +194,12 @@ struct ProjectPage: View {
             } label: { MenuGlyph("Project actions", "ellipsis.circle").frame(width: 20) }
                 .menuStyle(.borderlessButton).fixedSize().menuIndicator(.hidden)
                 .accessibilityLabel("Project actions")
+            if manuscript {
+                Toggle("Auto", isOn: $auto)
+                    .toggleStyle(.button).tint(Color.jade).controlSize(.small).fixedSize()
+                    .accessibilityLabel("Auto-compile LaTeX")
+                    .help("Automatically build the active manuscript on opening and after a pause in editing")
+            }
             if let job = session.job {
                 ProgressView().controlSize(.small)
                 Glyph("Cancel \(resultName)", "stop.fill") { desk.jobs.first(where: { $0.id == job })?.cancel() }
@@ -191,7 +213,7 @@ struct ProjectPage: View {
 
     private var modePicker: some View {
         Picker("Layout", selection: $session.showing) {
-            ForEach(runModes, id: \.self) { mode in Text(mode.rawValue) }
+            ForEach(runModes, id: \.self) { mode in Text(mode.rawValue).tag(mode) }
         }.labelsHidden()
     }
 
@@ -262,6 +284,12 @@ struct ProjectPage: View {
                 }.padding(.horizontal, 8).padding(.bottom, 8)
             }
             if file?.text != nil {
+                if manuscript, path == "sections/abstract.tex", file?.text?.isEmpty == true {
+                    Button("Insert abstract environment") {
+                        text.wrappedValue = "\\begin{abstract}\n\n\\end{abstract}\n"
+                        session.jump(path, line: 2)
+                    }.padding(8)
+                }
                 EditorSurface(value: text, cursor: session.cursor, positionKey: path, language: (path as NSString).pathExtension.lowercased(),
                               wrap: wrap, fontSize: fontSize, completions: project.completionNames, errors: errors,
                               onTyping: {
@@ -429,7 +457,9 @@ private struct ProjectStatus: View {
             }
             if session.inspecting { ProgressView().controlSize(.mini) }
             Spacer()
-            if let input = desk.state.results(for: item.id).first?.1 {
+            if session.buildScheduled && session.job == nil {
+                Label("Build queued", systemImage: "clock").font(.caption).foregroundStyle(.secondary)
+            } else if let input = desk.state.results(for: item.id).first?.1 {
                 let stale = input.input?.revision != item.revision || desk.dirty.contains(item.id)
                 Badge(stale ? "Earlier result" : input.state.rawValue.capitalized, stale ? .secondary : input.colour)
             }

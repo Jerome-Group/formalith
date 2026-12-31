@@ -72,6 +72,7 @@ struct SheetTop: View {
 struct CreatePanel: View {
     @EnvironmentObject private var desk: Desk
     var kind: Kind
+    var initialSubject: UUID?
     @State private var title = ""
     @State private var goal: UUID?
     @State private var subject: UUID?
@@ -80,12 +81,21 @@ struct CreatePanel: View {
     @State private var outline = NoteOutline.blank
     @State private var model: UUID?
     @State private var objective = ""
+    @State private var abstract = ""
+    @State private var author = ""
+    @State private var template: ProjectTemplate?
     @State private var code = ""
     @FocusState private var focus: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             SheetTop("New " + kind.label.lowercased())
+            if kind == .subject {
+                Text("Subjects group related work. Choose a parent to make this a subfield.").foregroundStyle(.secondary)
+            } else if kind == .goal {
+                Text("A goal keeps a reading path, chats and material together. You can file it under a subject or leave it independent.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             TextField(kind == .goal ? "What do you want to understand or establish?" : "Title", text: $title)
                 .font(.title3).field().focused($focus).onSubmit { create() }
             if kind == .goal {
@@ -109,6 +119,13 @@ struct CreatePanel: View {
                 }
                 Picker("Note", selection: $noteType) { ForEach(Note.Kind.allCases, id: \.self) { Text($0.rawValue) } }
             }
+            if let language = kind.projectLanguage {
+                StarterPicker(language: language, selection: $template)
+            }
+            if kind == .manuscript {
+                TextField("Author · optional", text: $author).field()
+                LabeledText("Abstract · optional", $abstract, "State the problem, method and result. You can use LaTeX.", lines: 3)
+            }
             if kind == .subject { LabeledText("Optional MSC2020 code", $code, "e.g. 20-XX") }
             if kind != .subject {
                 RecordPicker(label: kind == .goal ? "Part of" : "Work goal", entries: desk.state.records(.goal), selection: $goal)
@@ -123,18 +140,19 @@ struct CreatePanel: View {
                 Spacer()
                 Button("Create") { create() }.keyboardShortcut(.defaultAction).disabled(title.trimmed.isEmpty)
             }
-        }.sheetSurface().onAppear {
+        }.sheetSurface(kind.projectLanguage == nil ? 520 : 580).onAppear {
             focus = true
             if kind != .goal { goal = desk.goal }
             else if let focus = desk.navigation.current.focus { type = focus }
-            subject = desk.selected?.kind == .subject ? desk.selected?.id : desk.selected?.record.subjects.first
+            subject = initialSubject ?? (desk.selected?.kind == .subject ? desk.selected?.id : desk.selected?.record.subjects.first)
         }
     }
 
     private func create() {
         guard let text = title.nonempty else { return }
         desk.attempt {
-            var record = try Record.make(kind: kind, title: text, goal: goal)
+            var record = try Record.make(kind: kind, title: text, goal: goal, template: template,
+                                         author: author, abstract: abstract)
             if kind == .goal { record.content = .goal(Goal(kind: type, parent: goal, objective: objective)) }
             if kind == .note {
                 let original = model.flatMap { desk.state.current[$0] }
