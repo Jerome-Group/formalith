@@ -77,7 +77,7 @@ struct Page<Content: View>: View {
 
 extension View {
     func primaryActionStyle() -> some View {
-        foregroundStyle(Theme.paper).buttonStyle(.borderedProminent).tint(Theme.accent)
+        buttonStyle(ActionStyle(.primary))
     }
 }
 
@@ -99,7 +99,7 @@ struct SectionTitle: View {
     init(_ title: String) { self.title = title }
 
     var body: some View {
-        Text(title).font(.title3.weight(.semibold)).fontDesign(.serif)
+        Text(mathLabel: title).font(.title3.weight(.semibold)).fontDesign(.serif)
             .foregroundStyle(Theme.ink).accessibilityAddTraits(.isHeader)
     }
 }
@@ -108,7 +108,7 @@ struct Subtitle: View {
     let text: String
     init(_ text: String) { self.text = text }
 
-    var body: some View { Text(text).font(.subheadline).foregroundStyle(Theme.secondary) }
+    var body: some View { Text(mathLabel: text).font(.subheadline).foregroundStyle(Theme.secondary) }
 }
 
 struct Glyph: View {
@@ -311,6 +311,8 @@ struct Workbench: View {
                 case "--formalith-settings": shelf = .workspace
                 case "--formalith-roadmap":
                     if let goal = workspace.overview.goals.first { path.pages = [.map(goal.ref, goal.id)] }
+                case "--formalith-open-subject":
+                    if let field = workspace.state.records(.subject).first { path.pages = [.record(field.id)] }
                 case "--formalith-open-notebook":
                     if let book = workspace.state.records(.notebook).first { path.pages = [.record(book.id)] }
                 case "--formalith-calculator-review", "--formalith-shelf-calculator": shelf = .calculator

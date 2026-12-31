@@ -12,7 +12,7 @@ struct JumpButton: ToolbarContent {
             } label: {
                 HStack(spacing: 4) {
                     if !typeSize.isAccessibilitySize {
-                        Text(title).font(.subheadline.weight(.semibold))
+                        Text(mathLabel: title).font(.subheadline.weight(.semibold))
                             .lineLimit(1).truncationMode(.tail)
                     }
                     Image(systemName: "chevron.down.circle.fill")
@@ -135,7 +135,7 @@ struct JumpList: View {
                 HStack {
                     Image(systemName: item.kind.glyph).frame(width: 26)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(item.title).font(.body.weight(.medium)).foregroundStyle(Theme.ink).lineLimit(2)
+                        Text(mathLabel: item.title).font(.body.weight(.medium)).foregroundStyle(Theme.ink).lineLimit(2)
                         Text(item.kind.label).font(.caption).foregroundStyle(Theme.secondary)
                     }
                 }.frame(maxWidth: .infinity, minHeight: 45, alignment: .leading)
@@ -158,7 +158,7 @@ struct CitationChoices: View {
                 ForEach(link.targets, id: \.self) { ref in
                     NavigationLink(value: Destination.record(ref.record, ref)) {
                         let title = workspace.state.current[ref.record]?.caption(for: ref)
-                        Label(title ?? ref.sourceTitle ?? link.label, systemImage: "link")
+                        Label(MathLabel.plain(title ?? ref.sourceTitle ?? link.label), systemImage: "link")
                     }
                 }
             }
@@ -178,7 +178,7 @@ struct HistoryPage: View {
                 ForEach(versions, id: \.revision) { version in
                     NavigationLink(value: Destination.snapshot(version)) {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(version.title).font(.subheadline.weight(.semibold))
+                            Text(mathLabel: version.title).font(.subheadline.weight(.semibold))
                             Subtitle(version.date.formatted(date: .abbreviated, time: .shortened) + " · " + version.author)
                         }
                     }
