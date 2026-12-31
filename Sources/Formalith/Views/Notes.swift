@@ -231,7 +231,7 @@ struct NotePage: View {
             }.padding(.horizontal, 10).frame(height: 37).background(Color.margin)
             EditorSurface(value: Binding(get: { note.blocks.first { $0.id == block.id }?.text ?? "" },
                                         set: { text in update(block.id) { $0.text = text; $0.author = "You" } }),
-                          cursor: cursor, positionKey: block.id.uuidString, language: block.role == .equation ? "tex" : "md",
+                          cursor: cursor, positionKey: block.id.uuidString, language: block.role.editorLanguage,
                           onSuggest: { cursor.assistance.suggestOrInsert(item.id, desk: desk, cursor: cursor, block: block.id) },
                           onRun: { insert(.paragraph) }, passageAction: {
                               desk.editorAction(item: item, block: block.id, intent: $0, selection: $1, line: $2, contents: $3)

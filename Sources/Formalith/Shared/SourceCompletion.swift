@@ -95,6 +95,7 @@ struct SourceCompletion: Sendable {
         case "lean": lean
         case "py": python
         case "sage": python + sage
+        case "code": python + sage + lean
         default: []
         }
     }
@@ -126,18 +127,21 @@ struct SourceCompletion: Sendable {
                 return complete(String(row.trimmed.dropFirst()), from: ["article", "book", "inproceedings", "incollection", "misc", "phdthesis", "techreport"])
             }
             return complete(row.trimmed, from: Self.bib)
-        case "py", "sage", "lean":
+        case "py", "sage", "lean", "code":
             let lean = language == "lean"
-            if lean, row.trimmed == "exact", row.hasSuffix(" "), after.first?.isNewline ?? true {
+            let mixed = language == "code"
+            guard !row.contains(lean ? "--" : "#"), !(mixed && row.contains("--")),
+                  !row.contains("\""), !row.contains("'") else { return nil }
+            if row.contains("\\") { return mixed ? texSuffix(row) : nil }
+            if lean || mixed, row.trimmed == "exact", row.hasSuffix(" "), after.first?.isNewline ?? true {
                 return hypothesisTerm
             }
-            guard !row.contains(lean ? "--" : "#"), !row.contains("\\"), !row.contains("\""), !row.contains("'") else { return nil }
             if !lean, let alias = row.firstMatch(of: #/^\s*import (numpy|sympy|matplotlib\.pyplot|pandas) as ([a-z]*)$/#),
                let name = ["numpy":"np", "sympy":"sp", "matplotlib.pyplot":"plt", "pandas":"pd"][String(alias.1)] {
                 return complete(String(alias.2), from: [name], minimum: 0)
             }
             if let match = row.firstMatch(of: #/(\w+)\.([A-Za-z_]\w*)$/#),
-               (match.1 == "Nat") == lean, let words = Self.modules[String(match.1)] {
+               mixed || (match.1 == "Nat") == lean, let words = Self.modules[String(match.1)] {
                 return complete(String(match.2), from: words)
             }
             guard let match = row.firstMatch(of: #/([A-Za-z_]\w{2,})$/#) else { return nil }
@@ -209,6 +213,16 @@ struct SourceCompletion: Sendable {
         }
         guard let command = row.firstMatch(of: #/\\([A-Za-z]+)$/#) else { return nil }
         return complete(String(command.1), from: Self.tex)
+    }
+}
+
+extension Block.Role {
+    var editorLanguage: String {
+        switch self {
+        case .equation: "tex"
+        case .code: "code"
+        default: "md"
+        }
     }
 }
 

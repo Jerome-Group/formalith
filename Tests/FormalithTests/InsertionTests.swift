@@ -12,6 +12,30 @@ final class InsertionTests: XCTestCase {
         return try InsertionRequest(item: item, file: name, block: nil, offset: halves[0].utf16.count)
     }
 
+    func testNoteCodeUsesLocalCompletionsWithoutTreatingProseAsSource() async throws {
+        func query(_ text: String, role: Block.Role = .code) throws -> InsertionRequest {
+            let block = Block(role: role, text: text)
+            let note = Record(title: "Program", content: .note(Note(blocks: [block])))
+            let saved = Saved(record: note, revision: "base", date: Date(), author: "You")
+            return try InsertionRequest(item: saved, file: nil, block: block.id, offset: text.utf16.count)
+        }
+        for (fragment, suffix) in [("import numpy as ", "np"), ("G = SymmetricGro", "up"), ("theo", "rem"),
+                                   ("Nat.add_com", "m"), ("sp.sym", "bols"), ("\\frac{1}{\\sqr", "t")] {
+            let request = try query(fragment)
+            let local = try XCTUnwrap(request.localText, fragment)
+            XCTAssertEqual(local, suffix)
+            let result = try await request.complete(options: AgentOptions(), workspace: UUID(), timeout: .zero)
+            XCTAssertNil(result.execution)
+            XCTAssertEqual(result.usage.requests, 0)
+        }
+        for fragment in ["-- theo", "# pri", "exac = 1\nexa", "print('theo"] {
+            XCTAssertNil(try query(fragment).localText, fragment)
+        }
+        XCTAssertNil(try query("theo", role: .paragraph).localText)
+        XCTAssertEqual(try query("\\begin{theor", role: .equation).localText, "em}")
+        XCTAssertFalse(SourceCompletion(language: "code", before: "def triangle(n):\n    return ", after: "").warrantsModel)
+    }
+
     func testOnlyCompleteAnUnambiguousEnvironmentLocally() async throws {
         let ending = try request("\\begin{lemma}\n% \\begin{align}\n\\begin{equation*}x=y\\end{equation*}\n\\end{lem¦}\n")
         XCTAssertEqual(ending.localText, "ma")

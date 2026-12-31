@@ -9,6 +9,7 @@ if "error" in evidence:
 checks = {
     "sourcePages": "2",
     "nativePDFPage": "2",
+    "completion": "Seven local insertions, stale selection refused, notebook cell edited",
     "comparison": "Exact citation beside original or push and return",
     "sourceType": "Lecture",
     "offlineMath": "Adjustable math, scrollable equations, bundled fonts and citations",

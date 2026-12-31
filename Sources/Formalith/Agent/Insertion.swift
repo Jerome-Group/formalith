@@ -100,7 +100,8 @@ struct InsertionRequest: Sendable {
         }
         if let block, file == nil, cell == nil,
            let section = item.record.content.note?.blocks.first(where: { $0.id == block }) {
-            return (section.text, section.role == .equation ? "tex" : "Markdown with LaTeX")
+            let language = section.role.editorLanguage
+            return (section.text, language == "md" ? "Markdown with LaTeX" : language)
         }
         throw Problem.message("Select an editable file or a note section.")
     }
