@@ -21,7 +21,7 @@ struct Practice: View {
             if let source = exercise.source {
                 if path.canReturn(from: saved.id, to: source), let paper = workspace.state.current[source.record],
                    paper.revision == source.revision {
-                    Button(paper.title, systemImage: "arrow.uturn.backward") { path.pages.removeLast() }
+                    Button(MathLabel.plain(paper.title), systemImage: "arrow.uturn.backward") { path.pages.removeLast() }
                         .accessibilityHint("Return to the reading")
                         .font(.subheadline)
                 } else {

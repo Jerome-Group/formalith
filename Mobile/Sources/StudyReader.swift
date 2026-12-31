@@ -55,6 +55,9 @@ struct StudyReader: View {
     let outline: ReadingOutline
     @State private var showSheet = false
     @State private var showSide = true
+    #if DEBUG
+    @State private var openedExample = false
+    #endif
     @Environment(\.horizontalSizeClass) private var width
     let saved: Saved
     let anchor: Reference?
@@ -157,8 +160,9 @@ struct StudyReader: View {
         #if DEBUG
         .task {
             let args = ProcessInfo.processInfo.arguments
-            if args.contains("--formalith-demo"), args.contains("--formalith-beside"), path.pages.count == 1,
+            if args.contains("--formalith-demo"), args.contains("--formalith-beside"), !openedExample, path.pages.count == 1,
                saved.record.content.conversation?.turns.first?.passage != nil {
+                openedExample = true
                 for _ in 0..<60 {
                     guard !Task.isCancelled else { return }
                     if let web = outline.web {

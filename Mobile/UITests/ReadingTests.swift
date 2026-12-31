@@ -59,6 +59,25 @@ final class ReadingTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Question saved in Chats"].waitForExistence(timeout: 8))
     }
 
+    func testCitedPageAndBackPreserveTheConversation() {
+        let app = open("beside")
+        if app.frame.width >= 820 {
+            XCTAssertTrue(app.buttons["Reply in chat"].waitForExistence(timeout: 12))
+            XCTAssertTrue(app.buttons["Close reference"].waitForExistence(timeout: 8))
+            tap("Previous page", in: app)
+            tap("Cited page", in: app)
+            XCTAssertTrue(app.staticTexts["Page 2 of 2"].waitForExistence(timeout: 5))
+            tap("Open in full", in: app)
+        }
+        XCTAssertTrue(app.buttons["Page 2 of 2"].waitForExistence(timeout: 12))
+        let navigation = app.navigationBars.buttons
+        let back = navigation["Chat"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 4), navigation.debugDescription)
+        back.tap()
+        XCTAssertTrue(app.buttons["Reply in chat"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["Close reference"].exists)
+    }
+
     func testOfflineCountSavesTheExactAnswer() {
         let app = open("shelf-calculator", audit: true)
         tap("example-count", in: app)
