@@ -424,12 +424,19 @@ final class MobileWorkspace {
         verify = false
         #endif
         let audit = fixture && ProcessInfo.processInfo.arguments.contains("--formalith-audit")
-        let domain = audit ? "org.formalith.Mobile.audit" : fixture ? "org.formalith.Mobile.demo" : "org.formalith.Mobile"
+        var domain = audit ? "org.formalith.Mobile.audit" : fixture ? "org.formalith.Mobile.demo" : "org.formalith.Mobile"
+        #if DEBUG && targetEnvironment(simulator)
+        let run = ProcessInfo.processInfo.environment["FORMALITH_TEST_RUN"].flatMap(UUID.init(uuidString:))
+        if fixture, let run { domain = "org.formalith.Mobile.test." + run.uuidString }
+        #endif
         preferences = UserDefaults(suiteName: domain) ?? .standard
         let folder = audit ? "Formalith-Audit" : fixture ? "Formalith-Demo" : "Formalith"
         var storage = root.appendingPathComponent(folder, isDirectory: true)
         var loopback = false
         #if DEBUG && targetEnvironment(simulator)
+        if fixture, let run {
+            storage = URL.cachesDirectory.appendingPathComponent("Study-" + run.uuidString, isDirectory: true)
+        }
         if let request = Self.hostCheck {
             storage = request.appendingPathComponent("Replica", isDirectory: true)
             loopback = true

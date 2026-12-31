@@ -81,6 +81,7 @@ struct ChatDraft: View {
                             }
                             TextField("Write a question or instruction…", text: $question, axis: .vertical)
                                 .lineLimit(4...10).focused($writing)
+                                .accessibilityIdentifier("chat-prompt")
                                 .onKeyPress(.tab) {
                                     guard let suggestion else { return .ignored }
                                     question = suggestion
