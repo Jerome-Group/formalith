@@ -582,6 +582,19 @@ struct Turn: Codable, Identifiable, Hashable, Sendable {
     var changes: [Change]?
     var suggestions: ReplySuggestions?
     var suggestionUsage: UsageEntry?
+    var consultedRecords: [UUID]?
+    var sketch: Reference?
+    var submittedExcerpt: String?
+
+    var isSavedQuestion: Bool {
+        status == .finished && provider.isEmpty && answer.isEmpty && question.nonempty != nil && usage == nil
+    }
+
+    func matchesDraft(_ other: Turn) -> Bool {
+        isSavedQuestion && other.isSavedQuestion && id == other.id && chatID == other.chatID &&
+            question == other.question && mode == other.mode && passage == other.passage && sketch == other.sketch &&
+            submittedExcerpt == other.submittedExcerpt
+    }
 
     struct Change: Codable, Hashable, Sendable {
         var original: Reference?

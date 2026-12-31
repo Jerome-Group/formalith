@@ -47,6 +47,9 @@ actor WorkspaceTools {
         observed = context.revisions
     }
 
+    static let settingsTools: Set<String> = ["setting_catalog", "change_setting"]
+    static let directoryTools: Set<String> = ["workspace_index", "curate_record", "create_subject"]
+
     static let maxNoteSections = 80
 
     static let tools: [ProviderTool] = {
@@ -72,6 +75,19 @@ actor WorkspaceTools {
         let id = "Exact workspace record UUID"
         let why = "Briefly explain why the user request needs this action"
         return [
+            tool("workspace_index", "List current workspace titles, filing, IDs and revisions. Narrow by type, parent or title. Read content with read_passage.",
+                 ["kind": Kind.allCases.filter { $0 != .proposal }.map(\.rawValue).joined(separator: ", "),
+                  "within": "Exact goal or subject UUID", "query": "Title contains", "offset": "Start at zero"],
+                 optional: ["kind", "within", "query", "offset"]),
+            tool("create_subject", "Create a subject or a subfield under an existing subject. Use organize_study to build a whole study plan.",
+                 ["title": "New subject name", "parent": "Parent subject UUID for a subfield", "why": why], optional: ["parent"]),
+            tool("curate_record", "Organize one current record without changing its contents. label and step-label affect tabs or maps only. Use add-subject to file a goal in a subfield. Parent nests two records of the same type. Rename only on request. Use work-in for new work in an existing goal.",
+                 ["record": id, "revision": "Exact revision", "action": "label, step-label, rename, add-subject, remove-subject, add-goal, remove-goal, parent, work-in",
+                  "value": "Short label (up to 36 characters), title or destination UUID. For parent use root to detach. Omit for work-in.",
+                  "step": "Step UUID from read_passage on the goal, for step-label", "why": why], optional: ["value", "step"]),
+            tool("setting_catalog", "List supported global study settings on this Mac, with current values and choices.", [:]),
+            tool("change_setting", "Offer a global setting change for approval. Only for an explicit request about this preference.",
+                 ["key": "Exact key in setting_catalog", "value": "Exact new value, no units", "why": why]),
             tool("read_passage", "Read one saved page, project file or note block. Supply a page for PDFs.",
                  ["record": id, "page": "1-based page number", "file": "relative filename", "block": "block UUID", "revision": "Exact selected revision when consulting a historical reading", "why": why],
                  optional: ["page", "file", "block", "revision"]),
@@ -93,7 +109,7 @@ actor WorkspaceTools {
                   "record": "Source UUID if different from study material", "page": "For sourced exercises give the PDF page",
                   "section": "Source section number, e.g. 2.5, especially on shared pages", "why": why],
                  optional: ["hints", "record", "page", "section"]),
-            tool("save_note", "File one draft. Give the first block, then optional sections for distinct definitions, proofs or examples. Roles supply labels. Cite inline in prose only.",
+            tool("save_note", "File one draft. Give the first block, then optional sections. Roles supply labels. For a numbered lemma use Paragraph with its exact heading and text. Cite inline in prose only.",
                  ["title": "Short name", "text": "First block in Markdown and LaTeX. For Equation or Code use just the body.", "why": why,
                   "kind": Note.Kind.allCases.map(\.rawValue).joined(separator: ", ")],
                  optional: ["kind"], additions: ["role": role, "sections": sections]),
@@ -160,11 +176,11 @@ actor WorkspaceTools {
     }
 
     func require(_ operation: String, item: Saved, path: String = "", reason: String,
-                         covered: Bool, code: String? = nil) async throws {
+                         covered: Bool, code: String? = nil, confirmation: String? = nil) async throws {
         try check()
         let grant = TaskGrant(operation: operation, record: item.id, revision: item.revision, path: path)
-        if access.contains(grant) || (code == nil && (covered || options.access == .full)) { return }
-        let addition = Addition(task: task, grant: grant, title: item.title, reason: reason, code: code)
+        if confirmation == nil, access.contains(grant) || (code == nil && (covered || options.access == .full)) { return }
+        let addition = Addition(task: task, grant: grant, title: confirmation ?? item.title, reason: reason, code: code)
         let start = ContinuousClock.now
         let allowed = await hooks.approve(addition)
         waiting += start.duration(to: .now).inSeconds
@@ -176,11 +192,18 @@ actor WorkspaceTools {
         }
         actions.append("\(allowed ? "Allowed" : "Skipped") · \(operation) \(item.id) · \(path) @ \(item.revision)")
         guard allowed else { throw Problem.message("Skipped \(operation) on \(item.title). Continue with the original work.") }
-        access.insert(grant)
+        if confirmation == nil { access.insert(grant) }
     }
 
     func available(_ id: UUID) -> Bool {
         context.excluded?.contains(id) != true && !(context.selectedReply == true && context.selection?.record == id)
+    }
+
+    func observe(_ rows: [Saved]) {
+        for row in rows {
+            if observations[row.id] == nil { observations[row.id] = observed[row.id] ?? row.revision }
+            observed[row.id] = row.revision
+        }
     }
 
     func read(_ id: UUID, reason: String) async throws -> Saved {
@@ -188,8 +211,7 @@ actor WorkspaceTools {
         let item = try library.get(id)
         guard !item.record.archived, item.kind != .proposal, !item.record.refers(to: context.excluded ?? []) else { throw Problem.message("Choose an active workspace record.") }
         try await require("Read", item: item, reason: reason, covered: observed[id] == item.revision)
-        observations[id] = observed[id] ?? item.revision
-        observed[id] = item.revision
+        observe([item])
         return item
     }
 
@@ -200,6 +222,9 @@ actor WorkspaceTools {
         let goals = goalIDs
         try await hooks.prepare()
         try check()
+        if Self.settingsTools.contains(tool) || Self.directoryTools.contains(tool) {
+            return try await workspaceAction(tool, input: arguments, reason: reason)
+        }
         switch tool {
         case "read_passage":
             if context.selectedReply == true, let selected = context.selection, try id() == selected.record {

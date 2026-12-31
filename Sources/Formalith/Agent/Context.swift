@@ -21,7 +21,11 @@ struct ContextManifest: Codable, Sendable {
     var headsAtLaunch: [UUID: String]?
     var omitted = 0
     var excluded: Set<UUID>?
-    var policyVersion: Int? = 9
+    var sketch: Reference?
+    var inventory: String?
+    var inventoryRecords: [UUID]?
+    var linkedWorkspaces: [WorkspaceBrief]?
+    var policyVersion: Int? = 11
     var textDigest: String?
     var citations: [Citation]?
 
@@ -33,19 +37,23 @@ struct ContextManifest: Codable, Sendable {
     var rows: [Excerpt] {
         var entries = (passages ?? []) + excerpts
         if let ref = selection, !entries.contains(where: { $0.reference == ref && ref.quote.isEmpty }) {
-            entries.insert(Excerpt(title: ref.sourceTitle ?? "", label: "Selected evidence", reference: ref,
+            let title = ref.sourceTitle ?? entries.first(where: { $0.id == ref.record })?.title ?? ""
+            entries.insert(Excerpt(title: title, label: "Selected evidence", reference: ref,
                                    text: ref.quote, priority: 5), at: 0)
         }
         return entries
     }
 
     var text: String {
-        rows.enumerated().map { offset, entry in
+        let material = rows.enumerated().map { offset, entry in
             let ref = entry.reference
             let revision = headsAtLaunch?[ref.record] == ref.revision ? "" : " @ \(ref.revision)"
-            let location = [ref.locator.nonempty, ref.block?.uuidString].compactMap { $0 }.joined(separator: " · ")
+            let id = ref.block?.uuidString
+            let location = [ref.locator.nonempty, id.flatMap { ref.locator.contains($0) ? nil : $0 }].compactMap { $0 }.joined(separator: " · ")
             return "[[R\(offset + 1)]] \(entry.label) · \(entry.title) · \(ref.record)\(revision) \(location)\n\(entry.text)"
         }.joined(separator: "\n\n")
+        let links = (linkedWorkspaces ?? []).map { "Read-only title snapshot from a different workspace\n" + $0.text }
+        return ([material.nonempty, inventory].compactMap { $0 } + links).joined(separator: "\n\n")
     }
 
     func index(library: Library, state: LibraryState) -> CitationIndex {
@@ -167,14 +175,11 @@ extension LibraryState {
             }
             switch record.content {
             case .goal(let g):
-                text = """
-                Goal: \(g.objective)
-                Notation and assumptions: \(g.notation)
-                Decisions: \(g.decisions)
-                Recent progress: \(g.progress)
-                Open questions: \(g.questions)
-                Learning preferences: \(g.guidance)
-                """
+                let fields = [
+                    ("Goal", g.objective), ("Notation and assumptions", g.notation), ("Decisions", g.decisions),
+                    ("Recent progress", g.progress), ("Open questions", g.questions), ("Learning preferences", g.guidance)
+                ]
+                text = fields.compactMap { label, body in body.isEmpty ? nil : "\(label): \(body)" }.joined(separator: "\n")
                 if let syllabus = g.syllabus {
                     text += "\nSyllabus · \(g.syllabusUse?.nonempty ?? "Optional reference"). Use only for this purpose. \(passage(syllabus, length: 260))"
                 }
@@ -214,6 +219,11 @@ extension LibraryState {
                 for block in blocks {
                     if text.count >= budget { break }
                     let number = order[block.id] ?? 0
+                    if let selected, item.id == selected.record, selected.block == block.id, !block.text.isEmpty,
+                       selected.quote == block.text, block.citations.isEmpty, block.inlineLinks?.isEmpty != false {
+                        text += "b\(number) \(block.role.rawValue) [\(block.author)] · see selected evidence above.\n"
+                        continue
+                    }
                     var body = block.text
                     var mentioned = Set<Int>()
                     for link in block.inlineLinks ?? [] where link.text.hasPrefix("[[") {
@@ -309,7 +319,7 @@ private extension Note {
 
 enum MathematicalReply {
     static let style = """
-    Answer the exact question first, at the requested depth. A hint gives one next move, then stops. Use the reader’s notation. Explain what the construction is for, define new symbols and state the assumptions or conventions that matter. Show the missing inference. If two conditions are easy to confuse, distinguish what each guarantees. Use short paragraphs and Markdown with $...$ inline, $$...$$ on separate lines for displays. Split long chains into short lines with aligned equations that fit a phone. Skip metadata, repeated headings and routine closing questions.
+    Answer the exact question first, at the requested depth. A hint gives one next move, then stops. Use the reader’s notation. Explain what the construction is for, define new symbols and state the assumptions or conventions that matter. Show the missing inference. Use a requested method or hint all the way through and respect excluded prerequisites. Check convention-dependent words against the formulas, e.g. gH is a left coset even though its representatives differ by right multiplication. If asked to derive a formula, show where it comes from. Recheck signs, factors, boundary cases and any independent check before presenting them. If two conditions are easy to confuse, distinguish what each guarantees. For longer explanations lead with the point, then give each mathematical move a short descriptive heading. Separate the exact statement, its intuition and the argument. Keep equations beside the reason they follow. Use a blockquote for one key observation when helpful. Keep brief answers brief. Use short paragraphs and Markdown with $...$ inline, $$...$$ on separate lines for displays. Split long chains into short lines with aligned equations that fit a phone. Skip metadata, repeated headings and routine closing questions.
     """
 
     static let passage = """

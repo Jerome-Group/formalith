@@ -28,6 +28,124 @@ final class WorkspaceAgentTests: XCTestCase {
                                      arguments: .object(fields.mapValues(ProviderJSON.string))))
     }
 
+    private func manager(_ chat: Saved, excluded: Set<UUID> = [], review: Bool = false, preferences: StudyPreferences? = nil,
+                         approve: @escaping @Sendable (Addition) async -> Bool = { _ in false }) throws -> WorkspaceTools {
+        let options = AgentOptions(access: .full, reviewChanges: review)
+        let request = ContextRequest(chat: chat.id, excluded: excluded, fullWorkspace: true)
+        let manifest = try request.assemble(in: library, state: library.read())
+        let question = Question(chat: chat.id, text: "Organize my subjects and change my reading preferences", mode: .discuss,
+                                options: options, workspaceChat: true)
+        return WorkspaceTools(library: library, task: question.id, context: manifest, mode: .discuss, options: options,
+                              hooks: AgentHooks(approve: approve, preferences: preferences, settings: { AgentOptions() }), question: question)
+    }
+
+    func testWorkspaceToolsFileOnlyCurrentVisibleRecordsAndKeepLongTitles() async throws {
+        let chat = try library.save(Record(title: "Workspace chat", content: .conversation(Dialogue(workspace: true))))
+        let ordinary = try library.save(Record(title: "Regular chat", content: .conversation(Dialogue())))
+        let note = try library.save(Record(title: "Which line does this matrix fix?", content: .note(Note(blocks: [Block(text: "Unchanged")]))))
+        let hidden = try library.save(Record(title: "Excluded", content: .subject(Subject())))
+        let ordinaryTool = try await call(manager(ordinary), "workspace_index", [:])
+        XCTAssertFalse(ordinaryTool.success)
+        let tools = try manager(chat, excluded: [hidden.id])
+        let page = try await call(tools, "workspace_index", [:])
+        XCTAssertTrue(page.text.contains(note.revision), page.text)
+        XCTAssertFalse(page.text.contains(hidden.title))
+        XCTAssertFalse(page.text.contains(hidden.id.uuidString))
+        XCTAssertFalse(page.text.contains("Unchanged"))
+        let subject = try await call(tools, "create_subject", ["title": "Algebra"])
+        XCTAssertTrue(subject.success, subject.text)
+        let algebra = try XCTUnwrap(library.read().records(.subject).first { $0.title == "Algebra" })
+        let create = try await call(tools, "create_subject", ["title": "Group actions", "parent": algebra.id.uuidString])
+        XCTAssertTrue(create.success, create.text)
+        let subfield = try XCTUnwrap(library.read().records(.subject).first { $0.record.content.subject?.parent == algebra.id })
+        let loop = try await call(tools, "curate_record", ["record": algebra.id.uuidString, "revision": algebra.revision,
+                                                           "action": "parent", "value": subfield.id.uuidString])
+        XCTAssertFalse(loop.success)
+        var fields = ["record": note.id.uuidString, "revision": note.revision, "action": "add-subject", "value": hidden.id.uuidString]
+        let blocked = try await call(tools, "curate_record", fields)
+        XCTAssertFalse(blocked.success)
+        fields["value"] = subfield.id.uuidString
+        let filed = try await call(tools, "curate_record", fields)
+        XCTAssertTrue(filed.success, filed.text)
+        let saved = try library.get(note.id)
+        XCTAssertEqual(saved.record.subjects, [subfield.id])
+        fields["action"] = "label"
+        fields["value"] = "Fixed lines"
+        let stale = try await call(tools, "curate_record", fields)
+        XCTAssertFalse(stale.success)
+        fields["revision"] = saved.revision
+        let proposed = try await call(manager(chat, review: true), "curate_record", fields)
+        XCTAssertTrue(proposed.success, proposed.text)
+        XCTAssertNil(try library.get(note.id).record.shortTitle)
+        let proposal = try XCTUnwrap(library.read().proposals.first)
+        try library.review(proposal, accept: true)
+        let changed = try library.get(note.id)
+        XCTAssertEqual(changed.record.shortTitle, "Fixed lines")
+        XCTAssertEqual(changed.title, note.title)
+        XCTAssertEqual(changed.record.content, note.record.content)
+    }
+
+    @MainActor func testAppSettingsAreAllowlistedReviewedAndComparedAtApplyTime() async throws {
+        let suite = "Formalith.test." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let prefs = StudyPreferences(defaults: defaults)
+        let chat = try library.save(Record(title: "Workspace chat", content: .conversation(Dialogue(workspace: true))))
+        let fields = ["key": "agent.font", "value": "19"]
+        let declined = try await call(manager(chat, preferences: prefs), "change_setting", fields)
+        XCTAssertFalse(declined.success)
+        XCTAssertNil(defaults.object(forKey: "agent.font"))
+        XCTAssertEqual(prefs.value(.conversation), "13")
+        let accepted = try manager(chat, preferences: prefs, approve: { addition in
+            addition.grant.path.contains("13 → 19") && addition.title.contains("All workspaces")
+        })
+        let catalog = try await call(accepted, "setting_catalog", [:])
+        XCTAssertTrue(catalog.text.contains("agent.font"))
+        XCTAssertTrue(catalog.text.contains(StudyPreference.autoBuild.rawValue))
+        XCTAssertEqual(prefs.value(.autoBuild), "true")
+        XCTAssertFalse(catalog.text.contains("agent.access"))
+        for bad in [["key": "agent.access", "value": "full"], ["key": "agent.font", "value": "80"]] {
+            let result = try await call(accepted, "change_setting", bad)
+            XCTAssertFalse(result.success)
+        }
+        let result = try await call(accepted, "change_setting", fields)
+        XCTAssertTrue(result.success, result.text)
+        XCTAssertEqual(defaults.double(forKey: "agent.font"), 19)
+        XCTAssertThrowsError(try prefs.apply(.conversation, from: "13", to: "18"))
+        let racing = try manager(chat, preferences: prefs, approve: { _ in
+            try? await prefs.apply(.conversation, from: "19", to: "14")
+            return true
+        })
+        let outdated = try await call(racing, "change_setting", ["key": "agent.font", "value": "20"])
+        XCTAssertFalse(outdated.success)
+        XCTAssertEqual(defaults.double(forKey: "agent.font"), 14)
+        XCTAssertNil(defaults.object(forKey: "agent.access"))
+    }
+
+    @MainActor func testGlobalMathProfileAndDirectionsRequireSeparateReviewedChanges() async throws {
+        let suite = "Formalith.preferences." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let prefs = StudyPreferences(defaults: defaults)
+        let chat = try library.save(Record(title: "Workspace chat", content: .conversation(Dialogue(workspace: true))))
+        XCTAssertEqual(prefs.value(.profile), "Balanced")
+        XCTAssertEqual(prefs.value(.refine), "false")
+        let request = ["key": "agent.profile", "value": "Deep"]
+        let decline = try await call(manager(chat, preferences: prefs), "change_setting", request)
+        XCTAssertFalse(decline.success)
+        XCTAssertEqual(prefs.value(.profile), "Balanced")
+        let accept = try manager(chat, preferences: prefs, approve: { $0.grant.path.contains("Balanced → Deep") })
+        let catalog = try await call(accept, "setting_catalog", [:])
+        XCTAssertTrue(catalog.text.contains("agent.profile"))
+        let result = try await call(accept, "change_setting", request)
+        XCTAssertTrue(result.success, result.text)
+        XCTAssertEqual(MathProfile.read(defaults), .deep)
+        let refine = try await call(accept, "change_setting", ["key": "learning.refine", "value": "true"])
+        XCTAssertFalse(refine.success)
+        XCTAssertEqual(prefs.value(.refine), "false")
+        XCTAssertThrowsError(try prefs.apply(.profile, from: "Deep", to: "Some other model"))
+    }
+
     func testOneDraftRetainsSeparateStepsAndTheirExactEvidence() async throws {
         let source = try library.save(Record(title: "Groups", content: .note(Note(blocks: [
             Block(text: "The kernel contains N."), Block(text: "Inverses and products are preserved.")

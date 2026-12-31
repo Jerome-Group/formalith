@@ -3,7 +3,8 @@ import Foundation
 extension Turn {
     func intersects(_ ids: Set<UUID>) -> Bool {
         guard !ids.isEmpty else { return false }
-        let evidence = [passage, annotation].compactMap { $0 } + (companions ?? []) + context
+        if let consultedRecords, !ids.isDisjoint(with: consultedRecords) { return true }
+        let evidence = [passage, annotation, sketch].compactMap { $0 } + (companions ?? []) + context
         if evidence.contains(where: { ids.contains($0.record) }) { return true }
         if (changes ?? []).contains(where: { ids.contains($0.saved.record) }) { return true }
         return (inlineLinks ?? []).flatMap(\.targets).contains { ids.contains($0.record) }
@@ -18,7 +19,7 @@ extension ContextManifest {
         var seen = Set<String>()
         let material = text
         for (offset, turn) in chat.turns.suffix(12).reversed().enumerated() {
-            guard remaining > 180, turn.status == .finished || turn.status == .stale,
+            guard remaining > 180, !turn.isSavedQuestion, turn.status == .finished || turn.status == .stale,
                   !turn.intersects(excluded ?? []) else { continue }
             let key = "H\(offset + 1)"
             let prompt = turn.question.clipped(min(1200, remaining / 3))
@@ -58,7 +59,7 @@ extension Question {
     }
 
     private var requestsHintOnly: Bool {
-        normalized.contains(#/\b(?:(?:just|only) (?:a |one |the first |a single )?hint|hint only)\b/#)
+        text.asksForHint
     }
 
     private var requestsAction: Bool {
@@ -93,8 +94,17 @@ extension Question {
         return subject && action && !normalized.contains(#/\b(?:do not|don't|never|without) (?:record|save|track|register|attach|bind|add|link|mark|set|encode|treat|flag)/#)
     }
 
+    var allowsPredictions: Bool { mode != .hint && !requestsHintOnly && !readOnly && !limitsExtras }
+
     func allowsTool(_ name: String) -> Bool {
         if ["search_workspace", "read_passage"].contains(name) { return true }
+        if WorkspaceTools.directoryTools.contains(name) || WorkspaceTools.settingsTools.contains(name) {
+            guard workspaceChat, mode != .hint, !requestsHintOnly else { return false }
+            if WorkspaceTools.directoryTools.contains(name), options.access != .full { return false }
+            if name == "workspace_index" || name == "setting_catalog" { return true }
+            if name == "create_subject" && !mayAddSubject { return false }
+            if name == "change_setting" && normalized.contains(#/\b(?:no|do not change|don't change|keep my) (?:app )?settings\b/#) { return false }
+        }
         if readOnly { return false }
         if name == "save_note" {
             guard !forbidsNotes else { return false }
@@ -111,7 +121,7 @@ extension Question {
     }
 
     var retainDraft: Bool {
-        mode != .hint && !requestsHintOnly && !readOnly && !limitsExtras && !forbidsNotes && !normalized.contains(#/\b(?:do not|don't|never) (?:save|file|retain|record)\b|\bno (?:edits|notes|(?:new )?drafts)\b/#)
+        !workspaceChat && mode != .hint && !requestsHintOnly && !readOnly && !limitsExtras && !forbidsNotes && !normalized.contains(#/\b(?:do not|don't|never) (?:save|file|retain|record)\b|\bno (?:edits|notes|(?:new )?drafts)\b/#)
     }
 }
 
