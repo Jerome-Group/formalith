@@ -81,7 +81,7 @@ extension WorkspaceTools {
         let title = try input.requiredValue("title")
         var project: Project
         if kind == .manuscript && !text.contains(#"\documentclass"#) && !text.contains(#"\begin{document}"#) {
-            project = .manuscript(title: title, body: text)
+            project = .manuscript(formattedTitle: TeX.heading(title), body: text)
         } else {
             let path = Project.starter(kind).root
             project = Project(language: kind, root: path, files: [path: .text(text)])

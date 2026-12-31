@@ -741,6 +741,7 @@ struct Project: Codable, Hashable, Sendable {
     var root: String
     var files: [String: FileValue]
     var citations: [Citation] = []
+    var paperReadings: [Reference]?
     var basis: Reference?
     var suppliedRun: [String: String]?
     var declaration = ""

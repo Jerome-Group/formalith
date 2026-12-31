@@ -46,6 +46,10 @@ enum Device {
                             texBin: tex, sage: executable("sage", preferred: [tools.appendingPathComponent("Sage/bin/sage")]),
                             lake: executable("lake", preferred: [tools.appendingPathComponent("elan/bin/lake")]))
     }
+    static var canTypeset: Bool {
+        guard let tex else { return false }
+        return FileManager.default.isExecutableFile(atPath: tex.appendingPathComponent("latexmk").path)
+    }
     static var engines: Engines { Engines(configuration: configuration) }
 
     static var installed: [String: String] {

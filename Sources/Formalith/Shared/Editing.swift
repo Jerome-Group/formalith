@@ -4,7 +4,7 @@ extension Project {
     static func starter(_ language: Kind, title: String = "Notes") -> Project {
         switch language {
         case .manuscript:
-            return manuscript(title: title, body: #"\section{Introduction}"#)
+            return newPaper(title: title)
         case .lean:
             let file = "import Mathlib.Basic.Real.Basic\n\ntheorem add_zero_example (x : ℝ) : x + 0 = x := by\n  simp\n"
             return Project(language: language, root: "Main.lean", files: ["Main.lean": .text(file)], declaration: "add_zero_example", proofTarget: "∀ x : ℝ, x + 0 = x")
@@ -47,7 +47,8 @@ extension Project {
 }
 
 extension Record {
-    static func make(kind: Kind, title: String, goal: UUID? = nil) throws -> Record {
+    static func make(kind: Kind, title: String, goal: UUID? = nil, template: ProjectTemplate? = nil,
+                     author: String = "", abstract: String = "", introduction: String = "") throws -> Record {
         let body: Content
         switch kind {
         case .subject: body = .subject(Subject())
@@ -56,11 +57,11 @@ extension Record {
         case .note: body = .note(Note(originGoal: goal))
         case .exercise: body = .exercise(Exercise())
         case .conversation: body = .conversation(Dialogue())
-        case .manuscript: body = .project(.starter(.manuscript, title: title))
-        case .lean: body = .project(.starter(.lean))
-        case .python: body = .project(.starter(.script))
-        case .sage: body = .project(.starter(.sage))
-        case .notebook: body = .project(.starter(.notebook))
+        case .manuscript, .lean, .python, .sage, .notebook:
+            guard let language = kind.projectLanguage, let choice = template ?? language.starters.first else {
+                throw Problem.message("Choose a project template.")
+            }
+            body = .project(try choice.make(language, title: title, author: author, abstract: abstract, introduction: introduction))
         default: throw Problem.message("Create this record from its source.")
         }
         var item = Record(title: title, content: body)
