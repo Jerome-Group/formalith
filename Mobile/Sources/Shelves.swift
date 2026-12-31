@@ -310,10 +310,10 @@ struct ShelfPage: View {
         Button {
             filter = kind
         } label: {
-            Text(title).font(.subheadline.weight(.medium))
+            Text(mathLabel: title).font(.subheadline.weight(.medium))
                 .padding(.horizontal, 13).padding(.vertical, 8)
-                .foregroundStyle(filter == kind ? Theme.cream : Theme.accent)
-                .background(filter == kind ? Theme.navy : Theme.mist, in: Capsule())
+                .foregroundStyle(filter == kind ? Theme.onAccent : Theme.accent)
+                .background(filter == kind ? Theme.accent : Theme.mist, in: Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(filter == kind ? .isSelected : [])
@@ -334,13 +334,14 @@ struct ShelfPage: View {
 
 struct EntryRow: View {
     let saved: Saved
+    var detail: String? = nil
 
     var body: some View {
         HStack(spacing: 12) {
             Glyph(name: saved.kind.glyph)
             VStack(alignment: .leading, spacing: 4) {
-                Text(saved.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
-                Text(descriptor).font(.footnote).foregroundStyle(Theme.secondary).lineLimit(2)
+                Text(mathLabel: saved.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+                Text(mathLabel: detail ?? descriptor).font(.footnote).foregroundStyle(Theme.secondary).lineLimit(2)
             }
             Spacer()
             Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.secondary)
@@ -356,7 +357,9 @@ struct EntryRow: View {
         case .source(let source):
             return [source.type.rawValue, source.citation.nonempty, source.pages > 0 ? "\(source.pages) pp." : nil]
                 .compactMap { $0 }.joined(separator: " · ")
-        case .goal(let goal): return [goal.kind.rawValue, goal.grouping.nonempty].compactMap { $0 }.joined(separator: " · ")
+        case .goal(let goal):
+            if let step = goal.resumeStep { return step.stage.rawValue + " · " + step.title }
+            return [goal.kind.rawValue, goal.grouping.nonempty].compactMap { $0 }.joined(separator: " · ")
         case .note(let note): return note.type.rawValue + " note"
         case .result(let result): return result.action + " · " + result.state.rawValue.capitalized
         case .conversation(let chat):

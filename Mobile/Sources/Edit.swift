@@ -35,7 +35,7 @@ struct EditRecord: View {
                 }
                 Section {
                     TextField(draft.record.kind == .goal ? "What do you want to understand?" : "Title", text: $draft.record.title, axis: .vertical)
-                        .lineLimit(1...4)
+                        .lineLimit(1...4).accessibilityIdentifier("record-title")
                     if newPaper { TextField("Author · optional", text: $author) }
                     TextField("Tags, separated by commas", text: $tags)
                         .textInputAutocapitalization(.never)
@@ -197,11 +197,11 @@ struct EditRecord: View {
         case .subject(let subject):
             let value = lens(subject, wrap: Content.subject) { if case .subject(let value) = $0 { value } else { nil } }
             Section("Subject") {
-                TextField("MSC code", text: value.code)
+                TextField("MSC code (optional)", text: value.code)
                 Picker("Parent subject", selection: value.parent) {
                     Text("None").tag(nil as UUID?)
-                    ForEach(workspace.state.records(.subject).filter { $0.id != draft.record.id }) {
-                        Text($0.title).tag(Optional($0.id))
+                    ForEach(workspace.state.records(.subject).filter { !workspace.state.ancestry($0.id).contains(draft.record.id) }) {
+                        Text(mathLabel: $0.title).tag(Optional($0.id))
                     }
                 }
                 LongField("Overview", value.overview)
@@ -229,18 +229,18 @@ struct EditRecord: View {
 
     @ViewBuilder
     private var filing: some View {
-        let goals = workspace.state.records(.goal).filter { $0.id != draft.record.id }
-        let subjects = workspace.state.records(.subject).filter { $0.id != draft.record.id }
+        let goals = [.subject, .goal].contains(draft.record.kind) ? [] : workspace.state.records(.goal)
+        let subjects = draft.record.kind == .subject ? [] : workspace.state.records(.subject)
         if !goals.isEmpty || !subjects.isEmpty || draft.record.archived {
             Section("Filing") {
                 if !goals.isEmpty {
-                    DisclosureGroup("Goals") {
-                        ForEach(goals) { value in Toggle(value.title, isOn: membership(value.id, field: $draft.record.goals)) }
+                    DisclosureGroup(membershipTitle("Goals", ids: draft.record.goals)) {
+                        ForEach(goals) { value in Toggle(MathLabel.plain(value.title), isOn: membership(value.id, field: $draft.record.goals)) }
                     }
                 }
                 if !subjects.isEmpty {
-                    DisclosureGroup("Subjects") {
-                        ForEach(subjects) { value in Toggle(value.title, isOn: membership(value.id, field: $draft.record.subjects)) }
+                    DisclosureGroup(membershipTitle("Subjects", ids: draft.record.subjects)) {
+                        ForEach(subjects) { value in Toggle(MathLabel.plain(value.title), isOn: membership(value.id, field: $draft.record.subjects)) }
                     }
                 }
                 if draft.base != nil { Toggle("Archived", isOn: $draft.record.archived) }
@@ -248,6 +248,12 @@ struct EditRecord: View {
         } else if draft.base != nil {
             Section("Filing") { Toggle("Archived", isOn: $draft.record.archived) }
         }
+    }
+
+    private func membershipTitle(_ label: String, ids: [UUID]) -> String {
+        let selected = ids.compactMap { workspace.state.current[$0]?.record.displayTitle }
+        if selected.isEmpty { return label }
+        return label + " · " + MathLabel.plain(selected.joined(separator: ", "))
     }
 
     private func membership(_ id: UUID, field: Binding<[UUID]>) -> Binding<Bool> {
@@ -344,17 +350,19 @@ private struct GoalFields: View {
             }
             Picker("Parent goal", selection: $goal.parent) {
                 Text("None").tag(nil as UUID?)
-                ForEach(nested) { Text($0.title).tag(Optional($0.id)) }
+                ForEach(nested) { Text(mathLabel: $0.title).tag(Optional($0.id)) }
             }
             Picker("Main reference", selection: $goal.primarySource) {
                 Text("None").tag(nil as UUID?)
-                ForEach(sources) { Text($0.title).tag(Optional($0.id)) }
+                ForEach(sources) { Text(mathLabel: $0.title).tag(Optional($0.id)) }
             }
             LongField("Objective", $goal.objective)
-            LongField("Progress", $goal.progress)
-            LongField("Notation", $goal.notation)
-            LongField("Decisions", $goal.decisions)
-            LongField("Open questions", $goal.questions)
+            DisclosureGroup("Progress and context") {
+                LongField("Progress", $goal.progress)
+                LongField("Notation", $goal.notation)
+                LongField("Decisions", $goal.decisions)
+                LongField("Open questions", $goal.questions)
+            }
         }
         Section("Learning path") {
             ForEach($goal.path) { $milestone in
@@ -367,10 +375,12 @@ private struct GoalFields: View {
             .onDelete { goal.path.remove(atOffsets: $0) }
             Button("Add milestone", systemImage: "plus") { goal.path.append(Milestone(title: "")) }
         }
-        Section("Course grouping") {
-            TextField("Programme", text: $goal.programme)
-            TextField("Year", text: $goal.year)
-            TextField("Term", text: $goal.term)
+        Section {
+            DisclosureGroup("Course details") {
+                TextField("Programme", text: $goal.programme)
+                TextField("Year", text: $goal.year)
+                TextField("Term", text: $goal.term)
+            }
         }
     }
 }

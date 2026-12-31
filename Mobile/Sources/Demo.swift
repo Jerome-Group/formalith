@@ -22,12 +22,14 @@ extension MobileDisk {
         let opened = try create("Algebra notebook")
         let store = try Library(libraryURL(for: opened.folder.id))
         let sourceAsset = try store.vault.put(parser)
+        let algebra = try store.save(Record(title: "Algebra", content: .subject(Subject())))
+        let groups = try store.save(Record(title: "Group actions", content: .subject(Subject(parent: algebra.id))))
         let units = [SourceUnit(title: "Finite groups and actions", first: 1, last: 1),
                      SourceUnit(title: "Orbits and stabilizers", first: 2, last: 2)]
         let paper = try store.save(Record(title: "Symmetry and group actions", content: .source(Source(
             type: .notes, filename: "Symmetry and group actions.pdf", original: sourceAsset, authors: "Formalith",
             abstract: "Two short pages on group actions, orbits, and stabilizers.", provenance: "Built-in sample", pages: 2, units: units
-        ))))
+        )), subjects: [groups.id]))
         let reference = paper.reference(page: 2, unit: units[1].id, quote: "An orbit has one point for each left coset of the stabilizer.")
         let goal = try store.save(Record(title: "Understand orbit–stabilizer", content: .goal(Goal(
             objective: "Explain why the orbit of $x$ has one point for each coset of its stabilizer.",
@@ -39,7 +41,7 @@ extension MobileDisk {
                 Milestone(title: "Construct the coset map", reason: "The fibers identify precisely which group elements move x to the same point.", source: reference, stage: .reading),
                 Milestone(title: "Read Burnside’s lemma after the counting proof")
             ], primarySource: paper.id
-        ))))
+        )), subjects: [groups.id]))
         try store.save(Record(title: "Counting a symmetry orbit", content: .note(Note(type: .argument, originGoal: goal.id, blocks: [
             Block(role: .heading, text: "The orbit map"),
             Block(role: .definition, text: #"Let $G$ act on a set $X$. The **stabilizer** of $x$ is $G_x=\{g\in G:g\cdot x=x\}$."#),

@@ -132,8 +132,16 @@ struct EntryDetail: View {
                 }
             }
         }
+        .safeAreaInset(edge: .top) {
+            if !isHistory && saved.keptBothVersions {
+                NavigationLink(value: Destination.history(saved.id)) {
+                    Label("Both edits saved · Compare versions", systemImage: "arrow.triangle.branch")
+                        .font(.subheadline).padding(10).frame(maxWidth: .infinity).background(Theme.paper)
+                }
+            }
+        }
         .onAppear { if !isHistory { workspace.opened(saved) } }
-        .navigationTitle(saved.kind == .note || saved.kind == .conversation ? saved.kind.label : saved.title)
+        .navigationTitle(saved.kind == .note || saved.kind == .conversation ? saved.kind.label : MathLabel.plain(saved.title))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             JumpButton(title: width == .compact ? "Go to" : workspace.folder?.name ?? saved.kind.label)
@@ -252,7 +260,24 @@ struct EntryDetail: View {
         case .subject(let subject):
             if let code = subject.code.nonempty { Subtitle("MSC " + code) }
             if subject.overview.nonempty != nil { Panel { MathText(subject.overview) } }
-            ForEach(workspace.state.active.filter { $0.record.subjects.contains(saved.id) }) { item in entryLink(item) }
+            if !isHistory {
+                ViewThatFits(in: .horizontal) {
+                    HStack { subjectActions }
+                    VStack(alignment: .leading) { subjectActions }
+                }
+            }
+            let children = workspace.overview.subjects.filter { $0.subject.record.content.subject?.parent == saved.id }
+            if !children.isEmpty {
+                SectionTitle("Subfields")
+                ForEach(children) { child in entryLink(child.subject) }
+            }
+            if let shelf = workspace.overview.subjects.first(where: { $0.id == saved.id }) {
+                if shelf.items.isEmpty && children.isEmpty { Subtitle("File goals, notes and sources here to see them together.") }
+                ForEach(shelf.contents, id: \.kind) { category in
+                    SectionTitle(category.kind.rawValue)
+                    ForEach(category.rows) { item in entryLink(item) }
+                }
+            }
         case .annotation(let mark):
             Panel {
                 ReferenceLink(reference: mark.passage)
@@ -302,6 +327,17 @@ struct EntryDetail: View {
                 if let target = proposal.target { ReferenceLink(reference: target) }
             }
         }
+    }
+
+    @ViewBuilder private var subjectActions: some View {
+        Button("New goal", systemImage: "scope") {
+            let goal = Record(title: "", content: .goal(Goal()), subjects: [saved.id])
+            edit(RecordDraft(record: goal))
+        }.primaryActionStyle()
+        Button("Add subfield", systemImage: "folder.badge.plus") {
+            let subject = Record(title: "", content: .subject(Subject(parent: saved.id)))
+            edit(RecordDraft(record: subject))
+        }.buttonStyle(.bordered)
     }
 
     private func entryLink(_ item: Saved) -> some View {

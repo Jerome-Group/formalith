@@ -30,6 +30,32 @@ final class ReadingTests: XCTestCase {
         XCTAssertEqual(draft.value as? String, example)
     }
 
+    func testGoalCreatedInSubjectStaysInThatSubject() {
+        let app = open("open-subject", audit: true)
+        tap("New goal", in: app)
+        XCTAssertTrue(app.buttons["Subjects · Group actions"].waitForExistence(timeout: 6))
+        let field = app.descendants(matching: .any)["record-title"].firstMatch
+        field.tap()
+        let title = "Count fixed vertices"
+        field.typeText(title)
+        tap("Save", in: app)
+        let match = NSPredicate(format: "label CONTAINS %@", title)
+        XCTAssertTrue(app.buttons.matching(match).firstMatch.waitForExistence(timeout: 8))
+        app.terminate()
+
+        let reopened = open("open-subject", audit: true)
+        XCTAssertTrue(reopened.buttons.matching(match).firstMatch.waitForExistence(timeout: 8))
+        tap("Add subfield", in: reopened)
+        let subfield = reopened.descendants(matching: .any)["record-title"].firstMatch
+        XCTAssertTrue(subfield.waitForExistence(timeout: 6))
+        subfield.tap()
+        subfield.typeText("Permutation groups")
+        tap("Save", in: reopened)
+        XCTAssertTrue(reopened.staticTexts["Subfields"].waitForExistence(timeout: 8))
+        let nested = NSPredicate(format: "label CONTAINS %@", "Permutation groups")
+        XCTAssertTrue(reopened.buttons.matching(nested).firstMatch.waitForExistence(timeout: 6))
+    }
+
     func testWorkspaceUsageFiltersSavedRequests() {
         let app = open("settings")
         tap("Workspace usage details", in: app)
