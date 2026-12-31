@@ -12,6 +12,8 @@ if [[ ! -f "$katex/katex.min.js" || ! -f "$markdown/markdown-it.min.js" ]]; then
 fi
 
 mkdir -p "$target/fonts"
+cp "$SRCROOT/../Resources/Examples/Orbit.pdf" "$target/../Orbit.pdf"
+cp "$SRCROOT/Assets.xcassets/AppIcon.appiconset/Formalith.png" "$target/../FormalithMark.png"
 cp "$SRCROOT/Resources/reader.html" "$SRCROOT/Resources/reader.js" "$target/"
 cp "$SRCROOT/../Resources/Math/"{citations.js,typeset.js,reading.css} "$target/"
 cp "$katex/katex.min.js" "$katex/katex.min.css" "$target/"

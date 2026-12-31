@@ -35,6 +35,26 @@ enum Theme {
     }
 }
 
+struct Brand: View {
+    let size: CGFloat
+    private static let mark: Image = {
+        let file = Bundle.main.url(forResource: "FormalithMark", withExtension: "png")
+        #if os(macOS)
+        if let file, let image = NSImage(contentsOf: file) { return Image(nsImage: image) }
+        #else
+        if let file, let image = UIImage(contentsOfFile: file.path) { return Image(uiImage: image) }
+        #endif
+        return Image(systemName: "function")
+    }()
+
+    var body: some View {
+        Self.mark.resizable().interpolation(.high)
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: size * 0.224, style: .continuous))
+            .accessibilityHidden(true)
+    }
+}
+
 struct ActionStyle: ButtonStyle {
     enum Weight { case primary, secondary, plain }
     let weight: Weight
