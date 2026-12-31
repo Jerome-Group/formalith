@@ -14,17 +14,16 @@ struct Workbench: View {
                 Welcome()
             } else {
                 WorkspaceBar()
-                Divider()
                 WorkspaceColumns {
                     VStack(spacing: 0) {
-                        if !desk.tabs.isEmpty { DocumentTabs(); Divider() }
+                        if !desk.tabs.isEmpty { DocumentTabs() }
                         ReadingPanes { Destination().id(desk.location.screen) }
                     }
                 }
-                Divider()
                 StatusLine()
             }
         }
+        .ignoresSafeArea(.container, edges: desk.library != nil && desk.location.screen != .settings ? .top : [])
         .font(.system(size: interfaceSize))
         .background(Color.parchment)
         .background {
@@ -42,7 +41,7 @@ struct Workbench: View {
         .overlay {
             if let request = desk.additions.first {
                 ZStack {
-                    Color.black.opacity(0.16).ignoresSafeArea()
+                    Color.black.opacity(0.16).ignoresSafeArea().onTapGesture { desk.decide(request, allow: false) }
                     PermissionCard(request: request).tableSurface(22).shadow(color: .black.opacity(0.16), radius: 18)
                 }.id(request.id)
             }
@@ -71,9 +70,7 @@ private struct Destination: View {
     @EnvironmentObject var desk: Desk
     var body: some View {
         switch desk.location.screen {
-        case .home:
-            if desk.starting { AgentPane(expanded: true, starting: true) }
-            else { Dashboard() }
+        case .home: Dashboard()
         case .collection(let kind): CollectionPage(collection: kind)
         case .item(let id):
             if let item = desk.state.current[id] { DocumentPage(item: item) }
@@ -82,7 +79,7 @@ private struct Destination: View {
         case .discover: DiscoverPage()
         case .inbox: ReviewPage()
         case .calculator: CalculatorPage()
-        case .settings: Preferences()
+        case .settings: EmptyView()
         }
     }
 }
@@ -172,27 +169,36 @@ private struct GeometryNet: View {
 
 private struct WorkspaceBar: View {
     @EnvironmentObject var desk: Desk
+    private var scope: String {
+        if let goal = desk.goal.flatMap({ desk.state.current[$0] }) { return goal.record.displayTitle }
+        return desk.location.screen == .home ? "Dashboard" : StudyLabel.make(desk.title, limit: 28)
+    }
 
     var body: some View {
         HStack(spacing: 4) {
-            Glyph("Toggle navigator", "sidebar.left", active: desk.sidebar) { desk.sidebar.toggle() }
-            Button { desk.showWorkspaces() } label: {
-                Label("Workspaces", systemImage: "square.grid.2x2")
-                    .fontWeight(.medium).foregroundStyle(Color.jade).fixedSize().padding(.horizontal, 5)
-            }.buttonStyle(.plain).help("Workspaces").accessibilityLabel("Workspaces")
+            Glyph("Toggle navigator", "sidebar.left") { desk.sidebar.toggle() }
+            if !desk.display.navigation {
+                Glyph("Workspaces", "square.grid.2x2") { desk.showWorkspaces() }
+            }
             Glyph("Go back", "chevron.left") { desk.back() }.disabled(desk.backStack.isEmpty)
             Glyph("Go forward", "chevron.right") { desk.forward() }.disabled(desk.forwardStack.isEmpty)
-            Divider().frame(height: 16).padding(.horizontal, 6)
+            Divider().frame(height: 15).padding(.horizontal, 7)
             Menu {
-                Button("All work") { desk.visit(.home) }
-                ForEach(desk.state.records(.goal)) { item in Button(item.title) { desk.visit(.item(item.id)) } }
+                Button("Dashboard · \(desk.title)") { desk.visit(.home) }
+                Section("Work goals") {
+                    ForEach(desk.state.records(.goal)) { item in Button(MathLabel.plain(item.title)) { desk.visit(.item(item.id)) } }
+                    Button("New goal…") { desk.begin(.goal) }
+                }
             } label: {
-                Label(desk.state.name(desk.goal), systemImage: "scope").lineLimit(1).fontWeight(.medium)
-            }.menuStyle(.borderlessButton).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 225, alignment: .leading)
-            let chatTab = desk.selected?.kind == .conversation && desk.tabs.contains(desk.location.screen)
-            if !chatTab && (desk.goal != desk.location.screen.record || desk.goal == nil) {
+                Label(MathLabel.plain(scope), systemImage: desk.goal == nil ? "square.grid.2x2" : "scope")
+                    .lineLimit(1).fontWeight(.medium)
+            }.menuStyle(.borderlessButton).fixedSize().tint(Theme.ink)
+                .help(desk.goal.map { desk.state.name($0) } ?? "Dashboard and goals in \(desk.title)")
+            if desk.location.screen != .home && !desk.tabs.contains(desk.location.screen) &&
+                (desk.goal != desk.location.screen.record || desk.goal == nil) {
                 Image(systemName: "chevron.right").font(.system(size: 9)).foregroundStyle(.tertiary)
-                Text(desk.location.screen.title(desk.state)).lineLimit(1).foregroundStyle(.secondary)
+                Text(mathLabel: desk.selected?.record.displayTitle ?? desk.location.screen.title(desk.state))
+                    .lineLimit(1).foregroundStyle(.secondary).help(desk.location.screen.title(desk.state))
             }
             Spacer(minLength: 6)
             if let item = desk.selected, !item.record.archived {
@@ -201,10 +207,11 @@ private struct WorkspaceBar: View {
             if desk.selected != nil {
                 Glyph("Attention map", "point.3.connected.trianglepath.dotted") { desk.visit(desk.attentionScreen) }
             }
-            Glyph("Commands", "command") { desk.panel = .switcher(.commands) }
-            Glyph("Search", "magnifyingglass") { desk.panel = .search }
-            Glyph("Import files", "square.and.arrow.down") { desk.chooseImport() }
-            NewMenu()
+            if desk.location.screen != .home {
+                Glyph("Search workspace (⌘K)", "magnifyingglass") { desk.panel = .search("") }
+                NewMenu()
+            }
+            Glyph("Commands (⇧⌘P)", "command") { desk.panel = .switcher(.commands) }
             Divider().frame(height: 16).padding(.horizontal, 6)
             if let item = desk.selected {
                 Menu { ItemMenu(item: item) } label: { MenuGlyph("Document actions", "ellipsis.circle").frame(width: 25) }
@@ -213,7 +220,11 @@ private struct WorkspaceBar: View {
             if desk.focusMode { Button("Exit focus") { desk.focusMode = false }.buttonStyle(.link) }
             ArrangementMenu()
             if !desk.starting, desk.selected?.kind != .conversation || desk.inspect { Glyph("Toggle inspector", "sidebar.right", active: desk.inspect) { desk.inspect.toggle() } }
-        }.padding(.horizontal, 12).frame(height: 37).background(Color.margin)
+        }
+        .padding(.leading, desk.fullScreen ? 12 : 84).padding(.trailing, 12)
+        .frame(height: desk.fullScreen ? 41 : 46)
+        .background(Color.margin)
+        .overlay(alignment: .bottom) { Color.rule.opacity(0.62).frame(height: 0.5) }
     }
 }
 
@@ -227,6 +238,7 @@ struct NewMenu: View {
             }
             if kinds.contains(.manuscript) {
                 Divider()
+                Button("Import files…") { desk.chooseImport() }
                 Button("Import from Overleaf or Git…") { desk.panel = .exchange(nil) }
             }
         } label: {
@@ -347,6 +359,7 @@ private struct StatusLine: View {
             if desk.state.reviewCount > 0 { Button("\(desk.state.reviewCount) to review") { desk.visit(.inbox) }.buttonStyle(.link) }
             Button { Task { await desk.refresh(true) } } label: { Image(systemName: "arrow.clockwise") }
                 .buttonStyle(.plain).help("Check folder").accessibilityLabel("Check folder")
-        }.font(.system(size: 11)).foregroundStyle(.secondary).padding(.horizontal, 13).frame(height: 26).background(Color.margin)
+        }.font(.system(size: 11)).foregroundStyle(Theme.secondary).padding(.horizontal, 13)
+            .frame(height: 25).background(Color.margin)
     }
 }

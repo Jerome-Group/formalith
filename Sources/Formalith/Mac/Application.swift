@@ -126,6 +126,7 @@ private struct FormalithApp: App {
 
 private struct DeskCommands: Commands {
     @ObservedObject var desk: Desk
+    @FocusedValue(\.dashboardQuery) private var dashboardQuery
     @Environment(\.openWindow) var openWindow
 
     var body: some Commands {
@@ -159,7 +160,7 @@ private struct DeskCommands: Commands {
                 .keyboardShortcut("s").disabled(desk.library == nil)
         }
         CommandGroup(after: .sidebar) {
-            Button("Search Workspace…") { desk.panel = .search }.keyboardShortcut("k").disabled(desk.library == nil)
+            Button("Search Workspace…") { desk.panel = .search(dashboardQuery ?? "") }.keyboardShortcut("k").disabled(desk.library == nil)
             Button("Go to Page, Section or Line…") { desk.panel = .switcher(.document) }
                 .keyboardShortcut("l").disabled(desk.library == nil)
             Button("Show Commands…") { desk.panel = .switcher(.commands) }

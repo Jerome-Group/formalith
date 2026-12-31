@@ -8,28 +8,30 @@ struct Navigator: View {
     @State private var goalsOpen = true
     @State private var subjectsOpen = true
     @State private var toolsOpen = true
+    @State private var projectsOpen = true
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 9) {
-                Brand(size: 26)
+                Brand(size: 23)
                 Menu {
-                    Button("Open workspace…") { desk.choose(create: false) }
+                    Button("Switch workspace…") { desk.showWorkspaces() }
+                    Button("Connect devices…") { desk.panel = .nearby }
+                    Button("Open folder…") { desk.choose(create: false) }
                     Button("Create workspace…") { desk.choose(create: true) }
-                    Button("Workspaces…") { desk.showWorkspaces() }
                     if let root = desk.library?.root { Button("Show in Finder") { NSWorkspace.shared.open(root) } }
                     Divider()
                     Button("Customize navigator…") { desk.panel = .navigator }
                 } label: {
-                    Text(desk.title).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
-                }.menuStyle(.borderlessButton).help("Workspace").accessibilityLabel("Workspace").accessibilityValue(desk.title)
+                    Text(mathLabel: desk.title).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+                }.menuStyle(.borderlessButton).tint(Theme.ink).help("Switch or manage workspaces").accessibilityLabel("Workspace").accessibilityValue(desk.title)
             }.padding(.horizontal, 13).padding(.vertical, 12)
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
-                    NavigatorMenu(compact: false)
-                    place
-                    row(.home, title: "Overview")
-                    row(desk.attentionScreen)
+                    row(.home, title: "Dashboard")
+                    SidebarLine(title: "Workspace chat", symbol: "bubble.left.and.bubble.right",
+                                selected: desk.selected?.record.content.conversation?.workspace == true,
+                                emphasized: false, count: 0) { desk.workspaceChat() }
                     row(.inbox, count: desk.state.reviewCount)
                     if !profile.shortcuts.isEmpty {
                         GroupHeader("Bookmarks", expanded: $bookmarksOpen)
@@ -44,53 +46,54 @@ struct Navigator: View {
                     }
                     if profile.subjectsFirst { subjects; goals }
                     else { goals; subjects }
-                    GroupHeader("Workspace", expanded: $toolsOpen)
+                    GroupHeader("Read & study", expanded: $toolsOpen)
                     if toolsOpen {
-                        ForEach(CollectionView.allCases, id: \.self) { collection in
-                            row(.collection(collection))
-                        }
+                        row(.collection(.library))
+                        row(.collection(.notes))
+                        row(.collection(.questions))
+                        row(.collection(.conversations))
                     }
+                    GroupHeader("Write & compute", expanded: $projectsOpen)
+                    if projectsOpen {
+                        row(.collection(.writing))
+                        row(.collection(.lab))
+                        row(.collection(.runs))
+                    }
+                    Divider().padding(.vertical, 6)
+                    row(.collection(.archive))
                 }.padding(.horizontal, 9).padding(.bottom, 14)
             }
             Divider()
             VStack(spacing: 2) {
-                row(.discover)
+                HStack {
+                    row(.discover)
+                    NavigatorMenu(compact: true).frame(width: 28)
+                }
                 row(.calculator)
                 row(.settings)
             }.padding(9)
         }.background(Color.margin)
     }
 
-    @ViewBuilder private var place: some View {
-        if let previous = desk.backStack.last?.destination {
-            let name = previous.screen.title(desk.state)
-            let page = previous.anchor?.printedPage ?? previous.anchor?.page.map(String.init)
-            Button { desk.back() } label: {
-                Label("Back to " + name + (page.map { " · p. " + $0 } ?? ""), systemImage: "arrow.turn.up.left")
-                    .lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
-            }.buttonStyle(.plain).foregroundStyle(.secondary).font(.caption).padding(.horizontal, 8).padding(.vertical, 6)
-        }
-        if let item = desk.selected {
-            VStack(alignment: .leading, spacing: 7) {
-                ForEach(desk.state.lineage(of: item, goal: desk.goal, part: false).suffix(3)) { parent in
-                    Button { desk.visit(.item(parent.id)) } label: {
-                        Label(parent.title, systemImage: parent.kind.symbol).lineLimit(1)
-                    }.buttonStyle(.plain).foregroundStyle(Color.jade).help(parent.title)
-                }
-                Label(item.title, systemImage: item.kind.symbol).fontWeight(.medium).lineLimit(2).help(item.title)
-            }.frame(maxWidth: .infinity, alignment: .leading).padding(9)
-                .background(Color.chalk, in: RoundedRectangle(cornerRadius: 7)).padding(.bottom, 6)
-        }
+    private func hint(_ text: String) -> some View {
+        Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 9).padding(.bottom, 4)
     }
 
     @ViewBuilder private var subjects: some View {
         GroupHeader("Subjects", expanded: $subjectsOpen) { desk.panel = .create(.subject) }
-        if subjectsOpen { hierarchy(.subject) }
+        if subjectsOpen {
+            if desk.overview.subjects.isEmpty { hint("Topics for filing goals and work") }
+            hierarchy(.subject)
+        }
     }
 
     @ViewBuilder private var goals: some View {
         GroupHeader("Work goals", expanded: $goalsOpen) { desk.panel = .create(.goal) }
-        if goalsOpen { goalList }
+        if goalsOpen {
+            if desk.overview.goals.isEmpty { hint("A question with steps and shared material") }
+            goalList
+        }
     }
 
     @ViewBuilder private var goalList: some View {
@@ -160,7 +163,7 @@ struct Navigator: View {
                 }.buttonStyle(.plain).foregroundStyle(.secondary).help(folded.contains(item.id) ? "Expand" : "Collapse")
                     .accessibilityLabel(folded.contains(item.id) ? "Expand" : "Collapse").accessibilityValue(item.title)
             }
-            row(.item(item.id)).contextMenu { ItemMenu(item: item) }
+            row(.item(item.id), title: item.record.displayTitle).help(item.title).contextMenu { ItemMenu(item: item) }
         }.padding(.leading, CGFloat(min(indent, 5)) * 13)
     }
 
@@ -186,13 +189,16 @@ private struct GroupHeader: View {
         HStack {
             Button { expanded.toggle() } label: {
                 HStack {
-                    Text(title).subhead()
+                    Text(mathLabel: title).subhead()
                     Image(systemName: expanded ? "chevron.down" : "chevron.right").font(.system(size: 8, weight: .medium)).foregroundStyle(.tertiary)
                     Spacer()
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain)
-            if let add { Glyph(title == "Subjects" ? "New subject" : "New goal", "plus", action: add) }
-        }.padding(.leading, 9).frame(height: 26).padding(.top, 12)
+            if let add {
+                Glyph(title == "Subjects" ? "New subject" : "New goal", "plus", action: add)
+                    .help(title == "Subjects" ? "A topic or subfield for organizing work" : "A project with steps and shared material")
+            }
+        }.padding(.leading, 9).frame(height: 26).padding(.top, 14)
     }
 }
 
@@ -208,14 +214,16 @@ private struct SidebarLine: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                Image(systemName: symbol).frame(width: 17).foregroundStyle(selected || emphasized ? Color.jade : .secondary)
-                Text(title).lineLimit(1).fontWeight(selected || emphasized ? .medium : .regular)
+                Image(systemName: symbol).font(.system(size: 12, weight: .medium)).frame(width: 17)
+                    .foregroundStyle(selected || emphasized ? Color.jade : Theme.secondary)
+                Text(mathLabel: title).lineLimit(1).fontWeight(selected || emphasized ? .medium : .regular)
                 Spacer(minLength: 0)
                 if count > 0 { Text("\(count)").monospacedDigit().font(.caption).foregroundStyle(.secondary) }
-            }.padding(.horizontal, 8).frame(height: 29)
-                .foregroundStyle(selected ? Color.jade : Color.primary)
-                .background(selected ? Color.jade.opacity(0.115) : hover ? Color.secondary.opacity(0.085) : .clear, in: RoundedRectangle(cornerRadius: 6))
+            }.padding(.horizontal, 8).frame(minHeight: 30)
+                .foregroundStyle(selected || emphasized || hover ? Theme.ink : Theme.secondary)
+                .background(selected ? Theme.control : hover ? Theme.control.opacity(0.6) : .clear, in: RoundedRectangle(cornerRadius: 7))
                 .contentShape(Rectangle())
         }.buttonStyle(.plain).onHover { hover = $0 }.help(title)
+            .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

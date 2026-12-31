@@ -4,6 +4,16 @@ enum CollectionView: String, CaseIterable, Hashable {
     case library = "Library", notes = "Notes", questions = "Questions", writing = "Manuscripts"
     case lab = "Lab", conversations = "Conversations", runs = "Results", archive = "Archive"
 
+    var title: String {
+        switch self {
+        case .library: "Sources"
+        case .questions: "Exercises"
+        case .conversations: "Chats"
+        case .lab: "Lab & proofs"
+        default: rawValue
+        }
+    }
+
     var symbol: String {
         switch self {
         case .library: return "books.vertical"
@@ -89,7 +99,7 @@ enum Screen: Hashable {
         case .home: return "Workspace"
         case .item(let id): return state.current[id]?.title ?? "Unavailable"
         case .map: return "Attention map"
-        case .collection(let type): return type.rawValue
+        case .collection(let type): return type.title
         case .inbox: return "Review"
         case .discover: return "Find literature"
         case .calculator: return "Calculator"
@@ -122,7 +132,7 @@ enum Panel: Identifiable {
     case switcher(SwitcherScope)
     case edition(Saved, Source.EditionLink)
     case exchange(Saved?), request(Turn, AgentTrace)
-    case readingPath(Saved), readingHistory(Reference), gather(UUID?), navigator, search, create(Kind), annotation(Reference), connect(Reference), inspect(String, String)
+    case readingPath(Saved), readingHistory(Reference), gather(UUID?), navigator, search(String), create(Kind, subject: UUID? = nil), annotation(Reference), connect(Reference), inspect(String, String)
     case change(Saved, Saved, Reference)
     case previous(Saved, Reference), context, jobs, merge(UUID), premises(UUID, UUID), export(Saved), importFiles([URL])
     var id: String {
@@ -202,6 +212,25 @@ extension Desk {
         }
         let viewport = destination.anchor.flatMap { readingViewport?($0) }
         return Visit(destination: destination, chat: activeChat, inspector: inspector, viewport: viewport, reference: referencePane)
+    }
+
+    var continuation: Saved? {
+        guard let lastOpened, let item = state.current[lastOpened], !item.record.archived,
+              state.waiting[lastOpened] == nil, state.conflicts[lastOpened] == nil else { return nil }
+        return item
+    }
+
+    func resumeLastVisit() {
+        guard let item = continuation else { return }
+        if let previous = backStack.last(where: { $0.destination.screen.record == item.id }),
+           previous.destination.anchor.map({ $0.revision == item.revision }) ?? true {
+            backStack.append(here)
+            if backStack.count > 160 { backStack.removeFirst() }
+            forwardStack.removeAll()
+            restore(previous)
+        } else {
+            visit(.item(item.id))
+        }
     }
 
     private func restore(_ visit: Visit) {

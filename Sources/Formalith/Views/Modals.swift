@@ -40,8 +40,8 @@ struct Modal: View {
         case .readingHistory(let ref): ReadingHistory(passage: ref)
         case .gather(let initial): GatherPanel(initial: initial)
         case .exchange(let item): CollaborationPanel(item: item)
-        case .create(let kind): CreatePanel(kind: kind)
-        case .search: SearchPanel()
+        case .create(let kind, let id): CreatePanel(kind: kind, initialSubject: id)
+        case .search(let initial): SearchPanel(initial)
         case .jobs: JobsPanel()
         case .importFiles(let urls): IntakePanel(urls: urls)
         case .export(let item): ExportPanel(item: item)
@@ -109,7 +109,7 @@ struct CreatePanel: View {
             }
             if kind == .note {
                 Picker("Start from", selection: $outline) {
-                    ForEach(NoteOutline.allCases, id: \.self) { option in Text(option.title) }
+                    ForEach(NoteOutline.allCases, id: \.self) { option in Text(mathLabel: option.title) }
                 }.onChange(of: outline) { _, updated in noteType = updated.kind }
                 if outline == .reuse {
                     RecordPicker(label: "Outline", entries: desk.state.records(.note), selection: $model)
@@ -179,7 +179,7 @@ struct RecordPicker: View {
     var body: some View {
         Picker(label, selection: $selection) {
             Text(none).tag(UUID?.none)
-            ForEach(entries) { item in Text(item.title).tag(Optional(item.id)) }
+            ForEach(entries) { item in Text(mathLabel: item.title).tag(Optional(item.id)) }
             if let selection, !entries.contains(where: { $0.id == selection }) {
                 Text("Unavailable").tag(Optional(selection))
             }
@@ -226,7 +226,9 @@ struct InspectPanel: View {
 
 struct SearchPanel: View {
     @EnvironmentObject var desk: Desk
-    @State private var query = ""
+    @State private var query: String
+    init(_ initial: String = "") { _query = State(initialValue: initial) }
+
     @State private var results: SearchResults?
     @State private var status = ""
     @State private var literal = false
@@ -280,7 +282,7 @@ struct SearchPanel: View {
                         ForEach(Array(results.passages.enumerated()), id: \.offset) { _, row in
                             Button { open(row) } label: {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(desk.state.caption(row.reference)).fontWeight(.medium).foregroundStyle(Color.jade)
+                                    Text(mathLabel: desk.state.caption(row.reference)).fontWeight(.medium).foregroundStyle(Color.jade)
                                     Text(verbatim: row.text).foregroundStyle(.secondary).lineLimit(3)
                                 }.frame(maxWidth: .infinity, alignment: .leading).padding(6).contentShape(Rectangle())
                             }.buttonStyle(.plain)

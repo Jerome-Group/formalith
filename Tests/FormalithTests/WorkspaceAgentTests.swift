@@ -313,6 +313,39 @@ final class WorkspaceAgentTests: XCTestCase {
         XCTAssertEqual(desk.nextContext.selection, second)
     }
 
+    @MainActor func testDashboardResumesTheExactSectionAndCompanionOnlyForItsOriginalRevision() throws {
+        let step = Block(text: "Choose two elements.")
+        let note = try library.save(Record(title: "Counting", content: .note(Note(blocks: [step]))))
+        let reading = try library.save(Record(title: "Lemma", content: .note(Note())))
+        let desk = Desk(isolated: true)
+        desk.library = library
+        desk.state = try library.read()
+        let target = note.reference(block: step.id)
+        desk.visit(.item(note.id), anchor: target)
+        desk.openReference(reading.ref)
+        desk.visit(.home)
+        XCTAssertEqual(desk.continuation?.id, note.id)
+        desk.resumeLastVisit()
+        XCTAssertEqual(desk.location.anchor, target)
+        XCTAssertEqual(desk.referencePane?.ref, reading.ref)
+        desk.back()
+        XCTAssertEqual(desk.location.screen, .home)
+        var edited = note.record
+        edited.content = .note(Note(blocks: [Block(text: "A replacement section.")]))
+        let updated = try library.save(edited, base: note.revision)
+        desk.accept(updated)
+        desk.resumeLastVisit()
+        XCTAssertEqual(desk.selected?.revision, updated.revision)
+        XCTAssertNil(desk.location.anchor)
+        XCTAssertNil(desk.referencePane)
+        desk.visit(.home)
+        edited.archived = true
+        desk.accept(try library.save(edited, base: updated.revision))
+        XCTAssertNil(desk.continuation)
+        desk.resumeLastVisit()
+        XCTAssertEqual(desk.location.screen, .home)
+    }
+
     @MainActor func testReferenceKeepsTheOriginVisibleAndRespectsPinnedPanels() throws {
         let note = try library.save(Record(title: "Proof", content: .note(Note())))
         let source = try library.save(Record(title: "Lemma", content: .note(Note())))

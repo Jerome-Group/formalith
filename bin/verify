@@ -87,6 +87,13 @@ def run():
                     time.sleep(0.15)
                 invoke("select", note["id"])
                 assert invoke("observe")["selection"] == note["id"]
+                invoke("select", source["id"], "--page", "2", "--beside")
+                pair = invoke("observe")
+                assert pair["selection"] == note["id"]
+                assert all(pair["reference"][key] == target[key] for key in keys)
+                invoke("select", "--back")
+                returned = invoke("observe")
+                assert returned["selection"] == note["id"] and "reference" not in returned
                 assert invoke("window", "workspaces")["workspaces"]
                 assert not invoke("window", "resume")["workspaces"]
                 assert invoke("observe")["selection"] == note["id"]
