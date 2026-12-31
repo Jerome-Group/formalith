@@ -15,6 +15,7 @@ struct ShortResponse: Sendable {
     var chat: UUID?
     var goal: UUID?
     var material: UUID?
+    var assisting: UUID?
 
     func complete(timeout: Duration = .seconds(15), maxBytes: Int = 2_000) async throws -> ShortReply {
         try Task.checkCancellation()
@@ -35,6 +36,7 @@ struct ShortResponse: Sendable {
         let client = ProviderClient(codexExecutable: Device.codex)
         let journal = UsageJournal(workspace)
         var usage = UsageEntry(request: request, purpose: purpose, chat: chat, goal: goal, material: material)
+        usage.assisting = assisting
         var bytes = 0
         do {
             for try await event in client.stream(request) {

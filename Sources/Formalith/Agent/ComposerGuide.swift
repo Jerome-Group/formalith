@@ -59,13 +59,20 @@ struct ComposerGuide: Hashable, Sendable {
     let hint: Bool
     let combined: Bool
     let preferred: Action
+    let emptyDraft: String?
 
     init(workspace: UUID, state: LibraryState, request: ContextRequest, mode: TutorMode) {
         self.workspace = workspace
         self.request = request
         self.mode = mode
+        let latest = request.chat.flatMap { state.current[$0] }?.record.content.conversation?.turns.last
+        if request.question.isEmpty, request.selection == nil, request.additional.isEmpty,
+           let latest, !latest.intersects(request.excluded), !request.excludes(request.chat ?? latest.id),
+           mode != .hint || latest.mode == .hint {
+            emptyDraft = latest.nextQuestions?.draft
+        } else { emptyDraft = nil }
         let text = request.question.lowercased().replacingOccurrences(of: "’", with: "'")
-        hint = mode == .hint || text.contains(#/\b(?:hints?|nudge|spoilers?|without (?:the )?(?:answer|solution|solving)|(?:don't|do not|no) (?:give|show|tell|answer|solve|reveal|solution|proof))\b/#)
+        hint = mode == .hint || text.asksForHint || text.contains(#/\b(?:hints?|nudge|spoilers?|without (?:the )?(?:answer|solution|solving)|(?:don't|do not|no) (?:give|show|tell|answer|solve|reveal|solution|proof))\b/#)
         let lean = text.contains(#/\b(?:lean|formaliz\w*|formalis\w*)\b/#)
         let explain = text.contains(#/\b(?:teach|explain|why|understand|walk)\b/#)
         combined = lean && explain
@@ -135,7 +142,9 @@ struct ComposerGuide: Hashable, Sendable {
             candidates.append((priority, Target(reference: ref, title: item.title.clipped(90),
                                                 role: role)))
         }
-        return candidates.sorted { $0.0 > $1.0 }.prefix(2).map(\.1)
+        return candidates.sorted {
+            $0.0 == $1.0 ? $0.1.reference.record.uuidString < $1.1.reference.record.uuidString : $0.0 > $1.0
+        }.prefix(2).map(\.1)
     }
 
     var local: Suggestion {
@@ -160,7 +169,8 @@ struct ComposerGuide: Hashable, Sendable {
 
     var continuation: String? {
         let text = request.question.trimmed.lowercased()
-        guard !text.isEmpty, !text.hasSuffix("?"), !text.hasSuffix("."), !text.hasSuffix("!") else { return nil }
+        if text.isEmpty { return emptyDraft }
+        guard !text.hasSuffix("?"), !text.hasSuffix("."), !text.hasSuffix("!") else { return nil }
         if hint {
             if text.hasSuffix("what to fix") { return " first?" }
             if text.hasSuffix("about") || text.hasSuffix("for") { return " the first step." }

@@ -163,6 +163,10 @@ struct Session: Sendable {
         turn.tools = trace.actions
         let actions = await tools.receipts
         if !actions.isEmpty { turn.changes = actions }
+        if !Task.isCancelled, let next = NextDirections(question, turn: turn) {
+            await hooks.progress("Preparing next questions with Luna")
+            (turn.suggestions, turn.suggestionUsage) = await next.prepare(for: turn, workspace: library.id, goal: context.goal)
+        }
         let ownChanges = await tools.changes
         let observed = await tools.observations
         let consulted = Set(manifest.inventoryRecords ?? []).union(observed.keys)

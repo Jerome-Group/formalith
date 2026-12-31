@@ -11,7 +11,6 @@ struct AgentPane: View {
     @State private var preload = 12
     @State private var follow = true
     @State private var typing = false
-    @State private var atEnd = true
     private var turns: [Turn] { desk.chat?.record.content.conversation?.turns ?? [] }
     private var running: Bool { desk.activeChat.flatMap { desk.activity[$0] } != nil }
     private var stream: String { desk.activeChat.flatMap { desk.streaming[$0] } ?? "" }
@@ -313,15 +312,7 @@ struct AgentPane: View {
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: starting ? 8 : 4) {
-            ZStack(alignment: .topLeading) {
-                if desk.composer.isEmpty {
-                    Text("Ask about the mathematics…").font(.system(size: chatSize))
-                        .foregroundStyle(.tertiary).padding(.top, 3).padding(.leading, 5).allowsHitTesting(false)
-                }
-                MessageEditor(text: $desk.composer, focus: $typing, atEnd: $atEnd, fontSize: chatSize, send: send)
-                    .id(ComposerKey(goal: desk.goal, chat: desk.activeChat))
-            }
-            if !running { ComposerSuggestions(atEnd: atEnd) }
+            ComposerInput(focus: $typing, fontSize: chatSize, running: running, send: send)
             HStack(spacing: 5) {
                 Menu {
                     ForEach(TutorMode.allCases, id: \.self) { mode in
@@ -367,6 +358,7 @@ struct AgentPane: View {
 }
 
 private struct TurnView: View {
+    @AppStorage("learning.directions") private var directions = true
     @AppStorage("agent.font") private var chatSize = TextSize.conversation
     @EnvironmentObject var desk: Desk
     let turn: Turn
@@ -419,6 +411,9 @@ private struct TurnView: View {
                     DisclosureGroup("\(turn.tools.count) tool events") {
                         Text(verbatim: turn.tools.joined(separator: "\n\n")).font(.caption).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                     }.font(.caption).foregroundStyle(.secondary)
+                }
+                if directions, let suggestions = turn.nextQuestions, !turn.intersects(desk.excludedContext) {
+                    DirectionList(turn: turn, questions: suggestions.directions)
                 }
                 if let usage = turn.usage {
                     Text(usage.timing).font(.caption).foregroundStyle(.secondary)
@@ -506,6 +501,34 @@ private struct TurnView: View {
     }
 }
 
+
+private struct DirectionList: View {
+    @EnvironmentObject private var desk: Desk
+    let turn: Turn
+    let questions: [String]
+    @AppStorage("agent.font") private var chatSize = TextSize.conversation
+    @State private var hovered: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Where next?").font(.callout.weight(.semibold)).foregroundStyle(.secondary).padding(.bottom, 7)
+            ForEach(questions, id: \.self) { prompt in
+                Divider()
+                Button { desk.prepareDirection(prompt, from: turn) } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Image(systemName: "arrow.up.left").foregroundStyle(Color.jade).font(.caption.weight(.semibold))
+                        Text(mathLabel: prompt).font(.system(size: chatSize)).lineSpacing(3)
+                            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 2)
+                    }.padding(.vertical, 10).padding(.horizontal, 7)
+                        .background(hovered == prompt ? Theme.control : Color.clear, in: RoundedRectangle(cornerRadius: 7))
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain).help("Add to your draft")
+                    .onHover { over in hovered = over ? prompt : nil }
+            }
+        }.padding(.top, 9)
+    }
+}
 
 struct ContextPanel: View {
     @EnvironmentObject var desk: Desk

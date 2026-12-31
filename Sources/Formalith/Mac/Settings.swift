@@ -87,6 +87,7 @@ struct AgentOptions: Sendable {
     var suggestionEffort: String?
     var profile = MathProfile.balanced
     var explicitRequest = false
+    var refineDirections = false
 
     static var defaultAccess: Access {
         Device.option("agent.access").flatMap(Access.init(rawValue:)) ?? .full
@@ -96,6 +97,9 @@ struct AgentOptions: Sendable {
         let defaults = UserDefaults.standard
         var options = AgentOptions(access: defaultAccess)
         options.profile = .read(defaults)
+        let directions = defaults.object(forKey: "learning.directions") as? Bool ?? true
+        let draft = defaults.object(forKey: "composer.local") as? Bool ?? true
+        options.refineDirections = defaults.bool(forKey: "learning.refine") && (directions || draft)
         options.model = Device.option("agent.model")
         options.effort = Device.option("agent.effort")
         options.reviewChanges = defaults.bool(forKey: "agent.review")

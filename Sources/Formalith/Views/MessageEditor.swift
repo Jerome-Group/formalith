@@ -3,6 +3,7 @@ import SwiftUI
 
 final class MessageTextView: NSTextView {
     var send: () -> Void = {}
+    var completion: (String) -> String? = { _ in nil }
     private let edits = UndoManager()
     override var undoManager: UndoManager? { edits }
 
@@ -12,6 +13,12 @@ final class MessageTextView: NSTextView {
     }
 
     override func keyDown(with event: NSEvent) {
+        if event.keyCode == 48, event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
+           !hasMarkedText(), selectedRange() == NSRange(location: string.utf16.count, length: 0),
+           let suffix = completion(string) {
+            if !event.isARepeat { insertText(suffix, replacementRange: selectedRange()) }
+            return
+        }
         if Self.sendsReturn(code: event.keyCode, modifiers: event.modifierFlags, marked: hasMarkedText()) {
             if !event.isARepeat { send() }
         } else {
@@ -35,6 +42,7 @@ struct MessageEditor: NSViewRepresentable {
     @Binding var atEnd: Bool
     let fontSize: CGFloat
     let send: () -> Void
+    var completion: (String) -> String? = { _ in nil }
 
     func makeCoordinator() -> Delegate { Delegate(self) }
 
@@ -59,7 +67,7 @@ struct MessageEditor: NSViewRepresentable {
         view.drawsBackground = false
         view.textColor = .labelColor
         view.setAccessibilityLabel("Message")
-        view.setAccessibilityHelp("Return sends. Shift-Return adds a line.")
+        view.setAccessibilityHelp("Tab accepts a suggestion. Return sends. Shift-Return adds a line.")
         view.delegate = context.coordinator
         scroll.documentView = view
         return scroll
@@ -72,6 +80,7 @@ struct MessageEditor: NSViewRepresentable {
         delegate.updating = true
         defer { delegate.updating = false }
         view.send = send
+        view.completion = completion
         if view.font?.pointSize != fontSize { view.font = .systemFont(ofSize: fontSize) }
         if view.string != text && !view.hasMarkedText() {
             view.undoManager?.removeAllActions()
@@ -109,6 +118,7 @@ struct MessageEditor: NSViewRepresentable {
         if let editor = view.documentView as? MessageTextView {
             editor.delegate = nil
             editor.send = {}
+            editor.completion = { _ in nil }
         }
     }
 
