@@ -52,6 +52,7 @@ enum Transfer: String, Identifiable {
     case open = "Open a workspace copy"
     case receive = "Merge changes from a copy"
     case send = "Export or update a workspace copy"
+    case link = "Link a sync folder"
     case source = "Import a PDF"
 
     var id: Self { self }
@@ -62,6 +63,7 @@ struct WorkspaceSession: Sendable {
     let folder: WorkspaceFolder
     let state: LibraryState
     let usage: UsageReport
+    var linked = false
 }
 
 actor MobileDisk {
@@ -127,15 +129,22 @@ actor MobileDisk {
             return try coordinated(url, forWriting: true) { parent in
                 let target = parent.appendingPathComponent("Formalith-" + current.id.uuidString, isDirectory: true)
                 if fm.fileExists(atPath: target.path) {
-                    let external = try Library(target)
-                    var merged = try current.merge(external.root)
-                    let destination = try external.merge(current.root)
-                    merged.pending += destination.pending.map { "Destination copy · " + $0 }
-                    return try activate(current, state: merged)
+                    return try mergeBoth(current, at: target)
                 }
                 _ = try replica(of: current, at: target)
                 return try activate(current)
             }
+        case .link:
+            let current = try requireLibrary()
+            let bookmark = try coordinated(url) { other in
+                let folder = try Library(other)
+                guard folder.id == current.id, folder.root != current.root else {
+                    throw Problem.message("Choose a separate copy of this workspace. Export a copy first if needed.")
+                }
+                return try other.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil)
+            }
+            try bookmark.write(to: syncLink(current.id), options: .atomic)
+            return try activate(current)
         case .source:
             let current = try requireLibrary()
             return try coordinated(url) { file in
@@ -147,6 +156,40 @@ actor MobileDisk {
                 return try activate(current)
             }
         }
+    }
+
+    func hasSyncFolder(_ id: UUID) -> Bool { fm.fileExists(atPath: syncLink(id).path) }
+
+    private func syncLink(_ id: UUID) -> URL {
+        directory.appendingPathComponent(".sync-" + id.uuidString + ".bookmark")
+    }
+
+    private func mergeBoth(_ current: Library, at target: URL) throws -> WorkspaceSession {
+        let external = try Library(target)
+        guard external.id == current.id, external.root != current.root else {
+            throw Problem.message("Select a different copy of this same workspace.")
+        }
+        var incoming = try current.merge(external.root)
+        let outgoing = try external.merge(current.root)
+        incoming.pending += outgoing.pending.map { "Destination copy · " + $0 }
+        return try activate(current, state: incoming)
+    }
+
+    func sync(_ id: UUID) throws -> WorkspaceSession {
+        let current = try requireLibrary()
+        guard current.id == id else { throw Problem.message("The active workspace changed.") }
+        let bookmark = try Data(contentsOf: syncLink(id))
+        var stale = false
+        let target = try URL(resolvingBookmarkData: bookmark, bookmarkDataIsStale: &stale)
+        guard !stale else { throw Problem.message("Choose the sync folder again to restore access.") }
+        return try coordinated(target, forWriting: true) { try mergeBoth(current, at: $0) }
+    }
+
+    func disconnect(_ id: UUID) throws -> WorkspaceSession {
+        let current = try requireLibrary()
+        guard current.id == id else { throw Problem.message("The active workspace changed.") }
+        try fm.removeItem(at: syncLink(id))
+        return try activate(current)
     }
 
     func refresh() throws -> WorkspaceSession {
@@ -232,7 +275,8 @@ actor MobileDisk {
     private func activate(_ opened: Library, state: LibraryState? = nil) throws -> WorkspaceSession {
         let state = try state ?? opened.reconcile()
         library = opened
-        return WorkspaceSession(folder: folder(for: opened), state: state, usage: UsageReport(state: state, local: []))
+        return WorkspaceSession(folder: folder(for: opened), state: state, usage: UsageReport(state: state, local: []),
+                                linked: hasSyncFolder(opened.id))
     }
 
     private func requireLibrary() throws -> Library {
@@ -286,6 +330,10 @@ final class MobileWorkspace {
     var transfer: Transfer?
     var nearbySession: NearbySession?
     var drawing: SketchDraft?
+    private(set) var linked = false
+    private(set) var syncStatus = ""
+    private var updating: UUID?
+    var syncing: Bool { updating != nil }
     private let preferences: UserDefaults
     private(set) var recent: [UUID] = []
     private var started = false
@@ -336,6 +384,13 @@ final class MobileWorkspace {
     func start() async {
         guard !started else { return }
         started = true
+        #if DEBUG
+        let args = ProcessInfo.processInfo.arguments
+        if fixture, args.dropLast().last == "--formalith-transfer", let raw = args.last, let id = UUID(uuidString: raw) {
+            await MobileDisk.verifyTransfer(id)
+            return
+        }
+        #endif
         do {
             folders = try await disk.folders()
             if let raw = preferences.string(forKey: "activeWorkspace"), let id = UUID(uuidString: raw),
@@ -378,7 +433,28 @@ final class MobileWorkspace {
         }
     }
 
-    func accept(_ session: WorkspaceSession) {
+    func syncNow() {
+        guard let id = folder?.id, linked else { return }
+        let ticket = UUID()
+        updating = ticket
+        syncStatus = "Checking the shared folder…"
+        Task {
+            do {
+                let merged = try await disk.sync(id)
+                guard updating == ticket, folder?.id == id else { return }
+                accept(merged, sync: false)
+                if let issue = merged.state.pending.first { syncStatus = "Waiting for files · " + issue }
+                else if !merged.state.conflicts.isEmpty { syncStatus = "Conflicting changes need review below." }
+                else { syncStatus = "Checked both copies at " + Date().formatted(date: .omitted, time: .shortened) }
+            } catch {
+                guard updating == ticket, folder?.id == id else { return }
+                syncStatus = "Saved locally. Couldn’t sync · " + error.localizedDescription
+            }
+            if updating == ticket { updating = nil }
+        }
+    }
+
+    func accept(_ session: WorkspaceSession, sync: Bool = true) {
         let changed = folder != session.folder
         if changed { nearbySession = nil }
         folder = session.folder
@@ -386,6 +462,9 @@ final class MobileWorkspace {
         state = session.state
         usage = session.usage
         preferences.set(session.folder.id.uuidString, forKey: "activeWorkspace")
+        linked = session.linked
+        if changed || !linked { syncStatus = ""; updating = nil }
+        if linked && sync { syncNow() }
     }
 
     func perform(_ action: Transfer, url: URL) {
@@ -401,6 +480,7 @@ final class MobileWorkspace {
                 case .source: "PDF added to the library"
                 case .receive: "Changes merged"
                 case .send: "Workspace copy updated"
+                case .link: "Sync folder connected"
                 }
             }
         }

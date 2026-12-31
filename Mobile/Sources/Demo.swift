@@ -1,3 +1,4 @@
+import PencilKit
 import Foundation
 import PDFKit
 import UIKit
@@ -352,6 +353,74 @@ extension MobileDisk {
     private func secondBlock(_ note: Record) -> UUID? {
         guard case .note(let value) = note.content else { return nil }
         return value.blocks.dropFirst().first?.id
+    }
+}
+#endif
+
+#if DEBUG
+extension MobileDisk {
+    static func verifyTransfer(_ id: UUID) async {
+        let folder = URL.cachesDirectory.appendingPathComponent("Formalith-transfer-" + id.uuidString)
+        let external = folder.appendingPathComponent("Shared")
+        let local = MobileDisk(directory: folder.appendingPathComponent("Local"))
+        let receipt: [String: String]
+        do {
+            let session = try await local.transfer(.open, url: external)
+            guard session.folder.id == id, let item = session.state.records(.note).first,
+                  let sketch = item.record.content.note?.sketch,
+                  let origin = item.record.content.note?.sources.first,
+                  try await local.exact(origin).kind == .exercise,
+                  try await readableInk(local.preview(sketch, dark: false), dark: false),
+                  try await readableInk(local.preview(sketch, dark: true), dark: true) else {
+                throw Problem.message("The imported page, its origin or its ink was lost.")
+            }
+            _ = try await local.transfer(.link, url: external)
+            var draft = try await local.drawing(for: item)
+            let count = draft.drawing.strokes.count
+            draft.drawing.append(inkSample(y: CGFloat(180 + count * 210)))
+            let (_, saved) = try await local.saveDrawing(draft)
+            let result = try await local.sync(id)
+            guard result.state.pending.isEmpty, result.state.conflicts.isEmpty,
+                  try await local.drawing(for: local.exact(item.ref)).drawing.strokes.count == count else {
+                throw Problem.message("The linked copy lost the original version or contains unresolved changes.")
+            }
+            receipt = ["base": item.revision, "revision": saved.revision]
+        } catch {
+            receipt = ["error": error.localizedDescription]
+        }
+        try? Codec.encode(receipt).write(to: folder.appendingPathComponent("receipt.json"), options: .atomic)
+    }
+
+    private static func readableInk(_ image: CGImage, dark: Bool) -> Bool {
+        let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        guard let canvas = CGContext(data: nil, width: image.width, height: image.height,
+                                     bitsPerComponent: 8, bytesPerRow: image.width,
+                                     space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue),
+              let bytes = canvas.data else { return false }
+        canvas.setFillColor(gray: dark ? 0 : 1, alpha: 1)
+        canvas.fill(bounds)
+        canvas.draw(image, in: bounds)
+        let pixels = UnsafeRawBufferPointer(start: bytes, count: image.width * image.height)
+        return dark ? pixels[0] < 20 && pixels.contains { $0 > 230 } : pixels[0] > 230 && pixels.contains { $0 < 20 }
+    }
+
+    static var paletteSample: PKDrawing {
+        var drawing = PKDrawing()
+        for (index, tint) in InkTools.Tint.allCases.enumerated() {
+            drawing.append(inkSample(y: CGFloat(110 + 150 * index), color: UIColor(tint.color)))
+        }
+        return drawing
+    }
+
+    static func inkSample(y: CGFloat, color: UIColor = .black) -> PKDrawing {
+        let points = (0..<120).map { index -> PKStrokePoint in
+            let x = CGFloat(index) * 5 + 140
+            let point = CGPoint(x: x, y: y + sin(Double(index) / 12) * 68)
+            return PKStrokePoint(location: point, timeOffset: Double(index) / 90, size: CGSize(width: 4, height: 4),
+                                 opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)
+        }
+        let stroke = PKStroke(ink: PKInk(.pen, color: color), path: PKStrokePath(controlPoints: points, creationDate: Date()))
+        return PKDrawing(strokes: [stroke])
     }
 }
 #endif

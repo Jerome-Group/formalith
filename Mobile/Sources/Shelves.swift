@@ -189,6 +189,24 @@ struct ShelfPage: View {
                 if workspace.nearbySession != nil {
                     Button("Forget Mac pairing code") { workspace.nearbySession = nil }
                 }
+                SectionTitle("Folder sync")
+                Panel {
+                    if workspace.linked, let id = workspace.folder?.id {
+                        Text(workspace.syncStatus).font(.subheadline)
+                        HStack {
+                            Button("Sync now", systemImage: "arrow.triangle.2.circlepath") { workspace.syncNow() }
+                            Button("Disconnect", systemImage: "link.badge.minus") {
+                                Task { _ = await workspace.run { try await workspace.disk.disconnect(id) } }
+                            }
+                        }.disabled(workspace.busy || workspace.syncing)
+                        Subtitle("Checks for changes when you open the app and after saves. Disconnecting keeps both copies.")
+                    } else {
+                        Text("Choose the shared copy you open on your Mac or other device. All workspace records, including chats and drawings, will merge both ways after saving and when you return to the app.")
+                            .font(.subheadline)
+                        Button("Link a sync folder…", systemImage: "link") { workspace.transfer = .link }.disabled(workspace.busy)
+                        Subtitle("If there’s no matching copy yet, export one first.")
+                    }
+                }
                 SectionTitle("Workspace transfer")
                 Panel {
                     ForEach([Transfer.open, .receive, .send]) { action in

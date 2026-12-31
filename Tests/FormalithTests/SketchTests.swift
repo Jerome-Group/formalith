@@ -88,4 +88,54 @@ final class SketchTests: XCTestCase {
         XCTAssertEqual(try library.sketchDraft(for: library.get(first.id)).drawing.strokes.count, 2)
         XCTAssertEqual(try library.sketchDraft(for: library.dereference(first.ref)).drawing.strokes.count, 1)
     }
+
+    func testSketchAcrossSimulators() async throws {
+        guard let raw = ProcessInfo.processInfo.environment["FORMALITH_SKETCH_SIMULATORS"] else {
+            throw XCTSkip("Use bin/mobile shared with two booted simulators.")
+        }
+        let devices = raw.split(separator: " ").map(String.init)
+        guard devices.count == 2, devices[0] != devices[1] else { return XCTFail("Use two different devices.") }
+        let fm = FileManager.default
+        let mac = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: mac) }
+        let library = try Library(mac, create: true)
+        let goal = try library.save(Record(title: "Counting", content: .goal(Goal())))
+        let problem = try library.save(Record(title: "$3^4-1$", content: .exercise(Exercise(prompt: "Count the nonzero vectors.")), goals: [goal.id]))
+        var draft = SketchDraft(workspace: library.id, title: "My solution", grid: true, goal: goal.id, origin: problem.ref)
+        draft.drawing = sample()
+        let first = try library.saveSketch(draft)
+        var versions = [first]
+        for (index, device) in devices.enumerated() {
+            let simulator = try SimulatorApp(device)
+            let id = library.id.uuidString
+            let folder = simulator.cache.appendingPathComponent("Formalith-transfer-" + id, isDirectory: true)
+            let shared = folder.appendingPathComponent("Shared", isDirectory: true)
+            try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+            defer { try? fm.removeItem(at: folder) }
+            try fm.copyItem(at: mac, to: shared)
+            try simulator.launch(["--formalith-transfer", id])
+            let data = try await simulator.waitFor(folder.appendingPathComponent("receipt.json"))
+            let receipt = try Codec.decode([String: String].self, data)
+            XCTAssertNil(receipt["error"], receipt["error"] ?? "")
+            let merged = try library.merge(shared)
+            XCTAssertTrue(merged.conflicts.isEmpty && merged.pending.isEmpty)
+            let saved = try XCTUnwrap(merged.current[first.id])
+            XCTAssertEqual(receipt["revision"], saved.revision)
+            XCTAssertEqual(receipt["base"], versions[index].revision)
+            XCTAssertEqual(saved.record.content.note?.sources, [problem.ref])
+            XCTAssertEqual(saved.record.goals, [goal.id])
+            XCTAssertEqual(try library.get(problem.id).revision, problem.revision)
+            versions.append(saved)
+        }
+        let reopened = try Library(mac)
+        for (i, version) in versions.enumerated() {
+            let page = try reopened.dereference(version.ref)
+            let metadata = try XCTUnwrap(page.record.content.note?.sketch)
+            XCTAssertEqual(try reopened.sketchDraft(for: page).drawing.strokes.count, i + 1)
+            XCTAssertTrue(Sketch.isPreview(try reopened.vault.data(metadata.preview)))
+            XCTAssertEqual(try reopened.preview(metadata, dark: true).width, 1500)
+        }
+        XCTAssertEqual(Set(versions.map(\.revision)).count, 3)
+        XCTAssertEqual(Set(versions.compactMap { $0.record.content.note?.sketch?.preview }).count, 3)
+    }
 }
