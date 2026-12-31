@@ -91,6 +91,11 @@ public final class Vault: @unchecked Sendable {
         }
     }
 
+    public func checkpoint() throws -> VaultCheckpoint {
+        try checkIdentity()
+        return try VaultCheckpoint(vault: self, files: files)
+    }
+
     public func snapshot() throws -> Snapshot {
         try checkIdentity()
         return try files.scan(workspace: id).snapshot
@@ -173,6 +178,19 @@ public final class Vault: @unchecked Sendable {
     }
 
     public func mergeAvailable(from source: URL) throws -> Snapshot {
+        try mergeAvailable(from: source, deferConflicts: false)
+    }
+
+    public func proposedMerge(record: UUID, heads: [String]) throws -> (payload: Data, assets: [String])? {
+        try checkIdentity()
+        let history = try files.scan(workspace: id).records[record]
+        let actual = history?.heads.map(\.id) ?? []
+        guard actual == heads.sorted() else { throw VaultError.stale(record: record, expected: heads, actual: actual) }
+        guard let change = try history?.automaticMerge() else { return nil }
+        return (change.payload, change.assets)
+    }
+
+    func mergeAvailable(from source: URL, deferConflicts: Bool) throws -> Snapshot {
         guard source.isFileURL else { throw VaultError.invalidRoot }
         let remoteRoot = source.standardizedFileURL.resolvingSymlinksInPath()
         if root == remoteRoot { return try reconcile() }
@@ -186,6 +204,18 @@ public final class Vault: @unchecked Sendable {
         let objects = try remote.objectInventory()
         return try files.locked {
             try checkIdentity()
+            if deferConflicts {
+                let current = try files.scan(workspace: id)
+                for (record, arrivals) in incoming.records {
+                    let known = current.records[record]?.admitted ?? [:]
+                    let added = arrivals.filter { known[$0.id] == nil }
+                    let combined = RecordHistory(Array(known.values) + added, unavailable: [:])
+                    guard combined.heads.count > 1 else { continue }
+                    for head in combined.heads where known[head.id] == nil {
+                        try files.deferResolution(of: head)
+                    }
+                }
+            }
             var transferIssues = objects.issues
             for digest in objects.digests {
                 do {
@@ -212,7 +242,8 @@ public final class Vault: @unchecked Sendable {
                     transferIssues.append(error.localizedDescription)
                 }
             }
-            let local = try reconcile(files.scan(workspace: id)).snapshot
+            let graph = try files.scan(workspace: id)
+            let local = try (deferConflicts ? graph : reconcile(graph)).snapshot
             return Snapshot(
                 current: local.current, conflicts: local.conflicts,
                 waiting: local.waiting, admitted: local.admitted, transferIssues: Array(Set(incoming.issues.values.flatMap { $0 } + transferIssues)).sorted()
@@ -265,7 +296,8 @@ public final class Vault: @unchecked Sendable {
         var result = graph
         for record in graph.records.keys.sorted(by: { $0.uuidString < $1.uuidString }) {
             guard var revisions = graph.records[record],
-                  let change = try revisions.automaticMerge() else { continue }
+                  let change = try revisions.automaticMerge(),
+                  try !revisions.heads.contains(where: files.awaitsResolution) else { continue }
             do {
                 let merge = try files.publishRevision(
                     workspace: id, record: record, parents: revisions.heads.map(\.id),

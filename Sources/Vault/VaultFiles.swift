@@ -79,7 +79,7 @@ final class VaultFiles {
         hex(SHA256.hash(data: bytes))
     }
 
-    private static func hex(_ hash: SHA256.Digest) -> String {
+    static func hex(_ hash: SHA256.Digest) -> String {
         hash.map { String(format: "%02x", $0) }.joined()
     }
 
@@ -117,6 +117,16 @@ final class VaultFiles {
         guard Self.isDigest(digest) else { throw VaultError.invalidDigest(digest) }
         return try directory(["objects", String(digest.prefix(2))], create: create)
             .appendingPathComponent(digest)
+    }
+
+    // Write before admitting a competing revision. Reopening a folder must not bypass its owner's decision.
+    func deferResolution(of revision: Revision) throws {
+        let marker = try directory([".formalith-review"], create: true).appendingPathComponent(revision.id)
+        try publish(Data(), to: marker)
+    }
+
+    func awaitsResolution(_ revision: Revision) throws -> Bool {
+        try info(directory([".formalith-review"]).appendingPathComponent(revision.id)) != nil
     }
 
     private func metadata(_ url: URL) throws -> stat? {
@@ -175,7 +185,7 @@ final class VaultFiles {
         return try FileManager.default.contentsOfDirectory(atPath: url.path).sorted()
     }
 
-    private func openFile(_ url: URL) throws -> FileHandle? {
+    func openFile(_ url: URL) throws -> FileHandle? {
         let fd = open(url.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
         if fd < 0 {
             let code = errno
