@@ -72,6 +72,7 @@ struct CitationIndex {
             record(mark, label: label.clipped(92), targets: references)
         }
         bindStatements(in: text)
+        let statements = results.filter { NamedStatement.key($0.text) != nil }
         var sources = Set<Reference>()
         for entry in entries {
             let item = entry.item
@@ -93,8 +94,13 @@ struct CitationIndex {
                     let refs = pageTargets(item, number: Int(locator.2), physical: !locator.1.isEmpty, section: locator.3.map(String.init))
                     record(name, label: name, targets: refs)
                 } else {
-                    let ref = item.kind == .source ? item.ref : item.preciseTarget(entry.ref)
-                    record(title, label: title, targets: [ref])
+                    let matchesStatement = statements.contains { statement in
+                        statement.text == title && statement.targets.contains { $0.record == item.id && $0.revision == item.revision }
+                    }
+                    if !matchesStatement {
+                        let ref = item.kind == .source ? item.ref : item.preciseTarget(entry.ref)
+                        record(title, label: title, targets: [ref])
+                    }
                 }
             }
         }
@@ -120,30 +126,38 @@ struct CitationIndex {
     }
 
     private mutating func bindStatements(in text: String) {
-        let pattern = #/\b(?:Definition|Lemma|Theorem|Proposition|Corollary|Example|Exercise|Remark)\s+\d+(?:\.\d+)*\b/#
-        let names = Set(text.matches(of: pattern).prefix(80).map { String($0.0) })
-        guard !names.isEmpty else { return }
-        let reserved = Set(entries.filter { $0.item.kind != .source }.map { $0.item.title })
+        let mentions = NamedStatement.mentions(text)
+        guard !mentions.isEmpty else { return }
         var seen = Set<Reference>()
         for entry in entries {
             let item = entry.item
+            if let note = item.record.content.note {
+                for block in note.blocks where block.role != .code && (entry.ref.block == nil || entry.ref.block == block.id) {
+                    let ref = item.reference(block: block.id)
+                    guard seen.insert(ref).inserted else { continue }
+                    let statements = NamedStatement.find(in: block.text)
+                    for statement in statements {
+                        guard let key = NamedStatement.key(statement.name), let names = mentions[key],
+                              statements.lazy.filter({ NamedStatement.key($0.name) == key }).count == 1 else { continue }
+                        let target = item.reference(block: block.id, quote: statement.name)
+                        for name in names.sorted() { record(name, label: item.caption(for: target), targets: [target]) }
+                    }
+                }
+                continue
+            }
             guard let source = item.record.content.source, let page = entry.ref.page else { continue }
             let ref = item.reference(page: page)
             guard seen.insert(ref).inserted, let passage = readings[ref] else { continue }
-            for row in passage.split(whereSeparator: \.isNewline) {
-                let line = row.drop(while: \.isWhitespace)
-                guard let match = line.prefixMatch(of: pattern) else { continue }
-                let name = String(match.0)
-                guard names.contains(name), !reserved.contains(name) else { continue }
-                let rest = line[match.range.upperBound...]
-                guard let end = rest.prefixMatch(of: #/(?:\s+\([^\n)]{1,100}\))?[\.:]/#) else { continue }
-                let quote = String(line[..<end.range.upperBound])
+            let headings = NamedStatement.find(in: passage)
+            for statement in headings {
+                guard let key = NamedStatement.key(statement.name), let names = mentions[key],
+                      headings.lazy.filter({ $0.heading == statement.heading }).count == 1 else { continue }
                 let explicit = source.units.filter { unit in
-                    unit.first <= page && page <= unit.last && unit.title.prefixMatch(of: pattern).map { $0.0 == name } == true
+                    unit.first <= page && page <= unit.last && NamedStatement.key(unit.title) == key
                 }
                 let unit = explicit.count == 1 ? explicit.first : source.uniqueUnit(on: page)
-                let target = item.reference(page: page, unit: unit?.id, quote: quote)
-                record(name, label: item.caption(for: target), targets: [target])
+                let target = item.reference(page: page, unit: unit?.id, quote: statement.heading)
+                for name in names.sorted() { record(name, label: item.caption(for: target), targets: [target]) }
             }
         }
     }

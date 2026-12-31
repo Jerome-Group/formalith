@@ -107,6 +107,10 @@ extension InlineLink {
         return links.compactMap { name in
             guard !name.text.hasPrefix("[["), var target = name.resolved else { return nil }
             if ref.page != nil, ref.quote.isEmpty { target.quote = "" }
+            if ref.block != nil, let key = NamedStatement.key(name.text),
+               NamedStatement.key(target.quote) == key, ref.quote.isEmpty || NamedStatement.key(ref.quote) == key {
+                target.quote = ref.quote
+            }
             return target == ref ? name.text : nil
         }
     }
@@ -119,9 +123,23 @@ extension Array where Element == InlineLink {
 
     func displayText(_ body: String) -> String {
         var text = body
+        if body.contains("formalith:") {
+            let definition = #/(?m)^[ \t]*\[([^\]\n]{1,64})\]:[ \t]+formalith:\/\/\S+[ \t]*$/#
+            let aliases = Set(body.matches(of: definition).map { String($0.1) })
+            text = text.replacing(definition, with: "").trimmed
+            text = text.replacing(#/\[([^\]\n]{1,128})\](?:\(formalith:\/\/[^)\n]+\)|\[([^\]\n]{1,64})\])/#) { match in
+                if let alias = match.2, !aliases.contains(String(alias)) { return String(match.0) }
+                return String(match.1)
+            }
+        }
         for key in self where key.text.hasPrefix("[[") && key.resolved != nil {
-            for title in self where !title.text.hasPrefix("[[") && title.resolved == key.resolved {
-                text = text.replacingOccurrences(of: title.text + " " + key.text, with: title.text)
+            for title in key.coveringNames(in: self) {
+                let suffix = " " + key.text
+                if NamedStatement.key(title) != nil {
+                    text = text.replacingOccurrences(of: "[\(title)](#)" + suffix, with: title)
+                    text = text.replacingOccurrences(of: "[\(title)]" + suffix, with: title)
+                }
+                text = text.replacingOccurrences(of: title + suffix, with: title)
             }
         }
         return text

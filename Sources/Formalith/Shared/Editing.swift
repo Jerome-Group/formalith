@@ -222,8 +222,12 @@ extension Saved {
         if let block = ref.block {
             if let sections = record.content.note?.blocks, let index = sections.firstIndex(where: { $0.id == block }) {
                 let role = sections[index].role
-                detail = role.rawValue
-                if sections.lazy.filter({ $0.role == role }).count > 1 { detail = role.rawValue + " · §" + String(index + 1) }
+                if role != .code, let statement = try? NamedStatement.unique(in: sections[index].text, matching: ref.quote) {
+                    detail = statement.name == title ? nil : statement.name
+                } else {
+                    detail = role.rawValue
+                    if sections.lazy.filter({ $0.role == role }).count > 1 { detail = role.rawValue + " · §" + String(index + 1) }
+                }
             } else if let question = record.content.conversation?.turns.first(where: { $0.id == block })?.question {
                 detail = question.clipped(56)
             } else if record.content.exercise != nil { detail = "Attempt" }

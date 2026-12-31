@@ -7,6 +7,52 @@ final class CitationTests: XCTestCase {
         Saved(record: Record(title: title, content: content), revision: UUID().uuidString, date: Date(), author: "You")
     }
 
+    func testAHeadingNamedLikeItsNoteKeepsOnePreciseDestination() throws {
+        for name in ["Exercise 7.8", "Question 6", "Problem 6", "Lemma 2.1"] {
+            let block = Block(text: name + ". Identify the missing inclusion.\n\nSolution. Compare both sets.")
+            let note = save(name, .note(Note(blocks: [block])))
+            let selected = note.reference(block: block.id, quote: block.text)
+            var index = CitationIndex([note])
+            index.add(note, at: selected, key: "R1")
+            for printed in [name, "[\(name)]", "[\(name)](#)"] {
+                var answer = "Use \(printed) [[R1]] here."
+                let links = try XCTUnwrap(index.bind(&answer))
+                XCTAssertEqual(links.count, 1)
+                XCTAssertEqual(links.first?.resolved, note.reference(block: block.id, quote: name))
+                XCTAssertEqual(answer, "Use \(name) here.")
+            }
+            var real = "[\(name)](https://example.org/book) [[R1]]"
+            _ = index.bind(&real)
+            XCTAssertTrue(real.contains("https://example.org/book"))
+            let other = save(name, .note(Note(blocks: [block])))
+            index.add(other, at: other.ref)
+            var ambiguous = "[\(name)] [[R1]]"
+            let links = try XCTUnwrap(index.bind(&ambiguous))
+            XCTAssertEqual(links.first { $0.text == name }?.targets.count, 2)
+            XCTAssertEqual(links.first { $0.text == "[[R1]]" }?.resolved, selected)
+            XCTAssertEqual(ambiguous, "[\(name)] [[R1]]")
+        }
+    }
+
+    func testUnverifiedMarkdownDoesNotHideRealKeysOrCreateLocalLinks() throws {
+        let name = "Lemma 2.1"
+        let note = save("The map", .note(Note(blocks: [Block(text: "Lemma 2.1. This map is injective.")])))
+        var index = CitationIndex()
+        index.add(note, at: note.ref, key: "R1")
+        for text in ["[Lemma 2.1][lemma] [[R1]]\n\n[lemma]: formalith://record/\(UUID())",
+                     "[Lemma 2.1](formalith://record/unknown) [[R1]]"] {
+            var body = text
+            let links = try XCTUnwrap(index.bind(&body))
+            XCTAssertEqual(body, name)
+            XCTAssertEqual(links.count, 1)
+            XCTAssertEqual(links.first?.resolved?.record, note.id)
+        }
+        var other = "[Lemma 2.1][book] [[R1]]\n\n[book]: https://example.org"
+        _ = index.bind(&other)
+        XCTAssertTrue(other.contains("[Lemma 2.1][book]"))
+        XCTAssertTrue(other.contains("https://example.org"))
+    }
+
     func testMarkerIdentitySpansSectionsWithoutSendingPrivateReferencesToWebKit() throws {
         let first = Reference(record: UUID(), revision: "private version", page: 2)
         var other = first
@@ -128,6 +174,19 @@ final class CitationTests: XCTestCase {
         let second = save(book.title, book.record.content)
         index.add(second, at: second.reference(page: 10), key: "R4", passage: "Theorem 6.3 (Other).")
         XCTAssertEqual(index.links(in: "Theorem 6.3")?.first?.targets.count, 2)
+    }
+
+    func testNamedResultsBindAbbreviationsAndNoteBlocksWithoutMatchingMentions() throws {
+        let definition = Block(role: .definition, text: "Definition 4.1. A coset is a translate.")
+        let note = save("Class notes", .note(Note(blocks: [definition, Block(text: "See Lemma 2.2.") ])))
+        let paper = save("Paper", .source(Source(pages: 1)))
+        var index = CitationIndex([note])
+        index.add(paper, at: paper.reference(page: 1), key: "R1",
+                  passage: "See Lemma 2.2.\nLemma 6.1 (Panels). A panel has q + 1 chambers.\nProof. Count.")
+        let links = try XCTUnwrap(index.links(in: "Use Lem. 6.1, definition 4.1 and Lemma 2.2."))
+        XCTAssertEqual(links.first { $0.text == "Lem. 6.1" }?.resolved?.quote, "Lemma 6.1 (Panels).")
+        XCTAssertEqual(links.first { $0.text == "definition 4.1" }?.resolved, note.reference(block: definition.id, quote: "Definition 4.1"))
+        XCTAssertNil(links.first { $0.text == "Lemma 2.2" })
     }
 
     func testBlockRevisionNeverFollowsAnUnrelatedReplacement() throws {
