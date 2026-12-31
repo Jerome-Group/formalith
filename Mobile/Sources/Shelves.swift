@@ -12,28 +12,30 @@ struct ShelfPage: View {
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var query = ""
     @State private var filter: Kind?
+    @State private var grouping: Filing?
+    private var filing: Filing { grouping ?? (shelf == .goals ? .subject : .goal) }
 
     var body: some View {
         Group {
             switch shelf {
-            case .overview: overview
+            case .overview: WorkspaceHome(create: create).id(workspace.folder?.id)
             case .map: MobileMap(root: nil, goal: nil)
             case .workspace: settings
             case .calculator: MobileCalculator().id(workspace.folder?.id)
             default:
                 index
-                    .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search " + shelf.rawValue.lowercased())
+                    .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search " + shelf.title.lowercased())
             }
         }
-        .navigationTitle(shelf.rawValue)
+        .navigationTitle(shelf.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if shelf != .map { JumpButton(title: shelf.rawValue) }
-            if !shelf.create.isEmpty || shelf == .overview {
+            if shelf != .map { JumpButton(title: shelf.title) }
+            if !shelf.create.isEmpty || shelf == .library || shelf == .overview {
                 ToolbarItem(placement: .primaryAction) { createMenu }
             }
         }
-        .onChange(of: shelf) { _, _ in query = ""; filter = nil }
+        .onChange(of: shelf) { _, _ in query = ""; filter = nil; grouping = nil }
     }
 
     private var createMenu: some View {
@@ -41,97 +43,16 @@ struct ShelfPage: View {
             if shelf == .library || shelf == .overview {
                 Button("Import PDF", systemImage: "doc.badge.plus") { workspace.transfer = .source }
             }
-            if shelf == .notes || shelf == .overview {
-                Button("New drawing", systemImage: "pencil.tip") { workspace.drawing = workspace.newDrawing() }
+            if shelf == .overview || shelf == .notes {
+                Button("New sketch", systemImage: "pencil.tip.crop.circle") { workspace.drawing = workspace.newDrawing() }
             }
-            ForEach(shelf == .overview ? [.note, .goal, .manuscript] : shelf.create, id: \.self) { kind in
+            ForEach(shelf == .overview ? [.conversation, .note, .goal, .subject, .exercise, .manuscript] : shelf.create, id: \.self) { kind in
                 Button("New " + kind.label, systemImage: kind.glyph) { create(kind, nil) }
             }
         } label: {
             Label("Create", systemImage: "plus")
         }
         .disabled(workspace.busy)
-    }
-
-    private var overview: some View {
-        Page {
-            VStack(alignment: .leading, spacing: 10) {
-                Label("On this device", systemImage: "externaldrive.fill")
-                    .font(.footnote.weight(.semibold)).foregroundStyle(Theme.seafoam)
-                Text(workspace.folder?.name ?? "Formalith")
-                    .font(.system(.title, design: .serif, weight: .regular))
-                    .foregroundStyle(Theme.cream).accessibilityAddTraits(.isHeader)
-                NavigationLink(value: Destination.map(nil, nil)) {
-                    Label("Map", systemImage: "point.3.connected.trianglepath.dotted")
-                        .font(.headline).foregroundStyle(Theme.cream)
-                        .padding(.horizontal, 16).frame(minHeight: 44)
-                        .background(.white.opacity(0.12), in: Capsule())
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(18)
-            .background(alignment: .trailing) {
-                GeometryReader { proxy in
-                    let width = proxy.size.width
-                    Path { line in
-                        let step = 26.0
-                        for offset in stride(from: 0.0, through: width * 0.43, by: step) {
-                            let x = width - offset
-                            line.move(to: CGPoint(x: x, y: 0))
-                            line.addLine(to: CGPoint(x: x + 75, y: proxy.size.height))
-                        }
-                        for offset in stride(from: 22.0, through: proxy.size.height, by: step) {
-                            line.move(to: CGPoint(x: width * 0.61 + offset / 2, y: offset))
-                            line.addLine(to: CGPoint(x: width, y: offset))
-                        }
-                    }
-                    .stroke(Color.white.opacity(0.18), lineWidth: 0.7)
-                }
-                .accessibilityHidden(true)
-            }
-            .background(Theme.navy, in: RoundedRectangle(cornerRadius: 18))
-            .clipShape(RoundedRectangle(cornerRadius: 18))
-
-            VStack(alignment: .leading, spacing: 12) {
-                SectionTitle("Continue reading")
-                let recent = workspace.continuing
-                if recent.isEmpty {
-                    Panel {
-                        Text("Start with a paper or a blank note.").font(.body)
-                        Button("Import a PDF", systemImage: "doc.badge.plus") { workspace.transfer = .source }
-                            .primaryActionStyle()
-                        Button("New note", systemImage: "note.text") { create(.note, nil) }
-                            .buttonStyle(.bordered)
-                    }
-                } else {
-                    rows(recent)
-                }
-            }
-
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 169), spacing: 12)], alignment: .leading, spacing: 12) {
-                ForEach([Shelf.library, .goals, .notes, .projects, .conversations, .results, .workspace]) { entry in
-                    NavigationLink(value: Destination.shelf(entry)) {
-                        Label(entry.rawValue, systemImage: entry.icon)
-                            .font(.subheadline.weight(.medium)).foregroundStyle(Theme.accent)
-                            .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
-                            .padding(.horizontal, 12)
-                            .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-
-            if let usage = workspace.usage, usage.workspace.requests > 0 {
-                MobileUsage(report: usage)
-            }
-
-            if !workspace.state.conflicts.isEmpty || !workspace.state.pending.isEmpty || !workspace.state.reviewSteps.isEmpty {
-                NavigationLink(value: Destination.shelf(.workspace)) {
-                    Label("Review workspace changes", systemImage: "tray.full")
-                }
-                .buttonStyle(.bordered)
-            }
-        }
     }
 
     private var index: some View {
@@ -148,20 +69,52 @@ struct ShelfPage: View {
             let terms = query.split(whereSeparator: \.isWhitespace).map(String.init)
             let matches = workspace.state.active.filter { item in
                 guard filter.map({ item.kind == $0 }) ?? shelf.kinds.contains(item.kind) else { return false }
+                if terms.isEmpty { return true }
                 let haystack = ([item.title, item.record.text] + item.record.tags).joined(separator: " ")
                 return terms.allSatisfy { haystack.localizedStandardContains($0) }
             }
             if matches.isEmpty {
                 Panel {
-                    SectionTitle(terms.isEmpty ? "No " + shelf.rawValue.lowercased() + " yet" : "No results")
+                    SectionTitle(terms.isEmpty ? "No " + shelf.title.lowercased() + " yet" : "No results")
                     Subtitle(terms.isEmpty ? shelf.empty : "Try a different title, keyword or tag.")
                     if terms.isEmpty && shelf == .library {
                         Button("Import a PDF", systemImage: "plus") { workspace.transfer = .source }
                             .primaryActionStyle()
                     }
                 }
+            } else if shelf == .subjects {
+                let ids = Set(matches.map(\.id))
+                Subtitle("Subjects group related goals and material. Open one to see its subfields.")
+                VStack(spacing: 0) {
+                    ForEach(workspace.overview.subjects.filter { ids.contains($0.id) }) { row in
+                        NavigationLink(value: Destination.record(row.id)) {
+                            EntryRow(saved: row.subject, detail: row.shortSummary.nonempty ?? "No materials yet")
+                                .padding(.leading, CGFloat(min(row.depth, 4)) * 15)
+                        }.buttonStyle(.plain)
+                    }
+                }.background(Theme.card, in: RoundedRectangle(cornerRadius: 15))
             } else {
-                rows(matches)
+                if shelf == .goals { Subtitle("Choose a goal to resume its reading path and see related work.") }
+                let groups = filing.groups(matches, in: workspace.state, readings: workspace.overview.readings)
+                HStack {
+                    Text("\(matches.count.formatted()) \(matches.count == 1 ? matches[0].kind.label.lowercased() : shelf.title.lowercased())")
+                        .font(.subheadline).foregroundStyle(Theme.secondary)
+                    Spacer()
+                    Menu {
+                        Picker("Group by", selection: Binding(get: { filing }, set: { grouping = $0 })) {
+                            ForEach(Filing.allCases.filter { shelf != .goals || $0 != .goal }, id: \.self) { option in
+                                Text(option.rawValue).tag(option)
+                            }
+                        }
+                    } label: {
+                        Label(filing == .list ? "Group by" : "By " + filing.rawValue.lowercased(), systemImage: "line.3.horizontal.decrease")
+                            .font(.subheadline.weight(.medium)).frame(minHeight: 36)
+                    }
+                }
+                ForEach(groups) { group in
+                    if filing != .list { SectionTitle(group.name) }
+                    rows(group.rows)
+                }
             }
         }
     }

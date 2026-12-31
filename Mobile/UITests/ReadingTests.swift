@@ -105,7 +105,8 @@ final class ReadingTests: XCTestCase {
     }
 
     func testRoadmapOpensTheAssignedPage() {
-        let app = open("roadmap")
+        let app = open("home")
+        tap("Roadmap", in: app)
         tap("All links", in: app)
         XCTAssertTrue(app.buttons["Map options"].waitForExistence(timeout: 6))
         tap("Roadmap", in: app)
@@ -162,6 +163,27 @@ final class ReadingTests: XCTestCase {
         XCTAssertTrue(app.buttons["Copy source"].waitForExistence(timeout: 4))
         tap("Source used", in: app)
         XCTAssertFalse(app.buttons["Copy source"].exists)
+    }
+
+    func testHomeReturnsToTheExistingWorkspaceChat() {
+        let app = open("home")
+        tap("home-workspace-chat", in: app)
+        XCTAssertTrue(app.staticTexts["What needs doing in Algebra notebook?"].waitForExistence(timeout: 8))
+        let draft = app.descendants(matching: .any)["chat-prompt"].firstMatch
+        XCTAssertTrue(draft.waitForExistence(timeout: 6))
+        draft.tap()
+        draft.typeText("Find my notes about stabilizers")
+        tap("Save question", in: app)
+        XCTAssertTrue(app.buttons["Open saved question"].waitForExistence(timeout: 8))
+        app.terminate()
+
+        let reopened = open("home")
+        tap("home-workspace-chat", in: reopened)
+        tap("Open saved question", in: reopened)
+        let question = reopened.descendants(matching: .any)["chat-prompt"].firstMatch
+        XCTAssertTrue(question.waitForExistence(timeout: 6))
+        XCTAssertTrue((question.value as? String)?.contains("Find my notes about stabilizers") == true)
+        XCTAssertFalse(reopened.buttons["Send"].exists)
     }
 
     func testOfflineWorkspaceChatNeverSendsWhileSaving() {

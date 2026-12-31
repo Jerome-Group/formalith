@@ -50,7 +50,26 @@ struct WorkspaceOverview {
         let subject: Saved
         let depth: Int
         let items: [Saved]
+        let subfields: Int
         var id: UUID { subject.id }
+
+        var shortSummary: String {
+            if subfields > 0 {
+                let count = items.count
+                let children = subfields == 1 ? "1 subfield" : "\(subfields) subfields"
+                if count == 0 { return children }
+                return children + (count == 1 ? " · 1 item in total" : " · \(count) items in total")
+            }
+            var counts = [Category: Int]()
+            for item in items {
+                if let category = Category(item.kind) { counts[category, default: 0] += 1 }
+            }
+            let visible = Category.allCases.filter { counts[$0] != nil }.prefix(2)
+            var labels = visible.map { $0.summary(counts[$0, default: 0]) }
+            let more = items.count - visible.reduce(0) { $0 + counts[$1, default: 0] }
+            if more > 0 { labels.append(more == 1 ? "1 other item" : "\(more) other items") }
+            return labels.joined(separator: " · ")
+        }
 
         var contents: [(kind: Category, rows: [Saved])] {
             let groups = Dictionary(grouping: items) { Category($0.kind) }
@@ -146,7 +165,8 @@ struct WorkspaceOverview {
             var pending = [(root, 0)]
             while let (field, depth) = pending.popLast() {
                 guard visited.insert(field.id).inserted else { continue }
-                ordered.append(Shelf(subject: field, depth: depth, items: rows[field.id] ?? []))
+                ordered.append(Shelf(subject: field, depth: depth, items: rows[field.id] ?? [],
+                                     subfields: children[field.id]?.count ?? 0))
                 for child in (children[field.id] ?? []).reversed() { pending.append((child, depth + 1)) }
             }
         }

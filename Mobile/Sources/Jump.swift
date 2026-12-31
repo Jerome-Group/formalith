@@ -30,6 +30,7 @@ struct JumpButton: ToolbarContent {
 struct JumpList: View {
     @Environment(MobileWorkspace.self) private var workspace
     @Environment(\.dismiss) private var dismiss
+    @State var searching: Bool
     @State private var search = ""
     @State private var failure: String?
     let choose: (Destination) -> Void
@@ -83,7 +84,7 @@ struct JumpList: View {
             }
             .scrollContentBackground(.hidden)
             .background(Theme.paper)
-            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search this workspace")
+            .searchable(text: $search, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search this workspace")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
@@ -123,7 +124,7 @@ struct JumpList: View {
 
     private func destination(_ shelf: Shelf) -> some View {
         Button { choose(.shelf(shelf)) } label: {
-            Label(shelf.rawValue, systemImage: shelf.icon)
+            Label(shelf.title, systemImage: shelf.icon)
                 .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
                 .contentShape(Rectangle())
         }
