@@ -49,7 +49,30 @@ struct Handout {
         return title
     }
 
+    func statement(_ ref: Reference, in library: Library) throws -> String {
+        let item = try library.dereference(ref)
+        guard let block = item.record.content.note?.blocks.first(where: { $0.id == ref.block }),
+              block.role != .code, let found = try NamedStatement.unique(in: block.text, matching: ref.quote) else {
+            throw Problem.message("A statement needs one named result from a note block. Use an ordinary evidence key to cite a page or an ambiguous passage.")
+        }
+        let text = String(block.text[found.range]).replacing(#/^\#{1,6}[ \t]+/#, with: "")
+        return try render(tokens(text)).trimmed
+    }
+
+    func manuscript(_ item: Saved, note: Note, in state: LibraryState) throws -> Project {
+        let contents = try typeset(note, in: state, separateAbstract: true)
+        var project = Project.manuscript(formattedTitle: title(item.title), abstract: contents.abstract, body: contents.body)
+        project.basis = item.ref
+        project.paperReadings = contents.readings.isEmpty ? nil : contents.readings
+        return project
+    }
+
     func render(_ note: Note, in state: LibraryState) throws -> String {
+        try typeset(note, in: state).body
+    }
+
+    private func typeset(_ note: Note, in state: LibraryState, separateAbstract: Bool = false) throws
+        -> (abstract: String?, body: String, readings: [Reference]) {
         let blocks = note.blocks.filter { !$0.text.trimmed.isEmpty }
         guard !blocks.isEmpty else { throw Problem.message("Write something before making a handout.") }
         var copy = ReadingCopy(in: state, format: .handout)
@@ -58,7 +81,14 @@ struct Handout {
             links.allSatisfy { $0.resolved == ref && $0.status(in: state) == .current } ? ref : nil
         }
         var parts = [String]()
-        for var block in blocks {
+        var summary: String?
+        let explicit = blocks.count > 2 && blocks[0].role == .heading && blocks[0].text.trimmed.lowercased() == "abstract"
+            && blocks[1].role == .paragraph && blocks[0].inlineLinks?.isEmpty != false
+        let lead = blocks.count > 1 && blocks[0].role == .paragraph && blocks[1].role == .heading
+            && blocks[0].text.count <= 1800 && blocks[0].text.trimmed.first != "#"
+        for (index, original) in blocks.enumerated() {
+            if separateAbstract && explicit && index == 0 { continue }
+            var block = original
             if let common, block.role != .code && block.role != .equation {
                 for link in block.inlineLinks ?? [] where link.resolved == common && link.text.hasPrefix("[[") {
                     let prefix = block.text.trimmed.dropLast(link.text.count)
@@ -67,15 +97,27 @@ struct Handout {
                     }
                 }
             }
-            parts.append(try section(block, text: copy.text(block)))
+            let text = try section(block, text: copy.text(block))
+            if separateAbstract && ((explicit && index == 1) || (lead && index == 0)) {
+                summary = text
+            } else { parts.append(text) }
         }
         let marked = copy.sources.count
         copy.include(note.sources + blocks.flatMap(\.citations) + (common.map { [$0] } ?? []))
-        let labels = credits(copy.sources, marked: marked)
-        if !labels.isEmpty {
-            parts.append("\\medskip\\hrule\\smallskip\n\\begingroup\\footnotesize\n" + labels.joined(separator: "\n") + "\n\\endgroup")
-        }
-        return parts.joined(separator: "\n\n")
+        if let sources = references(copy.sources, marked: marked) { parts.append(sources) }
+        return (summary, parts.joined(separator: "\n\n"), copy.sources.compactMap(\.target))
+    }
+
+    func references(_ sources: [ReadingCopy.Credit], marked: Int) -> String? {
+        let labels = credits(sources, marked: marked)
+        guard !labels.isEmpty else { return nil }
+        return #"""
+        \Needspace{5\baselineskip}
+        \IfFileExists{references.bib}{\section*{Source passages}}{\section*{References}}
+        \begingroup\small
+        \#(labels.joined(separator: "\n"))
+        \endgroup
+        """#
     }
 
     private func credits(_ sources: [ReadingCopy.Credit], marked: Int) -> [String] {

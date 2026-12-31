@@ -16,6 +16,34 @@ extension ProviderJSON {
     }
 }
 
+extension Project {
+    static let paperInstructions = #"""
+    Create an editable project. Lean needs a named declaration and a closed target type.
+    For LaTeX provide a title, an abstract and the body in text. State the problem, method and result in the abstract.
+    Start with \section{Introduction}. Explain the motivating example and state assumptions before the general result.
+    Keep the learner’s notation and requested depth. Define terms where used. Split longer proofs at their logical steps.
+    Use definition, theorem, lemma, proposition, corollary, example and proof environments. Give each result and referenced equation a \label.
+    Write \namedref{Lemma}{lem:key}, \eqref{eq:key} and \ref{sec:key} for links. Put exact evidence keys such as [[R1]] beside the supported prose, including notes. Formalith converts them into numbered PDF links and references automatically.
+    When stating a numbered result from a note block, put [[R1:statement]] on its own line in the body. Substitute its evidence key. Formalith inserts the exact statement without its proof. For PDFs use a normal citation.
+    Check definitions, order of operations and each implication. Do not silently switch conventions.
+    Formalith provides title, contents, numbering and layout. Edit sections/abstract.tex and sections/introduction.tex.
+    Do not supply document wrappers, layout commands, manual numbering, invented credits or bibliography entries.
+    """#
+
+    static func generatedPaper(formattedTitle: String, abstract: String, body: String) throws -> Project {
+        let invalid = #/\\(?:documentclass|usepackage|maketitle|title|author|date|pagestyle|thispagestyle|geometry|newgeometry|tableofcontents|hypersetup|bibliographystyle|bibliography)\b|\\(?:begin|end)\s*\{(?:document|abstract|titlepage|thebibliography)\}|\[\[[A-Z]\d[^\]\n]{0,60}\]\]/#
+        guard !abstract.contains(invalid), !body.contains(invalid) else {
+            throw Problem.message("Supply the abstract and LaTeX body separately. Formalith adds title, contents and layout. Use exact evidence keys inside the body.")
+        }
+        guard let summary = abstract.nonempty, summary.count <= 1800, !summary.contains(#/\\(?:sub)*section\b/#) else {
+            throw Problem.message("Provide a short abstract of at most 1,800 characters, without headings.")
+        }
+        guard let text = body.nonempty else { throw Problem.message("Include the paper body in text.") }
+        try PaperDraft.validate(abstract: summary, body: text)
+        return manuscript(formattedTitle: formattedTitle, abstract: summary, body: text)
+    }
+}
+
 extension WorkspaceTools {
     func projectTask(_ tool: String, input: ProviderJSON, reason: String) async throws -> String {
         if tool == "create_project" { return try await createProject(input, reason: reason) }
@@ -71,6 +99,49 @@ extension WorkspaceTools {
         }
     }
 
+    private func paper(title: String, abstract: String, body: String) throws -> Project {
+        let renderer = try Handout()
+        var copy = ReadingCopy(in: try library.read(), format: .handout)
+        func typeset(_ source: String, allowStatements: Bool) throws -> String {
+            var output = ""
+            var cursor = source.startIndex
+            for match in source.matches(of: #/\[\[[A-Z]\d[^\]\n]{0,60}\]\]/#) {
+                let marker = String(match.0)
+                let quoting = marker.hasSuffix(":statement]]")
+                let ref = try citations.exact(quoting ? String(marker.dropLast(":statement]]".count)) + "]]" : marker)
+                guard available(ref.record), copy.sources.count < 128 else {
+                    throw Problem.message("Choose an available reference and use at most 128 readings.")
+                }
+                let number = copy.passageNumber(ref)
+                output += source[cursor..<match.range.lowerBound]
+                let link = "\\hyperlink{reading-\(number)}{[\(number)]}"
+                if quoting {
+                    guard allowStatements else { throw Problem.message("Place source statements in the body of the paper.") }
+                    let statement = try renderer.statement(ref, in: library)
+                    output += "\n\\begin{quote}\n\(statement)~\(link)\n\\end{quote}\n"
+                } else {
+                    if output.last == " " { output.removeLast(); output += "~" }
+                    output += link
+                }
+                guard output.utf8.count <= 400_000 else { throw Problem.message("Shorten the quoted passages.") }
+                cursor = match.range.upperBound
+            }
+            return output + source[cursor...]
+        }
+        let summary = try typeset(abstract, allowStatements: false)
+        var sections = try typeset(body, allowStatements: true)
+        let marked = copy.sources.count
+        if let selection = context.selection, marked == 0 {
+            copy.include([selection])
+        }
+        if let sources = renderer.references(copy.sources, marked: marked) {
+            sections += "\n\n" + sources
+        }
+        var project = try Project.generatedPaper(formattedTitle: renderer.title(title), abstract: summary, body: sections)
+        if !copy.sources.isEmpty { project.paperReadings = copy.sources.compactMap(\.target) }
+        return project
+    }
+
     private func createProject(_ input: ProviderJSON, reason: String) async throws -> String {
         let label = try input.requiredValue("language").lowercased()
         guard let kind = Project.Kind.allCases.first(where: { $0.rawValue.lowercased() == label }) else {
@@ -80,8 +151,8 @@ extension WorkspaceTools {
         if kind == .notebook { _ = try NotebookDocument(text) }
         let title = try input.requiredValue("title")
         var project: Project
-        if kind == .manuscript && !text.contains(#"\documentclass"#) && !text.contains(#"\begin{document}"#) {
-            project = .manuscript(formattedTitle: TeX.heading(title), body: text)
+        if kind == .manuscript {
+            project = try paper(title: title, abstract: input.requiredValue("abstract"), body: text)
         } else {
             let path = Project.starter(kind).root
             project = Project(language: kind, root: path, files: [path: .text(text)])
@@ -105,7 +176,8 @@ extension WorkspaceTools {
         }
         let saved = try await publish(record, reason: reason, role: "project")
         if saved.kind != .proposal { createdProjects.insert(saved.id) }
-        return describe(saved) + "\nEntry file: " + project.root +
-            (project.files["sections/introduction.tex"] == nil ? "" : "\nBody: sections/introduction.tex")
+        let references = project.paperReadings.map { "\nLinked workspace references in this paper: \($0.count). No extra linking action needed." } ?? ""
+        return describe(saved) + "\nEntry file: " + project.root + references +
+            (project.files["sections/introduction.tex"] == nil ? "" : "\nAbstract: sections/abstract.tex\nBody: sections/introduction.tex")
     }
 }

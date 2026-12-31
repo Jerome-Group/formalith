@@ -968,6 +968,7 @@ struct Record: Codable, Hashable, Identifiable, Sendable {
         case .proposal(let value): values += value.attachments ?? []
         case .project(let value):
             values.append(value.basis?.region?.snapshot)
+            values += (value.paperReadings ?? []).map { $0.region?.snapshot }
             if let supplied = value.suppliedRun { values += supplied.values.map(Optional.some) }
             for case .asset(let digest) in value.files.values { values.append(digest) }
             if let remote = value.remote { values += remote.files.values.map(Optional.some) }

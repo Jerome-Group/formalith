@@ -50,6 +50,10 @@ struct ReadingCopy {
         }
     }
 
+    mutating func passageNumber(_ ref: Reference) -> Int {
+        register(citation(ref))
+    }
+
     private func citation(_ ref: Reference) -> InlineLink {
         let label = state.current[ref.record].flatMap { $0.revision == ref.revision ? $0.caption(for: ref) : nil }
         let fallback = [ref.sourceTitle ?? "Source", ref.locator.nonempty].compactMap { $0 }.joined(separator: " · ")

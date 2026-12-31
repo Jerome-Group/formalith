@@ -54,6 +54,41 @@ markdown.inline.ruler.before("escape", "formalith_math", function (state, silent
     return true;
 });
 
+// A short power is common in a question or an automatically named chat.
+// Only recognise whole expressions in prose. Links, code and explicit math
+// retain their own parser, including when the note becomes a LaTeX paper.
+markdown.core.ruler.after("linkify", "formalith_powers", state => {
+    const power = /(^|[\s([{,:])(\d{1,12}|[A-Za-z])\^(-?\d{1,8})(\s*[+-]\s*\d{1,12})?(?=$|[\s)\]},:;!?]|\.(?!\w))/g;
+    for (const block of state.tokens) {
+        if (block.type !== "inline" || !block.content.includes("^")) continue;
+        let inLink = false;
+        block.children = block.children.flatMap(token => {
+            if (token.type === "link_open") inLink = true;
+            if (token.type === "link_close") inLink = false;
+            if (inLink || token.type !== "text" || !token.content.includes("^")) return [token];
+            const parts = [];
+            function append(type, content) {
+                if (!content) return;
+                const part = new state.Token(type, "", 0);
+                part.level = token.level;
+                part.content = content;
+                if (type === "formalith_math") part.meta = { display: false };
+                parts.push(part);
+            }
+            let start = 0;
+            for (const match of token.content.matchAll(power)) {
+                const [raw, prefix, base, exponent, tail = ""] = match;
+                append("text", token.content.slice(start, match.index + prefix.length));
+                append("formalith_math", base + "^" + (exponent.length === 1 ? exponent : "{" + exponent + "}") + tail);
+                start = match.index + raw.length;
+            }
+            if (!parts.length) return [token];
+            append("text", token.content.slice(start));
+            return parts;
+        });
+    }
+});
+
 markdown.renderer.rules.formalith_math = function (tokens, index) {
     const token = tokens[index];
     return renderEquation(token.content, token.meta.display);
