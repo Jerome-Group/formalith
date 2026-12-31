@@ -44,6 +44,45 @@ final class ProjectTemplateTests: XCTestCase {
         XCTAssertEqual(ProjectTemplate.options(for: "remarks.txt"), [.blank])
     }
 
+    func testTemplateArgumentsReachTheWriterOrFailBeforeSaving() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let library = try Library(root, create: true)
+        let commands = CommandService(library: library, instance: UUID())
+        for options in [
+            ["python", "Plot", "--template"],
+            ["lean", "Argument", "--template", "matrix"],
+            ["sage", "Action", "--author", "A"],
+            ["manuscript", "Proof", "--author", "A", "--text", "Complete source"],
+            ["manuscript", "Title", "--abstract", "--template", "ieee"],
+            ["manuscript", "Proof", "--introduction"],
+            ["notebook", "Data", "--template", "sequence", "--template", "blank"]
+        ] {
+            let response = await commands.handle(Invocation(library: library, arguments: ["new"] + options))
+            XCTAssertNotEqual(response.code, 0, options.joined(separator: " "))
+        }
+        XCTAssertTrue(try library.read().current.isEmpty)
+        for kind in Kind.allCases {
+            guard let language = kind.projectLanguage else { continue }
+            for starter in language.starters {
+                let create = Invocation(library: library, arguments: ["new", kind.rawValue, "Orbit", "--template", starter.rawValue])
+                let saved = await commands.handle(create)
+                XCTAssertEqual(saved.code, 0)
+                XCTAssertEqual(try library.get(create.operation).record.content.project,
+                               try starter.make(language, title: "Orbit"))
+            }
+        }
+        let request = Invocation(library: library, arguments: [
+            "new", "manuscript", "Symmetry", "--template", "ams", "--author", "A & B",
+            "--abstract", "We count orbits.", "--introduction", "Start with a square."
+        ])
+        let reply = await commands.handle(request)
+        XCTAssertEqual(reply.code, 0)
+        let project = try XCTUnwrap(library.get(request.operation).record.content.project)
+        XCTAssertEqual(project, try ProjectTemplate.ams.make(.manuscript, title: "Symmetry", author: "A & B",
+                                                          abstract: "We count orbits.", introduction: "Start with a square."))
+    }
+
     @MainActor func testEachPaperClassBuildsWithAndWithoutAuthorshipAndReferences() async throws {
         guard Device.canTypeset else { throw XCTSkip("TeX Live required") }
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
