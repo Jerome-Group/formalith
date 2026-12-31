@@ -88,7 +88,7 @@ table .katex { white-space: nowrap; }
 }
 .question[open] .entry-label::after { transform: rotate(225deg); }
 .prompt { display: block; font: 500 .95em/1.4 system-ui; white-space: pre-wrap; }
-.question:not([open]) .prompt {
+.question:not([open]) .prompt:not(:has(.katex)) {
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
   white-space: normal; overflow: hidden;
 }

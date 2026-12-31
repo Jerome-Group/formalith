@@ -50,6 +50,8 @@ final class ReadingOutline {
 
 struct StudyReader: View {
     @Environment(MobileWorkspace.self) private var workspace
+    @Environment(ReadingPath.self) private var path
+    @AppStorage("learning.directions") private var directions = true
     let outline: ReadingOutline
     @State private var showSheet = false
     @State private var showSide = true
@@ -71,25 +73,41 @@ struct StudyReader: View {
         case .note(let note):
             let blocks = note.blocks.filter { $0.text.nonempty != nil || $0.id == anchor?.block }
             if blocks.isEmpty { return [MathPart("This note is empty. Use Edit to add a section.")] }
-            return blocks.map { MathPart($0).linking($0.inlineLinks, in: workspace.state) }
+            var parts = blocks.map { MathPart($0).linking($0.inlineLinks, in: workspace.state) }
+            var linked = Set(parts.flatMap(\.links).compactMap(\.target.resolved))
+            for (index, block) in blocks.enumerated() {
+                let sources = block.citations + (index == blocks.count - 1 ? note.sources : [])
+                parts[index].appendReadings(sources.filter { linked.insert($0).inserted }, in: workspace.state)
+            }
+            return parts
         case .conversation(let chat):
-            if chat.turns.isEmpty { return [MathPart("Use Edit to save a question, or merge a copy from your Mac.")] }
+            if chat.turns.isEmpty { return [MathPart("Choose Reply in chat to start asking questions.")] }
             let totals = isHistory ? nil : workspace.usage?.group(saved.id)?.totals
             return chat.turns.enumerated().map { index, turn in
                 var part = MathPart(turn.answer, label: "Question \(index + 1)", id: turn.id)
                 part.question = turn.question
-                if let entry = turn.recordedUsage {
-                    let value = UsageTotals(entry)
-                    part.usage = value.summary + " · " + value.splitLabel
+                part.submittedExcerpt = turn.submittedExcerpt
+                if directions && !isHistory { part.directions = turn.nextQuestions?.directions }
+                if turn.recordedUsage != nil {
+                    let value = turn.responseTotals
+                    part.usage = value.receipt + " · " + value.splitLabel
                 }
                 if index == chat.turns.count - 1, let totals, totals.requests > 1 || part.usage == nil {
                     part.total = "Chat · " + totals.summary + " · " + totals.splitLabel
                 }
                 part.stamp = turn.mode.rawValue + " · " + turn.date.formatted(date: .abbreviated, time: .shortened)
                 if turn.status != .finished || turn.answer.nonempty == nil {
-                    part.status = turn.provider.isEmpty && turn.answer.nonempty == nil ? "Saved question" : turn.status.rawValue.capitalized
+                    part.status = turn.isSavedQuestion ? "Saved question" : turn.status.rawValue.capitalized
                 }
-                return part.linking(turn.inlineLinks, changes: turn.changes, in: workspace.state)
+                part = part.linking(turn.inlineLinks, changes: turn.changes, in: workspace.state)
+                if let passage = turn.passage {
+                    part.appendReadings([passage], in: workspace.state)
+                }
+                if let sketch = turn.sketch {
+                    let label = "Handwritten work"
+                    part.outcomes.insert(ReadingCitation(InlineLink(text: label, label: label, targets: [sketch]), in: workspace.state), at: 0)
+                }
+                return part
             }
         default: return []
         }
@@ -105,8 +123,18 @@ struct StudyReader: View {
                         .background(Theme.paper)
                     Divider()
                 }
-                MathText(parts: parts, anchor: anchor?.block, article: article, outline: outline, open: open, select: select)
-                    .background(Theme.card)
+                MathText(parts: parts, anchor: anchor?.block, article: article, outline: outline,
+                         open: open, select: select, followUp: { id, prompt in
+                    guard let turn = saved.record.content.conversation?.turns.first(where: { $0.id == id }),
+                          turn.nextQuestions?.directions.contains(prompt) == true else { return }
+                    if !isHistory, workspace.services?.model != nil {
+                        let lead = saved.record.content.conversation?.turns.last?.id == id
+                            ? "" : "About my earlier question “\(turn.question.clipped(120))”\n"
+                        path.newConversation = RecordDraft(record: saved.record, base: saved.revision, prefill: lead + prompt)
+                    } else {
+                        path.excerpt = ReadingExcerpt(saved, text: turn.answer, origin: saved.reference(block: id), prompt: prompt)
+                    }
+                }).background(Theme.card)
             }
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
@@ -126,6 +154,28 @@ struct StudyReader: View {
                 }
             }
         }
+        #if DEBUG
+        .task {
+            let args = ProcessInfo.processInfo.arguments
+            if args.contains("--formalith-demo"), args.contains("--formalith-beside"), path.pages.count == 1,
+               saved.record.content.conversation?.turns.first?.passage != nil {
+                for _ in 0..<60 {
+                    guard !Task.isCancelled else { return }
+                    if let web = outline.web {
+                        let clicked = try? await web.callAsyncJavaScript("""
+                        const button = document.querySelector('nav.outcomes > button');
+                        if (!button) return false;
+                        button.click();
+                        return true;
+                        """, contentWorld: .page)
+                        if clicked as? Bool == true { return }
+                    }
+                    try? await Task.sleep(for: .milliseconds(70))
+                }
+                workspace.alert = "The example citation did not appear."
+            }
+        }
+        #endif
         .sheet(isPresented: $showSheet) {
             NavigationStack {
                 sections(showTitle: false)
@@ -156,7 +206,7 @@ struct StudyReader: View {
                                 if let caption = item.caption {
                                     Text(caption).font(.caption.weight(.semibold)).foregroundStyle(Theme.accent)
                                 }
-                                Text(item.title)
+                                Text(mathLabel: item.title)
                                     .font(item.nested ? .footnote : .subheadline.weight(.medium))
                                     .lineLimit(item.nested ? 3 : 2)
                                     .fixedSize(horizontal: false, vertical: true)

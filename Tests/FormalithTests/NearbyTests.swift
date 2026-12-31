@@ -61,6 +61,46 @@ final class NearbyTests: XCTestCase {
         XCTAssertThrowsError(try request.prepare(workspace: workspace, state: state, excluding: [], options: options))
     }
 
+    func testPassageUsesOnlyThePairedHostsAdvertisedModels() throws {
+        let saved = Saved(record: record, revision: request.revision, date: Date(), author: "Human")
+        var state = LibraryState()
+        state.current[record.id] = saved
+        let options = AgentOptions(model: "reading", effort: "medium")
+        let selected = HostModel(id: "gpt-6-luna", effort: "max")
+        var message = request
+        message.model = selected
+        let wire = try Codec.decode(NearbyQuestion.self, Codec.encode(message))
+        XCTAssertThrowsError(try wire.prepare(workspace: workspace, state: state, excluding: [], options: options))
+        let stale = [HostModel(id: selected.id, effort: "low")]
+        XCTAssertThrowsError(try wire.prepare(workspace: workspace, state: state, excluding: [], options: options, allowedModels: stale))
+        let response = try wire.prepare(workspace: workspace, state: state, excluding: [], options: options, allowedModels: [selected])
+        XCTAssertEqual(response.request.model, selected.id)
+        XCTAssertEqual(response.request.effort, selected.effort)
+        XCTAssertEqual(response.request.input, [.text(message.passage), .text(question)])
+        XCTAssertTrue(response.request.tools.isEmpty)
+    }
+
+    func testResumeSavedPassageOnlyWhenItsContentsAndDrawingStillMatch() throws {
+        let origin = Reference(record: record.id, revision: request.revision, quote: "Original wording.")
+        let sketch = Reference(record: UUID(), revision: "ink")
+        let first = Turn(mode: .discuss, question: question, passage: origin, status: .finished,
+                         chatID: UUID(), sketch: sketch, submittedExcerpt: request.passage)
+        let saved = try Codec.decode(Turn.self, Codec.encode(first))
+        var retry = first
+        retry.id = UUID()
+        XCTAssertEqual(retry.resumingDraft(saved).id, first.id)
+        XCTAssertEqual(retry.resumingDraft(saved).passage, origin)
+        XCTAssertEqual(retry.resumingDraft(saved).submittedExcerpt, request.passage)
+        retry.sketch = nil
+        XCTAssertEqual(retry.resumingDraft(saved).id, retry.id)
+        retry.sketch = sketch
+        retry.submittedExcerpt = "Edited wording"
+        XCTAssertEqual(retry.resumingDraft(saved).id, retry.id)
+        retry.submittedExcerpt = request.passage
+        retry.chatID = UUID()
+        XCTAssertEqual(retry.resumingDraft(saved).id, retry.id)
+    }
+
     func testSavedExchangeDistinguishesEditedTextFromItsSource() throws {
         let original = Reference(record: record.id, revision: request.revision, quote: "Original wording.")
         let reply = NearbyReply(answer: "Use the fibers.", model: "fixture", effort: "low")

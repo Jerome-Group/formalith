@@ -1,0 +1,276 @@
+import SwiftUI
+
+struct ChatDraft: View {
+    @Environment(MobileWorkspace.self) private var workspace
+    @Environment(ReadingPath.self) private var path
+    @Environment(\.dismiss) private var dismiss
+    let draft: RecordDraft
+    @State private var question = ""
+    @State private var mode = TutorMode.discuss
+    @State private var global = false
+    @State private var sketch: Saved?
+    @State private var drawing: SketchDraft?
+    @State private var failure: String?
+    @State private var discard = false
+    @FocusState private var writing: Bool
+    @State private var request: Task<Void, Never>?
+    @State private var progress = WorkProgress()
+    @State private var fullAccess = true
+    @State private var committed: Saved?
+    @State private var initial = false
+    @State private var pairing = false
+    @State private var direct = false
+    @State private var source: Reference?
+    @State private var excerpt: String?
+    private var usingPlan: Bool { direct && !global }
+
+    private var continuing: Bool { draft.base != nil }
+    private var prior: Saved? {
+        if let committed { return committed }
+        if continuing { return workspace.state.current[draft.record.id] }
+        if global { return workspace.state.records(.conversation).first { $0.record.content.conversation?.workspace == true } }
+        return nil
+    }
+    private var suggestion: String? {
+        question.isEmpty && sketch == nil && request == nil ? prior?.record.content.conversation?.turns.last?.nextQuestions?.draft : nil
+    }
+    private var hosted: Bool { workspace.services?.model != nil }
+    private var answering: Bool {
+        prior.map { workspace.link.directory?.answering?.contains($0.id) == true } ?? false
+    }
+    private var disabled: Bool { workspace.busy || question.nonempty == nil || request != nil || answering }
+
+    private var scope: Saved? { draft.record.goals.first.flatMap { workspace.state.current[$0] } }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let drawing {
+                    MobileSketchPad(draft: drawing, label: "Attach") { saved in
+                        if let saved { sketch = saved }
+                        self.drawing = nil
+                    }.id(drawing.id)
+                } else {
+                    Page(maxWidth: 720) {
+                        if continuing {
+                            Label(MathLabel.plain(draft.record.title), systemImage: "bubble.left.and.bubble.right")
+                                .font(.headline).foregroundStyle(Theme.accent)
+                        } else if let scope {
+                            Label(MathLabel.plain(scope.record.displayTitle), systemImage: "scope").foregroundStyle(Theme.accent)
+                        } else {
+                            Picker("Destination", selection: $global) {
+                                Text("New chat").tag(false)
+                                Text("Workspace chat").tag(true)
+                            }.pickerStyle(.segmented).disabled(committed != nil || request != nil)
+                        }
+                        Text(continuing ? "Continue the conversation" : global ? "What needs doing in \(workspace.folder?.name ?? "this workspace")?" : "What would you like to understand?")
+                            .font(.system(.title2, design: .serif, weight: .semibold))
+                        Panel {
+                            if let excerpt {
+                                DisclosureGroup("Attached passage") {
+                                    MathText(excerpt)
+                                    Button("Remove passage", role: .destructive) { self.excerpt = nil; source = nil }
+                                }
+                            }
+                            if let sketch, let page = sketch.record.content.note?.sketch {
+                                HStack {
+                                    MobileSketchImage(sketch: page).frame(maxHeight: 145)
+                                    Button("Remove drawing", systemImage: "xmark.circle") { self.sketch = nil }
+                                        .labelStyle(.iconOnly)
+                                }
+                            }
+                            TextField("Write a question or instruction…", text: $question, axis: .vertical)
+                                .lineLimit(4...10).focused($writing)
+                                .onKeyPress(.tab) {
+                                    guard let suggestion else { return .ignored }
+                                    question = suggestion
+                                    return .handled
+                                }
+                            if let suggestion {
+                                Button { question = suggestion; writing = true } label: {
+                                    Label(MathLabel.plain(suggestion), systemImage: "arrow.right.to.line")
+                                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                                }.font(.subheadline).foregroundStyle(Theme.secondary)
+                            }
+                            HStack {
+                                DictationButton(draft: $question) { writing = true }.labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
+                                Button(sketch == nil ? "Draw" : "Edit drawing", systemImage: "pencil.tip.crop.circle", action: draw)
+                                    .frame(minHeight: 44)
+                                Spacer()
+                                Picker("Mode", selection: $mode) {
+                                    ForEach(TutorMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                                }.labelsHidden()
+                            }.font(.subheadline)
+                            if !global {
+                                Divider()
+                                PlanControls(direct: $direct)
+                            }
+                            if hosted && !usingPlan {
+                                if global { Divider() }
+                                ViewThatFits(in: .horizontal) {
+                                    HStack { modelControls }
+                                    VStack(alignment: .leading, spacing: 12) { modelControls }
+                                }
+                            }
+                        }.disabled(request != nil)
+                        if let request {
+                            HStack {
+                                ProgressView().controlSize(.small)
+                                Text(progress.model ?? progress.phase).font(.subheadline)
+                                Spacer()
+                                Button("Stop", role: .cancel) { request.cancel() }
+                            }
+                            if progress.answer.nonempty != nil { Panel { MathText(progress.answer) } }
+                        } else {
+                            controls
+                        }
+                        if let failure { Text(failure).foregroundStyle(Theme.warning) }
+                    }.scrollDismissesKeyboard(.interactively)
+                }
+            }
+            .navigationTitle(continuing ? "Reply" : "New question")
+            .interactiveDismissDisabled(request != nil || question.nonempty != nil || drawing != nil)
+            .sheet(isPresented: $pairing) { PairMac(fromHome: false).environment(workspace) }
+            .task {
+                guard !initial else { return }
+                initial = true
+                global = draft.record.content.conversation?.workspace == true
+                mode = draft.record.content.conversation?.mode ?? .discuss
+                if !global && workspace.plan.connected && (!hosted || prior?.record.content.conversation?.turns.last?.provider.hasPrefix("ChatGPT · ") == true) {
+                    direct = true
+                }
+                if let prefill = draft.prefill { question = prefill }
+                else if continuing, let last = draft.record.content.conversation?.turns.last, last.isSavedQuestion {
+                    mode = last.mode
+                    question = last.question
+                    source = last.passage
+                    excerpt = last.submittedExcerpt
+                    if let image = last.sketch {
+                        do { sketch = try await workspace.disk.exact(image) }
+                        catch { failure = "The saved drawing is unavailable. Reattach it before sending." }
+                    }
+                }
+            }
+            .toolbar(drawing == nil ? .visible : .hidden, for: .navigationBar)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if drawing == nil {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Close", systemImage: "xmark") {
+                            if question.trimmed.isEmpty || committed?.record.content.conversation?.turns.last?.question == question {
+                                dismiss()
+                            } else { discard = true }
+                        }.keyboardShortcut(.cancelAction).disabled(workspace.busy || request != nil)
+                    }
+                }
+            }
+            .confirmationDialog("Discard the draft?", isPresented: $discard, titleVisibility: .visible) {
+                Button("Discard", role: .destructive) { dismiss() }
+            }
+        }
+    }
+
+    private func draw() {
+        writing = false
+        if let sketch {
+            Task {
+                do { drawing = try await workspace.disk.drawing(for: sketch) }
+                catch { failure = error.localizedDescription }
+            }
+        } else { drawing = workspace.newDrawing(goal: scope?.id, origin: scope?.ref) }
+    }
+
+    @ViewBuilder private var modelControls: some View {
+        HostModelMenu(link: workspace.link)
+        Spacer(minLength: 0)
+        if workspace.services?.fullAccess == true {
+            Menu {
+                Button("Full access") { fullAccess = true }
+                Button("Scoped") { fullAccess = false }
+            } label: {
+                Label(fullAccess ? "Full access" : "Scoped", systemImage: fullAccess ? "lock.open" : "lock")
+            }
+        } else { Label("Scoped", systemImage: "lock").foregroundStyle(Theme.secondary) }
+    }
+
+    @ViewBuilder private var controls: some View {
+        if answering { Subtitle("The Mac is already answering in this chat. Your draft stays here.") }
+        else if usingPlan {
+            HStack {
+                Button("Save for later") { submit(send: false) }
+                Spacer()
+                Button(workspace.plan.limitReached ? "Try again" : "Send", systemImage: "arrow.up") { submit(send: true) }
+                    .buttonStyle(ActionStyle(.primary)).keyboardShortcut(.return, modifiers: .command)
+                    .disabled(workspace.plan.choice == nil || workspace.plan.working)
+            }.disabled(disabled)
+        } else if hosted {
+            Subtitle("Uses Codex on \(workspace.link.name). " + (workspace.services?.review == true
+                     ? "Changes go to Review. " : "") + "Code runs require approval on that Mac.")
+            HStack {
+                Button("Save for later") { submit(send: false) }
+                Spacer()
+                Button("Send", systemImage: "arrow.up") { submit(send: true) }.buttonStyle(ActionStyle(.primary))
+                    .keyboardShortcut(.return, modifiers: .command)
+            }.disabled(disabled)
+        } else {
+            Subtitle(workspace.fromMac
+                    ? "Save here now. Your question syncs when the Mac reconnects. Sending is always your choice."
+                    : "Save a question on this device, or connect to a Mac to send it through Codex.")
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 15) { offlineActions }
+                VStack(alignment: .leading, spacing: 12) { offlineActions }
+            }
+        }
+    }
+
+    @ViewBuilder private var offlineActions: some View {
+        Button("Save question") { submit(send: false) }.buttonStyle(ActionStyle(.primary)).disabled(disabled)
+        Button(workspace.link.paired ? "Devices" : "Connect to Mac", systemImage: "desktopcomputer") { pairing = true }
+    }
+
+    private func submit(send: Bool) {
+        guard !disabled, let text = question.nonempty else { return }
+        writing = false
+        failure = nil
+        progress = WorkProgress()
+        let previous = prior
+        let selection = send && usingPlan ? workspace.plan.choice : nil
+        guard !send || !usingPlan || selection != nil else { failure = PlanError.credentials.localizedDescription; return }
+        if continuing && committed == nil && draft.base != previous?.revision {
+            failure = "This chat changed. Check the latest messages before replying."
+            return
+        }
+        var record = previous?.record ?? draft.record
+        if previous == nil {
+            record.title = global ? "Workspace chat" : Dialogue.initialTitle(text)
+            record.content = .conversation(Dialogue(workspace: global ? true : nil, mode: mode))
+        }
+        let turn = Turn(mode: mode, question: text, passage: source, status: .finished, chatID: record.id,
+                        sketch: sketch?.ref, submittedExcerpt: excerpt)
+            .resumingDraft(record.content.conversation?.turns.last)
+        request = Task {
+            defer { request = nil }
+            do {
+                let saved = try await workspace.saveQuestion(record, base: previous?.revision, question: turn)
+                committed = saved
+                let final: Saved
+                if let selection {
+                    final = try await workspace.submitDirect(turn, in: saved, using: selection, progress: progress)
+                } else if send {
+                    final = try await workspace.submit(turn, in: saved, fullAccess: fullAccess, progress: progress)
+                } else { final = saved }
+                dismiss()
+                if path.pages.last != .record(final.id) { path.pages.append(.record(final.id)) }
+            } catch {
+                if committed != nil, let current = workspace.state.current[record.id],
+                   current.record.content.conversation?.turns.contains(where: { $0.id == turn.id && !$0.isSavedQuestion }) == true {
+                    dismiss()
+                    if path.pages.last != .record(current.id) { path.pages.append(.record(current.id)) }
+                } else {
+                    let saved = committed == nil ? "" : "Question saved. "
+                    failure = saved + (Task.isCancelled ? "Stopped." : error.localizedDescription)
+                }
+            }
+        }
+    }
+}

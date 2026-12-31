@@ -46,7 +46,8 @@ extension MacHost {
                         return HostResult.nearby(.calculation(result))
                     case .question(let question):
                         let response = try question.prepare(workspace: target.id, state: target.read(),
-                                                            excluding: exclusions(), options: options)
+                                                            excluding: exclusions(), options: options,
+                                                            allowedModels: services.choices)
                         let answer = try await response.complete(timeout: .seconds(85), maxBytes: 12_000)
                         let reply = NearbyReply(answer: answer.text, model: answer.execution.model,
                                                 effort: answer.execution.effort, usage: UsageTotals(answer.usage),

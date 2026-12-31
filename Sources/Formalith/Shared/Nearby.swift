@@ -13,6 +13,7 @@ struct NearbyQuestion: Codable, Equatable, Sendable {
     let passage: String
     let question: String
     var sketchPNG: Data?
+    var model: HostModel?
 
     func exchange(_ reply: NearbyReply, in chat: UUID, origin: Reference, sketch: Reference? = nil) throws -> Turn {
         guard record == origin.record, revision == origin.revision else { throw NearbyFailure.unavailable }

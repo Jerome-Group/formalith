@@ -375,6 +375,16 @@ private struct MathWeb: UIViewRepresentable {
               Array(values.prefix(4)) as? [Int] == [3, 0, 1, 3], values[4] as? String == "Proof of the claim." else {
             throw Problem.message("A mathematical heading, question, statement or aligned proof was lost: \(String(describing: typeset))")
         }
+        let prompt = try await web.callAsyncJavaScript(#"""
+        formalithRender([{label:"Question 1",question:"Why start with $3^4-1$?",text:"Count the nonzero vectors."}],
+                        16, null, {reader:true});
+        await document.fonts.ready;
+        const header = document.querySelector(".question:not([open]) .prompt");
+        const formula = header.querySelector(".katex-html");
+        const box = header.getBoundingClientRect(), ink = formula.getBoundingClientRect();
+        return box.height >= 17 && ink.height > 0 && ink.top >= box.top - 2 && ink.bottom <= box.bottom + 2;
+        """#, contentWorld: .page)
+        guard prompt as? Bool == true else { throw Problem.message("The collapsed question clipped a typeset exponent.") }
         let navigation = try await web.callAsyncJavaScript(#"""
         const content = ["## 1. The map", "## 2. The fiber", "## 3. Count"].map(
             name => name + "\n\n" + "Partition into cosets. ".repeat(20)).join("\n\n");
@@ -480,6 +490,25 @@ private struct MathWeb: UIViewRepresentable {
         var ready = false
         private let logger = Logger(subsystem: "org.formalith.Mobile", category: "Math")
 
+        #if DEBUG && targetEnvironment(simulator)
+        private var reviewingSymbol = false
+
+        private func reviewSymbol(in web: WKWebView) {
+            let args = ProcessInfo.processInfo.arguments
+            guard !reviewingSymbol, args.contains("--formalith-demo"), args.contains("--formalith-symbol") else { return }
+            reviewingSymbol = true
+            Task { @MainActor [weak web] in
+                guard let web else { return }
+                _ = try? await web.callAsyncJavaScript("""
+                await document.fonts.ready;
+                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                const symbol = document.querySelector('[data-notation="is an element of"]');
+                if (symbol) symbol.click();
+                """, contentWorld: .page)
+            }
+        }
+        #endif
+
         func render(_ web: WKWebView) {
             guard ready, let data = try? JSONEncoder().encode(parts),
                   let source = String(data: data, encoding: .utf8) else { return }
@@ -502,6 +531,9 @@ private struct MathWeb: UIViewRepresentable {
                 switch result {
                 case .success(let value):
                     if self?.article == nil, let measured = value as? NSNumber { self?.measure(measured) }
+                    #if DEBUG && targetEnvironment(simulator)
+                    self?.reviewSymbol(in: web)
+                    #endif
                 case .failure(let error):
                     self?.logger.error("Offline renderer failed: \(error.localizedDescription, privacy: .public)")
                     self?.failed?.wrappedValue = true

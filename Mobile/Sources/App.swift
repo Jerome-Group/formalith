@@ -139,6 +139,7 @@ final class ReadingPath {
     var pages = [Destination]()
     var showNavigator = false
     var excerpt: ReadingExcerpt?
+    var newConversation: RecordDraft?
 
     func practice(_ id: UUID, from page: Reference) {
         if pages.dropLast().last == .record(id) {
@@ -167,6 +168,7 @@ struct RecordDraft: Identifiable {
     var record: Record
     var base: String?
     var heads: [String]?
+    var prefill: String?
 }
 
 @main
@@ -251,7 +253,6 @@ struct Workbench: View {
                 }
             }
         }
-        .environment(path)
         .onChange(of: path.pages) { _, destinations in
             let reading = destinations.contains { route in
                 switch route {
@@ -272,6 +273,20 @@ struct Workbench: View {
             shelf = .overview
             column = .detail
             path.pages.removeAll()
+            #if DEBUG
+            let args = ProcessInfo.processInfo.arguments
+            if args.contains("--formalith-demo"), let item = workspace.state.records(.note).first {
+                switch args.last {
+                case "--formalith-new-chat", "--formalith-plan-chat": beginRecord(.conversation)
+                case "--formalith-chat":
+                    if let chat = workspace.state.records(.conversation).first { path.pages = [.record(chat.id)] }
+                case "--formalith-compose", "--formalith-symbol", "--formalith-plan-ask", "--formalith-ink-question":
+                    let passage = item.record.content.note?.blocks.prefix(3).map(\.markdown).joined(separator: "\n\n") ?? item.record.text
+                    path.excerpt = ReadingExcerpt(item, text: passage)
+                default: break
+                }
+            }
+            #endif
         }
         .onChange(of: phase) { _, value in
             if value == .background { workspace.link.suspend() }
@@ -300,7 +315,8 @@ struct Workbench: View {
                 if let saved, draft.base == nil { path.pages.append(.record(saved.id)) }
             }.environment(workspace)
         }
-        .sheet(item: $path.excerpt) { AskOnMac(excerpt: $0) }
+        .fullScreenCover(item: $path.excerpt) { AskOnMac(excerpt: $0) }
+        .fullScreenCover(item: $path.newConversation) { ChatDraft(draft: $0) }
         .sheet(isPresented: $path.showNavigator) {
             JumpList { destination in
                 path.showNavigator = false
@@ -349,12 +365,14 @@ struct Workbench: View {
                 }
             }
         }
+        .environment(path)
     }
 
     private func beginRecord(_ kind: Kind, goal: UUID? = nil) {
         do {
             let record = try Record.make(kind: kind, title: "", goal: goal)
-            draft = RecordDraft(record: record)
+            if kind == .conversation { path.newConversation = RecordDraft(record: record) }
+            else { draft = RecordDraft(record: record) }
         } catch {
             workspace.alert = error.localizedDescription
         }
