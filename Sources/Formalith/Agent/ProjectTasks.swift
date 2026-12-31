@@ -77,9 +77,7 @@ extension WorkspaceTools {
             let saved = try await publish(record, target: item.ref, reason: reason, role: "bibliography")
             return describe(saved) + "\nCitation key: " + key
         case "lean_goals", "run_project":
-            let code = project.files.keys.sorted().map { name in
-                "\(name)\n" + (project.files[name]?.text ?? "[Binary attachment]")
-            }.joined(separator: "\n\n")
+            let code = project.reviewSource
             try await require("Run \(project.language.rawValue)", item: item, path: project.root, reason: reason,
                               covered: editable, code: code)
             try check()

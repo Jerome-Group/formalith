@@ -8,6 +8,7 @@ final class MacLink {
         var credential: String
         var name: String
         var cached: [HostedSpace] = []
+        var model: HostModel?
     }
 
     private let store: DeviceStore
@@ -32,6 +33,24 @@ final class MacLink {
         self.store = store
         self.root = root
         self.loopback = loopback
+    }
+
+    var services: HostServices? {
+        guard let selected, includes(selected), directory?.workspaces.contains(where: { $0.id == selected }) == true else { return nil }
+        return directory?.services
+    }
+
+    var override: HostModel? {
+        guard let chosen = saved?.model, services?.choices.contains(chosen) == true else { return nil }
+        return chosen
+    }
+
+    var model: HostModel? { override ?? services?.model }
+
+    func choose(_ model: HostModel?) {
+        guard var bookmark = saved else { return }
+        bookmark.model = model
+        do { try store.save(bookmark); saved = bookmark } catch { problem = error.localizedDescription }
     }
 
     var paired: Bool { saved != nil }

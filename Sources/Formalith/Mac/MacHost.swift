@@ -1,6 +1,7 @@
 import Combine
 import Foundation
 import Network
+import Providers
 import Vault
 
 @MainActor
@@ -22,6 +23,7 @@ final class MacHost: ObservableObject {
     private struct Book: Codable {
         let id: UUID
         var paused = false
+        var sharingTools: Bool?
         var devices: [Device] = []
         var shares: [Share] = []
         var pendingCreation: Share?
@@ -42,9 +44,22 @@ final class MacHost: ObservableObject {
     var devices: [Device] { book.devices }
     var shares: [Share] { book.shares }
     var paused: Bool { book.paused }
+    var allowsWork: Bool { book.sharingTools ?? true }
     var hosting: Bool { !listeners.isEmpty }
     var hostID: UUID { book.id }
     var mergePolicy: @MainActor @Sendable () -> DeviceMergePolicy = { DeviceMergePolicy(.load()) }
+    var options: @Sendable () -> AgentOptions = { AgentOptions.load() }
+    var catalog: () -> [ProviderModel] = { [] }
+    var exclusions: () -> Set<UUID> = { [] }
+    var preferences: StudyPreferences?
+    var approve: (Addition) async -> Bool = { _ in false }
+    var answer: (Library, Question, AgentHooks) async throws -> Answer = { library, question, hooks in
+        try await Session(library: library, hooks: hooks).ask(question)
+    }
+    var active: [UUID: HostJob] = [:]
+    var canStart: (HostWork) -> Bool = { _ in true }
+    var onStart: ((HostJob) -> Void)?
+    var onFinish: ((HostJob) -> Void)?
     var onCreation: ((URL) -> Void)?
     var activeWriter: ((Library) throws -> Writer?)?
     var onChange: ((Library) async -> Void)?
@@ -132,6 +147,11 @@ final class MacHost: ObservableObject {
         endInvitation()
         for listener in listeners.values { listener.stop() }
         listeners.removeAll()
+    }
+
+    func setAllowsWork(_ value: Bool) throws {
+        try update { $0.sharingTools = value }
+        if !value { for task in active.values { task.cancel() } }
     }
 
     func setPaused(_ paused: Bool) throws {
@@ -268,7 +288,8 @@ final class MacHost: ObservableObject {
     }
 
     private var listing: HostDirectory {
-        HostDirectory(name: name, workspaces: shares.map(\.space), cursor: cursor)
+        HostDirectory(name: name, workspaces: shares.map(\.space), cursor: cursor, services: services,
+                      answering: active.values.compactMap(\.chat).sorted { $0.uuidString < $1.uuidString })
     }
 
     func acquire(_ library: Library) throws -> Writer {
@@ -280,6 +301,11 @@ final class MacHost: ObservableObject {
         let reply: HostReply
         switch request {
         case .pair: throw HostFailure.ticket
+        case .cancel(let id):
+            active.values.first { $0.client == client && $0.id == id }?.cancel()
+            reply = .unchanged
+        case .work(let work):
+            reply = try await .result(execute(work, from: client, over: connection))
         case .list: reply = .directory(listing)
         case .follow: return try await follow(connection)
         case .sync(let id, let stamp):

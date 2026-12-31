@@ -24,6 +24,206 @@ final class MacHostTests: XCTestCase {
         return try await HostClient.pair(text, kind: kind, loopback: true)
     }
 
+    func testPairedQuestionsNeverExpandScopeOrRetryTools() async throws {
+        let service = host()
+        defer { service.stop() }
+        let mac = try Library(directory.appendingPathComponent("Host"), create: true)
+        try service.share(mac)
+        let restricted = UUID()
+        service.exclusions = { [restricted] }
+        service.options = { AgentOptions(access: .scoped, model: "Chosen", reviewChanges: true) }
+        var asks = 0
+        service.answer = { library, question, hooks in
+            asks += 1
+            XCTAssertEqual(library.id, mac.id)
+            XCTAssertEqual(question.options.access, .scoped)
+            XCTAssertEqual(question.options.model, "Chosen")
+            XCTAssertTrue(question.options.reviewChanges)
+            XCTAssertTrue(question.excluded.contains(restricted))
+            try await hooks.prepare()
+            await hooks.progress("Thinking")
+            await hooks.delta("Group action")
+            let chat = try library.get(question.chat)
+            var entry = chat.record
+            let turn = Turn(id: question.id, mode: question.mode, question: question.text, answer: "Group action", status: .finished)
+            entry.content = .conversation(Dialogue(turns: [turn]))
+            let saved = try library.save(entry, base: chat.revision)
+            await hooks.changed(saved)
+            return Answer(conversation: saved, turn: turn)
+        }
+        let client = MacLink(store: .memory(), root: directory.appendingPathComponent("iPhone"), loopback: true)
+        defer { client.suspend() }
+        try await client.pair(service.invite().code, as: .iPhone)
+        let item = try XCTUnwrap(client.spaces.first)
+        XCTAssertEqual(client.directory?.services?.model?.id, "Chosen")
+        XCTAssertEqual(client.directory?.services?.fullAccess, false)
+        let local = try await client.open(item)
+        client.select(item.id)
+        let interrupted = Turn(mode: .teach, question: "Interrupted before closing.", status: .started)
+        let chat = try Library(local).save(Record(title: "Orbits", content: .conversation(Dialogue(turns: [interrupted]))))
+        var prompt = HostQuestion(chat: chat.id, base: chat.revision, text: "Why?", mode: .teach, fullAccess: true)
+        let work = HostWork(workspace: item.id, action: .ask(prompt))
+        let events = EventLog()
+        service.canStart = { $0.chat != chat.id }
+        do {
+            _ = try await client.perform(work)
+            XCTFail("Sent a second question while the Mac was still answering")
+        } catch { XCTAssertEqual(error as? HostFailure, .busy) }
+        XCTAssertEqual(asks, 0)
+        service.canStart = { _ in true }
+        let reply = try await client.perform(work) { await events.observe($0) }
+        let progress = await events.values
+        XCTAssertEqual(progress, ["Thinking", "Group action"])
+        XCTAssertEqual(reply.record.content.conversation?.turns.first?.id, work.id)
+        XCTAssertEqual(try mac.get(chat.id), reply)
+        XCTAssertEqual(asks, 1)
+        do {
+            _ = try await client.perform(work)
+            XCTFail("Repeated an earlier submission")
+        } catch { XCTAssertEqual(error as? HostFailure, .stale) }
+        prompt.base = reply.revision
+        prompt.model = HostModel(id: "Not in catalog")
+        do {
+            _ = try await client.perform(HostWork(workspace: item.id, action: .ask(prompt)))
+            XCTFail("Selected an unavailable model")
+        } catch { XCTAssertEqual(error as? HostFailure, .account) }
+        try service.setAllowsWork(false)
+        do {
+            _ = try await client.perform(work)
+            XCTFail("Used a disabled service")
+        } catch { XCTAssertEqual(error as? HostFailure, .declined) }
+        XCTAssertEqual(asks, 1)
+        try await client.sync(item.id)
+    }
+
+    private actor EventLog {
+        var values: [String] = []
+        func observe(_ event: HostEvent) {
+            switch event {
+            case .progress(let message), .delta(let message): values.append(message)
+            case .model(let model): values.append(model.label)
+            }
+        }
+    }
+
+    func testHostRunsOnlyTheCodeTheOwnerReviewedAndReturnsAReceipt() async throws {
+        let service = host()
+        defer { service.stop() }
+        let mac = try Library(directory.appendingPathComponent("Host"), create: true)
+        try service.share(mac)
+        let project = Project.starter(.script, title: "Example")
+        let saved = try mac.save(Record(title: "Example", content: .project(project)))
+        let client = try await join(service)
+        let step = HostProject(item: saved.id, revision: saved.revision)
+        let job = HostWork(workspace: mac.id, action: .execute(step))
+        do {
+            _ = try await client.perform(job)
+            XCTFail("Ran without consent")
+        } catch { XCTAssertEqual(error as? HostFailure, .declined) }
+        service.approve = { addition in
+            XCTAssertEqual(addition.code, project.reviewSource)
+            XCTAssertEqual(addition.grant.revision, saved.revision)
+            var copy = saved.record
+            copy.title = "Renamed"
+            do { _ = try mac.save(copy, base: saved.revision) } catch { XCTFail(error.localizedDescription) }
+            return true
+        }
+        do {
+            _ = try await client.perform(job)
+            XCTFail("Ran a newer version")
+        } catch { XCTAssertEqual(error as? HostFailure, .stale) }
+        XCTAssertTrue(try mac.read().records(.result).isEmpty)
+        guard ProcessInfo.processInfo.environment["FORMALITH_TEST_PYTHON"] != nil else { return }
+        service.approve = { _ in true }
+        let item = try mac.get(saved.id)
+        let accepted = HostProject(item: item.id, revision: item.revision)
+        let repeatable = HostWork(workspace: mac.id, action: .execute(accepted))
+        let reply = try await client.perform(repeatable)
+        guard case .saved(let id, let revision) = reply else { return XCTFail("No result") }
+        let outcome = try mac.get(id)
+        XCTAssertEqual(outcome.revision, revision)
+        guard case .result(let result) = outcome.record.content else { return XCTFail("Wrong receipt") }
+        XCTAssertEqual(result.state, .completed, result.output.clipped(60))
+        service.approve = { _ in XCTFail("Should reuse the completed receipt"); return false }
+        let again = try await client.perform(repeatable)
+        guard case .saved(let priorID, let priorRevision) = again else { return XCTFail("Missing replay receipt") }
+        XCTAssertEqual(priorID, id)
+        XCTAssertEqual(priorRevision, revision)
+        XCTAssertEqual(try mac.history(id).count, 2)
+        XCTAssertEqual(try mac.read().records(.result).count, 1)
+        let assistant = MacAssistant.host(client, mac.id)
+        let calculation = try await assistant.calculate(.evaluate("integrate(x^2, (x, 0, 1))"))
+        guard case .computed(let answer) = calculation else { return XCTFail("No integral") }
+        XCTAssertEqual(answer.value, "1/3")
+    }
+
+    func testInterruptedRunReportsItsReservationAndRefusesChangedWorkAfterReopening() async throws {
+        let url = directory.appendingPathComponent("Interrupted")
+        let mac = try Library(url, create: true)
+        let request = RunReceipt(id: UUID(), signature: "python-v1")
+        let start = ResultRecord(source: "print(1)", action: "Python", state: .incomplete, runRequest: request.signature)
+        let pending = try mac.save(Record(id: request.id, title: "Counting", content: .result(start)),
+                                   author: "Tool", operation: request.id)
+        let reopened = try Library(url)
+        let saved = try await request.perform(in: reopened, target: nil, source: start.source, action: start.action) { _ in
+            XCTFail("An interrupted run must not run twice")
+            throw CancellationError()
+        }
+        XCTAssertEqual(saved.revision, pending.revision)
+        XCTAssertThrowsError(try RunReceipt(id: request.id, signature: "python-v2").previous(in: reopened))
+        XCTAssertEqual(try reopened.history(request.id).count, 1)
+    }
+
+    func testLiveCodexAnswerOnHostArrivesWithItsUsageAndRevision() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["FORMALITH_CODEX_LIVE_TEST"] == "1")
+        let service = host()
+        defer { service.stop() }
+        service.options = { AgentOptions(access: .scoped, model: "gpt-6-luna", effort: "max") }
+        let mac = try Library(directory.appendingPathComponent("Host"), create: true)
+        try service.share(mac)
+        let tablet = MacLink(store: .memory(), root: directory.appendingPathComponent("Tablet"), loopback: true)
+        defer { tablet.suspend() }
+        try await tablet.pair(service.invite().code, as: .iPad)
+        let space = try XCTUnwrap(tablet.spaces.first)
+        let url = try await tablet.open(space)
+        tablet.select(space.id)
+        let local = try Library(url)
+        var record = Record(title: "Permutations", content: .conversation(Dialogue()))
+        let excerpt = "S_4 acts on subsets of size two."
+        let block = Block(text: excerpt + " Compare this with the action on ordered pairs.")
+        let note = try local.save(Record(title: "Actions", content: .note(Note(blocks: [block]))))
+        let question = Turn(mode: .teach,
+                            question: "For the action in the attached passage, what is the size of the stabilizer of {1,2}? Use orbit-stabilizer and check directly in under 80 words. No tools.",
+                            passage: note.reference(block: block.id), status: .finished, chatID: record.id, submittedExcerpt: excerpt)
+        var dialogue = Dialogue()
+        dialogue.turns.append(question)
+        record.content = .conversation(dialogue)
+        let chat = try local.save(record)
+        let persisted = try XCTUnwrap(chat.record.content.conversation?.turns.first)
+        XCTAssertTrue(persisted.matchesDraft(question))
+        var other = question
+        other.question += " Changed"
+        XCTAssertFalse(persisted.matchesDraft(other))
+        let prompt = HostQuestion(chat: chat.id, base: chat.revision, text: question.question, mode: .teach,
+                                  selection: question.passage, draft: question.id)
+        let log = EventLog()
+        let work = HostWork(id: question.id, workspace: space.id, action: .ask(prompt))
+        let answer = try await tablet.perform(work) { await log.observe($0) }
+        let observed = await log.values
+        XCTAssertTrue(observed.contains(where: { $0.contains("gpt-6-luna") }))
+        XCTAssertEqual(answer.record.content.conversation?.turns.map(\.id), [question.id])
+        XCTAssertEqual(chat.record.content.conversation?.turns.first?.isSavedQuestion, true)
+        let turn = try XCTUnwrap(answer.record.content.conversation?.turns.first)
+        XCTAssertEqual(turn.id, work.id)
+        XCTAssertEqual(turn.passage, question.passage)
+        XCTAssertEqual(turn.submittedExcerpt, excerpt)
+        XCTAssertEqual(turn.status, .finished)
+        XCTAssertTrue(turn.answer.contains("4") || turn.answer.contains("four"))
+        XCTAssertNotNil(turn.usage)
+        XCTAssertEqual(try mac.get(chat.id), answer)
+        XCTAssertEqual(try local.get(chat.id), answer)
+    }
+
     func testPairingKeysSurviveRelaunchOnlyOnThisInstallation() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["FORMALITH_KEYCHAIN_LIVE_TEST"] == "1", "Requires macOS Keychain")
         let suite = "Formalith.ConnectionChecks." + UUID().uuidString
