@@ -107,6 +107,12 @@ extension Library {
         var startingChat: Saved?
         if accept {
             let candidate = try proposal.proposedRecord()
+            if candidate.kind == .conversation {
+                guard let proposed = try vault.proposedMerge(record: candidate.id, heads: proposal.heads),
+                      try Codec.decode(Record.self, proposed.payload) == candidate else {
+                    throw Problem.message("The merged chat differs from its saved messages. Compare the original versions.")
+                }
+            }
             if let fileChat {
                 guard candidate.kind == .goal, let chat = try read().startingChat(for: item), chat.ref == fileChat else {
                     throw Problem.message("The starting chat changed. Reopen the plan and check its location before accepting.")

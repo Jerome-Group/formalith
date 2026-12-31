@@ -892,7 +892,9 @@ struct Proposal: Codable, Hashable, Sendable {
         guard let candidate else { throw Problem.message("The proposed content is unavailable.") }
         let record = try Codec.decode(Record.self, candidate.utf8Data)
         try record.validate()
-        guard record.kind != .proposal, record.kind != .result, record.kind != .conversation,
+        let joinedChat = role == "merge" && turn == nil && heads.count > 1 &&
+            target.map { $0.record == record.id && heads.contains($0.revision) } == true
+        guard record.kind != .proposal, record.kind != .result, record.kind != .conversation || joinedChat,
               target == nil || target?.record == record.id else { throw Problem.message("Mismatched change target.") }
         return record
     }
@@ -1044,6 +1046,21 @@ struct Saved: Identifiable, Hashable, Sendable {
     var date: Date
     var author: String
     var parents: [String] = []
+    static let keptBothAuthor = "Formalith · both versions saved"
+    var keptBothVersions: Bool { author == Self.keptBothAuthor && parents.count > 1 }
+
+    func alternateAnswer(_ received: Turn, id: UUID) -> Record {
+        let source = reference(block: received.id)
+        var turn = received
+        turn.chatID = id
+        turn.usage?.chat = id
+        turn.suggestionUsage?.chat = id
+        if !turn.context.contains(source) { turn.context.append(source) }
+        return Record(id: id, title: "Another answer · " + title,
+                      content: .conversation(Dialogue(origin: source, turns: [turn], mode: turn.mode)),
+                      goals: record.goals, subjects: record.subjects)
+    }
+
     var id: UUID { record.id }
     var ref: Reference { reference() }
     var title: String { record.title }
