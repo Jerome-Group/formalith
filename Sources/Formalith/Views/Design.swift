@@ -8,22 +8,14 @@ enum TextSize {
 }
 
 extension Color {
-    static let jade = adaptive(0x126957, 0x77D7BD)
-    static let parchment = adaptive(0xFCFBF8, 0x202221)
-    static let margin = adaptive(0xF2F3EF, 0x1B1D1D)
-    static let ink = adaptive(0x1F3230, 0xE9EDE7)
-    static let chalk = adaptive(0xEBF3EF, 0x223831)
-    static let rust = adaptive(0xA64622, 0xF19D70)
-    static let rule = adaptive(0xDCDFD9, 0x3D4342)
-    static let lake = adaptive(0x326B8F, 0x8ABDD8)
-
-    private static func adaptive(_ light: Int, _ dark: Int) -> Color {
-        Color(nsColor: NSColor(name: nil) { appearance in
-            let n = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
-            return NSColor(srgbRed: CGFloat(n >> 16) / 255, green: CGFloat(n >> 8 & 255) / 255,
-                           blue: CGFloat(n & 255) / 255, alpha: 1)
-        })
-    }
+    static let jade = Theme.accent
+    static let parchment = Theme.paper
+    static let margin = Theme.sidebar
+    static let ink = Theme.ink
+    static let chalk = Theme.mist
+    static let rust = Theme.warning
+    static let rule = Theme.border
+    static let lake = Theme.blue
 }
 
 extension View {
@@ -32,8 +24,8 @@ extension View {
     }
 
     func tableSurface(_ inset: CGFloat = 12) -> some View {
-        padding(inset).background(Color(nsColor: .textBackgroundColor).opacity(0.62), in: RoundedRectangle(cornerRadius: 9))
-            .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.rule, lineWidth: 0.7))
+        padding(inset).background(Theme.card, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Color.rule.opacity(0.78), lineWidth: 0.8))
     }
 
     func subhead() -> some View {
@@ -87,9 +79,9 @@ struct Glyph: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: name).font(.system(size: 13, weight: active ? .semibold : .regular))
-                .foregroundStyle(active ? Color.jade : Color.primary)
-                .frame(width: 25, height: 25)
-                .background(active ? Color.jade.opacity(0.12) : hover ? Color.secondary.opacity(0.12) : Color.clear,
+                .foregroundStyle(active ? Color.ink : Theme.secondary)
+                .frame(width: 26, height: 26)
+                .background(active || hover ? Theme.control : Color.clear,
                             in: RoundedRectangle(cornerRadius: 6))
                 .contentShape(Rectangle())
         }.buttonStyle(.plain).help(text).accessibilityLabel(text).onHover { hover = $0 }
@@ -148,6 +140,7 @@ struct EntryRow: View {
     let item: Saved
     var detail: String?
     var showDate = false
+    var compact = false
     var action: (() -> Void)?
     @State private var hover = false
 
@@ -158,8 +151,8 @@ struct EntryRow: View {
             HStack(spacing: 10) {
                 Image(systemName: item.kind.symbol).font(.system(size: 14)).foregroundStyle(Color.jade).frame(width: 21)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(item.title).fontWeight(.medium).lineLimit(1)
-                    if let detail = detail?.nonempty { Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+                    Text(mathLabel: compact ? item.record.displayTitle : item.title).fontWeight(.medium).lineLimit(compact ? 2 : 1).help(item.title)
+                    if let detail = detail?.nonempty { Text(mathLabel: detail).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
                 }
                 Spacer(minLength: 4)
                 if item.record.content.note?.draft == true { Badge("Draft", .rust) }
@@ -189,6 +182,7 @@ struct ItemMenu: View {
 }
 
 struct ReferenceButton: View {
+    @Environment(\.inInspector) private var inInspector
     @EnvironmentObject private var desk: Desk
     var ref: Reference
     var title: String?
@@ -204,13 +198,16 @@ struct ReferenceButton: View {
             let moved = location?.sourceDigest != ref.sourceDigest && location != nil
             let link = desk.state.current[ref.record]?.record.content.source?.link(for: ref)
             HStack(spacing: 4) {
-                Button { desk.follow(location ?? ref) } label: {
+                Button { desk.openReference(location ?? ref, fromInspector: inInspector) } label: {
                     let target = moved ? " → \(location?.locator ?? "")" : ""
-                    Label((title ?? desk.state.caption(ref)) + target, systemImage: title == nil ? "arrow.up.left" : "book")
+                    Label(MathLabel.plain((title ?? desk.state.caption(ref)) + target), systemImage: title == nil ? "arrow.up.left" : "book")
                         .font(.callout).lineLimit(2).multilineTextAlignment(.leading)
-                }.buttonStyle(.link).help(title == nil ? (ref.quote.nonempty ?? "Open reference") : desk.state.caption(ref))
+                }.buttonStyle(.link)
+                    .background { ReferenceAnchor(ref: ref, desk: desk) }
+                    .accessibilityHint("Open the reference beside your current work")
+                    .reviewControl("open-reference")
                 if moved {
-                    Glyph("Open original", "clock.arrow.circlepath") { desk.follow(ref) }
+                    Glyph("Open original", "clock.arrow.circlepath") { desk.openReference(ref, fromInspector: inInspector) }
                 } else if let link, link.route == .choose, let item = desk.state.current[ref.record] {
                     Glyph("Compare editions", "rectangle.split.2x1") { desk.panel = .edition(item, link) }
                 }
@@ -218,7 +215,7 @@ struct ReferenceButton: View {
                 .contextMenu {
                     Button("Attach to question") { desk.askAbout(ref) }
                     if let location, location.revision != ref.revision {
-                        Button("Open exact original") { desk.follow(ref) }
+                        Button("Open exact original") { desk.openReference(ref, fromInspector: inInspector) }
                     }
                     if let link, let item = desk.state.current[ref.record] {
                         Button("Compare editions…") { desk.panel = .edition(item, link) }
@@ -256,7 +253,7 @@ struct SectionTitle: View {
     init(_ name: String, _ count: Int? = nil) { self.name = name; self.count = count }
     var body: some View {
         HStack(spacing: 8) {
-            Text(name).font(.system(size: 14, weight: .semibold))
+            Text(mathLabel: name).font(.system(size: 14, weight: .semibold))
             if let count { Text("\(count)").font(.caption).foregroundStyle(.secondary).monospacedDigit() }
         }
     }

@@ -69,3 +69,36 @@ struct ActionStyle: ButtonStyle {
             #endif
     }
 }
+
+struct SourceDisclosureStyle: DisclosureGroupStyle {
+    #if os(macOS)
+    private let height: CGFloat = 28
+    #else
+    private let height: CGFloat = 44
+    #endif
+
+    func makeBody(configuration: Configuration) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button {
+                configuration.isExpanded.toggle()
+            } label: {
+                HStack(spacing: 9) {
+                    Image(systemName: "books.vertical")
+                    configuration.label.fontWeight(.medium)
+                    Spacer()
+                    Image(systemName: configuration.isExpanded ? "chevron.up" : "chevron.down")
+                        .font(.caption.weight(.semibold))
+                }
+                .foregroundStyle(Theme.accent)
+                .frame(maxWidth: .infinity, minHeight: height)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(configuration.isExpanded ? "Expanded" : "Collapsed")
+            #if os(macOS)
+            .reviewControl("source-disclosure")
+            #endif
+            if configuration.isExpanded { configuration.content }
+        }
+    }
+}

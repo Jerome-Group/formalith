@@ -119,7 +119,8 @@ extension Desk {
         if args.values.contains("--map") {
             guard ![.relation, .proposal].contains(item.kind) else { throw Problem.message("Choose a map object.") }
             visit(.map(id), anchor: ref.mapKey == item.ref.mapKey ? nil : ref)
-        } else if ref.page != nil { follow(ref) }
+        } else if args.values.contains("--beside") { openReference(ref) }
+        else if ref.page != nil { follow(ref) }
         else { visit(.item(id), anchor: ref) }
         if args.values.contains("--bookmark"), !navigation.current.shortcuts.contains(where: { $0.sameDestination(as: ref) }) {
             toggleShortcut(ref)

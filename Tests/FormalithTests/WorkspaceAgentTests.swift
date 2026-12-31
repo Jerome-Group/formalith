@@ -259,13 +259,67 @@ final class WorkspaceAgentTests: XCTestCase {
         desk.back()
         XCTAssertEqual(desk.nextContext.selection, second)
         desk.openCitation(InlineLink(text: "See also", label: "Companion", targets: [companion.ref]))
-        desk.selectSection(definition.id, in: note)
-        XCTAssertEqual(desk.location.anchor, companion.ref)
+        XCTAssertEqual(desk.location.anchor, second)
+        XCTAssertEqual(desk.referencePane?.ref, companion.ref)
+        XCTAssertEqual(desk.nextContext.selection, second)
         desk.back()
+        XCTAssertNil(desk.referencePane)
         XCTAssertEqual(desk.location.anchor, second)
         XCTAssertEqual(desk.nextContext.selection, second)
         desk.forward()
-        XCTAssertEqual(desk.nextContext.selection, companion.ref)
+        XCTAssertEqual(desk.referencePane?.ref, companion.ref)
+        XCTAssertEqual(desk.nextContext.selection, second)
+    }
+
+    @MainActor func testReferenceKeepsTheOriginVisibleAndRespectsPinnedPanels() throws {
+        let note = try library.save(Record(title: "Proof", content: .note(Note())))
+        let source = try library.save(Record(title: "Lemma", content: .note(Note())))
+        let desk = Desk()
+        desk.library = library
+        desk.state = try library.read()
+        desk.visit(.item(note.id))
+        desk.viewport = CGSize(width: 1728, height: 1117)
+        XCTAssertTrue(desk.display.inspector)
+        desk.openReference(source.ref)
+        XCTAssertFalse(desk.display.inspector)
+        XCTAssertTrue(desk.display(using: PanelChoices(inspector: true)).inspector)
+        desk.closeReference()
+        XCTAssertTrue(desk.display.inspector)
+        desk.viewport = CGSize(width: 990, height: 746)
+        desk.openCitation(InlineLink(text: "Lemma", label: "Show", targets: [source.ref]), fromInspector: true)
+        XCTAssertTrue(desk.display.inspector)
+        XCTAssertEqual(desk.selected?.id, note.id)
+        desk.back()
+        desk.forward()
+        XCTAssertTrue(desk.display.inspector)
+        XCTAssertEqual(desk.referencePane?.ref, source.ref)
+    }
+
+    @MainActor func testReferenceKeepsChatDraftPinAndEarlierTurnWithoutTakingOver() throws {
+        let reading = try library.save(Record(title: "Pinned", content: .note(Note())))
+        let chat = try library.save(Record(title: "Reading", content: .conversation(Dialogue())))
+        let turn = Turn(mode: .teach, question: "Where?", answer: "Here.", status: .finished)
+        let other = try library.save(Record(title: "Elsewhere", content: .conversation(Dialogue(turns: [turn]))))
+        let target = other.reference(block: turn.id)
+        var edit = other.record
+        edit.content.conversation?.turns = []
+        try library.save(edit, base: other.revision)
+        let desk = Desk()
+        desk.library = library
+        desk.state = try library.read()
+        desk.visit(.item(chat.id))
+        desk.pin(reading.id)
+        desk.composer = "Keep my draft."
+        desk.openCitation(InlineLink(text: "Prior answer", label: "Earlier", targets: [target]))
+        XCTAssertEqual(desk.referencePane?.ref, target)
+        XCTAssertEqual(desk.referencePane?.item.record.content.conversation?.turns.first?.answer, "Here.")
+        XCTAssertEqual(desk.activeChat, chat.id)
+        XCTAssertEqual(desk.selected?.id, chat.id)
+        XCTAssertEqual(desk.composer, "Keep my draft.")
+        desk.closeReference()
+        XCTAssertNil(desk.referencePane)
+        XCTAssertEqual(desk.sideDocument?.id, reading.id)
+        XCTAssertEqual(desk.composer, "Keep my draft.")
     }
 
     func testHintsDoNotTriggerSessionDraftsAndQuestionsKeepCompleteMath() throws {

@@ -64,7 +64,7 @@ private struct CompanionPicker: View {
                             HStack {
                                 Image(systemName: item.kind.symbol).frame(width: 20).foregroundStyle(Color.jade)
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text(item.title).lineLimit(2)
+                                    Text(mathLabel: item.title).lineLimit(2)
                                     Text(item.kind.label + " · " + desk.state.name(item.record.goals.first)).subhead().lineLimit(1)
                                 }
                                 Spacer()
@@ -98,19 +98,21 @@ struct ReadingPanes<Content: View>: View {
     var body: some View {
         GeometryReader { bounds in
             let size = bounds.size
-            let companion = desk.sideDocument
+            let reading = desk.referencePane
+            let companion = reading?.item ?? desk.sideDocument
+            let leading = reading == nil && desk.layout.leading
             let needsRoom = [desk.selected?.kind, companion?.kind].contains(.manuscript)
             let vertical = desk.layout.axis == .rows || size.width < 828 ||
                 (desk.layout.axis == .automatic && size.width < (needsRoom ? 1020 : 922) && size.height >= 710)
             let total = max(0, (vertical ? size.height : size.width) - 6)
             let minimum = min(total * 0.49, vertical ? 284 : 435)
             let drag = vertical ? translation.height : translation.width
-            let sign: Double = desk.layout.leading ? 1 : -1
+            let sign: Double = leading ? 1 : -1
             let share = min(total - minimum, max(minimum, total * desk.layout.fraction + sign * drag))
             let extent = companion == nil ? 0 : share + 6
             let primarySize = CGSize(width: max(0, size.width - (vertical ? 0 : extent)), height: max(0, size.height - (vertical ? extent : 0)))
             let companionSize = CGSize(width: vertical ? size.width : share, height: max(0, (vertical ? share : size.height) - 32))
-            let inset = desk.layout.leading ? extent : 0
+            let inset = leading ? extent : 0
             ZStack(alignment: .topLeading) {
                 primary()
                     .environment(\.documentSize, primarySize)
@@ -118,13 +120,17 @@ struct ReadingPanes<Content: View>: View {
                     .clipped()
                     .offset(x: vertical ? 0 : inset, y: vertical ? inset : 0)
                 if let companion {
-                    let origin = desk.layout.leading ? 0 : total - share + 6
-                    let divider = desk.layout.leading ? share : total - share
+                    let origin = leading ? 0 : total - share + 6
+                    let divider = leading ? share : total - share
                     VStack(spacing: 0) {
-                        pinBar(companion)
-                        Divider()
-                        DocumentPage(item: companion).id(companion.id).environment(\.documentSize, companionSize)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        if let reading {
+                            ReferencePane(reading: reading).id(reading.ref).environment(\.documentSize, companionSize)
+                        } else {
+                            pinBar(companion)
+                            Divider()
+                            DocumentPage(item: companion).id(companion.id).environment(\.documentSize, companionSize)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
                     }.frame(width: vertical ? size.width : share, height: vertical ? share : size.height).clipped()
                         .offset(x: vertical ? 0 : origin, y: vertical ? origin : 0)
                     grip(vertical)
@@ -150,7 +156,7 @@ struct ReadingPanes<Content: View>: View {
     private func pinBar(_ companion: Saved) -> some View {
         HStack {
             Image(systemName: "pin.fill").font(.caption).foregroundStyle(Color.jade)
-            Text(companion.title).font(.system(size: 12, weight: .medium)).lineLimit(1)
+            Text(mathLabel: companion.title).font(.system(size: 12, weight: .medium)).lineLimit(1)
             Spacer(minLength: 4)
             if desk.selected?.canPin == true {
                 Glyph("Make active", "arrow.left.arrow.right") { desk.swapPanes() }

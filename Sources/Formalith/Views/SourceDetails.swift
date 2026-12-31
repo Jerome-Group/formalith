@@ -116,7 +116,7 @@ struct MarginPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
             SheetTop("In the margin")
-            Text(desk.state.caption(ref)).fontWeight(.medium)
+            Text(mathLabel: desk.state.caption(ref)).fontWeight(.medium)
             if let image { Image(nsImage: image).resizable().scaledToFit().frame(maxHeight: 135) }
             if !ref.quote.isEmpty { Text(ref.quote).lineLimit(7).foregroundStyle(.secondary).textSelection(.enabled) }
             Picker("Type", selection: $question) {
