@@ -98,10 +98,9 @@ struct EntryDetail: View {
     var body: some View {
         let build = workspace.state.readingPDF(for: saved, at: anchor)
         Group {
-            if case .source(let source) = saved.record.content, source.isPDF, let digest = source.original {
-                SourceReader(saved: saved, digest: digest, anchor: anchor).id(digest)
-            } else if let build, !showingFiles {
-                SourceReader(saved: saved, digest: build, anchor: nil, showFiles: { showingFiles = true })
+            if let build, !showingFiles {
+                SourceReader(saved: saved, digest: build, anchor: anchor,
+                             showFiles: saved.kind == .source ? nil : { showingFiles = true })
                     .id(build)
             } else if let sketch = saved.record.content.note?.sketch {
                 SketchNote(item: saved, sketch: sketch, history: isHistory) { selection = $0 }
@@ -290,10 +289,12 @@ struct EntryDetail: View {
                 } else if let note = (try? proposal.proposedRecord())?.content.note {
                     MathText(parts: note.blocks.map { MathPart($0).linking($0.inlineLinks, in: workspace.state) },
                              open: { path.follow($0, in: workspace.state) })
-                    if !note.reviewSources.isEmpty {
+                    if note.reviewSources.count == 1, let ref = note.reviewSources.first {
+                        ReferenceLink(reference: ref)
+                    } else if !note.reviewSources.isEmpty {
                         DisclosureGroup("Sources") {
                             ForEach(note.reviewSources, id: \.self) { ReferenceLink(reference: $0) }
-                        }
+                        }.disclosureGroupStyle(SourceDisclosureStyle())
                     }
                 } else if proposal.change.nonempty != nil {
                     Text(proposal.change).font(.body.monospaced()).textSelection(.enabled)
@@ -336,6 +337,7 @@ private struct RegionImage: View {
 }
 
 struct ReferenceLink: View {
+    @Environment(ReadingPath.self) private var path
     @Environment(MobileWorkspace.self) private var workspace
     let reference: Reference
     var compact = false
@@ -344,9 +346,9 @@ struct ReferenceLink: View {
         let state = workspace.state
         let location = state.readingLocation(reference) ?? reference
         let route = state.current[reference.record]?.record.content.source?.link(for: reference)
-        NavigationLink(value: Destination.record(reference.record, location)) {
+        Button { path.follow(location) } label: {
             VStack(alignment: .leading, spacing: 4) {
-                Label(state.current[reference.record]?.title ?? "Saved passage", systemImage: "link")
+                Label(MathLabel.plain(state.current[reference.record]?.title ?? "Saved passage"), systemImage: "link")
                     .font(compact ? .subheadline : .body)
                     .accessibilityHint(compact ? location.locator : "")
                 if !compact && location.locator.nonempty != nil { Subtitle(location.locator) }
@@ -360,7 +362,7 @@ struct ReferenceLink: View {
             }
         }
         if location.revision != reference.revision {
-            NavigationLink(value: Destination.record(reference.record, reference)) {
+            Button { path.follow(reference) } label: {
                 Label("Cited copy · \(reference.locator)", systemImage: "clock.arrow.circlepath").font(.footnote)
             }
         }
@@ -471,14 +473,14 @@ private struct LearningStepRow: View {
                 VStack(alignment: .leading, spacing: 4) {
                     if sharedBook, let source = step.source {
                         NavigationLink(value: Destination.record(source.record, source)) {
-                            Text(step.title).multilineTextAlignment(.leading)
+                            Text(mathLabel: step.title).multilineTextAlignment(.leading)
                                 .fontWeight(.medium)
                                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                                 .contentShape(Rectangle())
                         }
                         .accessibilityHint("Open reading · " + source.locator)
                     } else {
-                        Text(step.title).fontWeight(.medium)
+                        Text(mathLabel: step.title).fontWeight(.medium)
                     }
                     if showsReason, let reason = step.reason.nonempty { Subtitle(reason) }
                     if !sharedBook, let source = step.source { ReferenceLink(reference: source) }
@@ -488,7 +490,7 @@ private struct LearningStepRow: View {
                     VStack(alignment: .leading, spacing: 2) {
                         ForEach(exercises) { exercise in
                             NavigationLink(value: Destination.record(exercise.id)) {
-                                Label(exercise.title, systemImage: "checklist")
+                                Label(MathLabel.plain(exercise.title), systemImage: "checklist")
                                     .font(.subheadline).multilineTextAlignment(.leading)
                                     .foregroundStyle(Theme.accent)
                                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)

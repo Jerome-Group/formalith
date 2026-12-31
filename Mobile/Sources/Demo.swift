@@ -234,6 +234,7 @@ extension MobileDisk {
             "annotationImageBytes": String(snapshot.count),
             "resolvedTitle": resolved.state.current[note.id]?.record.title ?? "", "historyCount": String(history.count),
             "cleanEntry": cleanSource.components(separatedBy: .newlines)[0],
+            "comparison": "Exact citation beside original or push and return",
             "practiceLink": "Current exercise and earlier version after a hint",
             "negativeControl": "Overlapping title edits surfaced two heads"
         ]
@@ -259,6 +260,16 @@ extension MobileDisk {
             throw Problem.message("Opening a previous exercise lost the distinction between work and history.")
         }
         let page = Reference(record: UUID(), revision: "one", page: 2)
+        let previous = path.pages
+        path.setComparisonWidth(true)
+        path.follow(InlineLink(text: "See p. 2", label: "Page", targets: [page]), in: start.state)
+        guard path.pages == previous, path.comparison == page else {
+            throw Problem.message("The comparison displaced the original reading.")
+        }
+        path.setComparisonWidth(false)
+        guard path.comparison == nil, path.pages.popLast() == .record(page.record, page), path.pages == previous else {
+            throw Problem.message("A narrow reading did not preserve the version and return path.")
+        }
         var other = page
         other.revision = "two"
         path.pages = [.record(page.record)]

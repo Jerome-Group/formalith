@@ -239,10 +239,19 @@ struct SourceReader: View {
         }
         .toolbar {
             let practice = exercises
-            if showFiles != nil, let note = workspace.state.sourceNote(for: saved) {
+            let links = workspace.state.paperLinks(for: saved)
+            if !links.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Open source note", systemImage: "note.text") {
-                        path.pages.append(.record(note.record, note))
+                    if links.count == 1, let ref = links.first {
+                        Button("Read source", systemImage: "book") { path.follow(ref) }
+                    } else {
+                        Menu("Sources", systemImage: "books.vertical") {
+                            ForEach(links, id: \.self) { ref in
+                                Button(workspace.state.current[ref.record]?.caption(for: ref) ?? "Source") {
+                                    path.follow(ref)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -256,18 +265,19 @@ struct SourceReader: View {
                     } else {
                         Menu("Practice this page", systemImage: "checklist") {
                             ForEach(practice) { item in
-                                Button(item.title) { practiceFromHere(item) }
+                                Button(MathLabel.plain(item.title)) { practiceFromHere(item) }
                             }
                         }
                     }
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Ask on Mac", systemImage: "bubble.left") {
+                Button("Ask about this", systemImage: "bubble.left") {
                     let selected = control.passage(from: saved)?.passage
                     let page = selected?.page ?? control.page
                     let excerpt = selected?.quote.nonempty ?? pdf?.page(at: page - 1)?.string ?? ""
-                    path.excerpt = ReadingExcerpt(saved, text: excerpt, page: source?.pageLabel(page) ?? "p. \(page)")
+                    path.excerpt = ReadingExcerpt(saved, text: excerpt, page: source?.pageLabel(page) ?? "p. \(page)",
+                                                  origin: selected ?? saved.reference(page: page))
                 }
                 .disabled(pdf == nil)
             }
@@ -294,6 +304,9 @@ struct SourceReader: View {
                 control.page = control.start.page
                 control.data = data
                 pdf = document
+                #if DEBUG
+                if CommandLine.arguments.contains("--formalith-audit"), CommandLine.arguments.contains("--formalith-metadata") { info = true }
+                #endif
             } catch is CancellationError {
                 return
             } catch {
@@ -413,7 +426,7 @@ struct SourceReader: View {
                 if let source, !source.units.isEmpty && !(wide && showContents) {
                     Menu("Contents", systemImage: "list.bullet") {
                         ForEach(source.units) { unit in
-                            Button(unit.title + " · " + unit.label) { open(unit) }
+                            Button(MathLabel.plain(unit.title + " · " + unit.label)) { open(unit) }
                         }
                     }
                 }
@@ -520,7 +533,7 @@ struct SourceReader: View {
                             path.pages.append(.record(item.id))
                         } label: {
                             VStack(alignment: .leading, spacing: 5) {
-                                Text(item.title)
+                                Text(mathLabel: item.title)
                                 if let page = mark.passage.page { Subtitle(source.pageLabel(page)) }
                             }
                         }
@@ -539,18 +552,19 @@ private extension DragGesture.Value {
     }
 }
 
-private struct PDFPane: UIViewRepresentable {
+struct PDFPane: UIViewRepresentable {
     let document: PDFDocument
     let control: ReaderControl
     let anchor: Reference?
-    let placeKey: String
+    let placeKey: String?
+    var continuous = true
 
     func makeCoordinator() -> Coordinator { Coordinator(control: control) }
 
     func makeUIView(context: Context) -> PDFView {
         let view = ReadingPDFView()
         view.displayBox = .cropBox
-        view.displayMode = .singlePageContinuous
+        view.displayMode = continuous ? .singlePageContinuous : .singlePage
         view.autoScales = true
         view.isFindInteractionEnabled = true
         view.backgroundColor = UIColor(white: 0.92, alpha: 1)
@@ -581,9 +595,10 @@ private struct PDFPane: UIViewRepresentable {
             page.addAnnotation(highlight)
             view.go(to: rect, on: page)
         } else if let quote = anchor.quote.nonempty, let text = page.string {
-            let range = (text as NSString).range(of: quote, options: .caseInsensitive)
-            if range.location != NSNotFound, let match = page.selection(for: range) {
-                view.setCurrentSelection(match, animate: false)
+            if let range = NamedStatement.passage(quote, in: text),
+               let match = page.selection(for: NSRange(range, in: text)) {
+                match.color = UIColor.systemTeal.withAlphaComponent(0.28)
+                view.highlightedSelections = [match]
                 view.go(to: match)
             }
         }

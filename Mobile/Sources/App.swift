@@ -138,8 +138,28 @@ enum Destination: Hashable {
 
 @MainActor @Observable
 final class ReadingPath {
-    var pages = [Destination]()
+    var pages = [Destination]() {
+        didSet { if pages != oldValue { comparison = nil } }
+    }
+    private var canCompare = false
+    var comparison: Reference?
+
+    func setComparisonWidth(_ wide: Bool) {
+        canCompare = wide
+        if !wide, let comparison { openFull(comparison) }
+    }
+
+    func openFull(_ target: Reference) {
+        comparison = nil
+        if pages.last != .record(target.record, target) { pages.append(.record(target.record, target)) }
+    }
+
+    func follow(_ target: Reference) {
+        if canCompare && !pages.isEmpty { comparison = target }
+        else { openFull(target) }
+    }
     var showNavigator = false
+    var searching = false
     var excerpt: ReadingExcerpt?
     var newConversation: RecordDraft?
 
@@ -161,7 +181,8 @@ final class ReadingPath {
         let liveExercise = state.current[target.record]?.kind == .exercise &&
             state.current[target.record]?.ref == target &&
             state.conflicts[target.record] == nil && state.waiting[target.record] == nil
-        pages.append(.record(target.record, liveExercise ? nil : target))
+        if liveExercise { pages.append(.record(target.record)) }
+        else { follow(target) }
     }
 }
 
@@ -231,26 +252,28 @@ struct Workbench: View {
                     }
                 }
                 .navigationDestination(for: Destination.self) { destination in
-                    switch destination {
-                    case .record(let id, let reference):
-                        RecordRoute(id: id, reference: reference, edit: { draft = $0 })
-                    case .practice(let id, _):
-                        RecordRoute(id: id, reference: nil, edit: { draft = $0 })
-                    case .snapshot(let saved, let reference):
-                        EntryDetail(saved: saved, anchor: reference, isHistory: true, edit: { _ in })
-                    case .map(let ref, let goal):
-                        MobileMap(root: ref, goal: goal)
-                    case .choices(let link):
-                        CitationChoices(link: link)
-                    case .history(let id):
-                        HistoryPage(id: id)
-                    case .related(let saved):
-                        StudyLinks(saved: saved)
-                    case .edges(let root, let goal, let query, let tentative, let all):
-                        MapConnections(graph: MapGraph(state: workspace.state, root: root?.record, anchor: root,
-                                                       goal: goal, query: query, tentative: tentative, all: all))
-                    case .shelf(let shelf):
-                        ShelfPage(shelf: shelf, create: beginRecord, newWorkspace: { createWorkspace = true })
+                    ReadingPair {
+                        switch destination {
+                        case .record(let id, let reference):
+                            RecordRoute(id: id, reference: reference, edit: { draft = $0 })
+                        case .practice(let id, _):
+                            RecordRoute(id: id, reference: nil, edit: { draft = $0 })
+                        case .snapshot(let saved, let reference):
+                            EntryDetail(saved: saved, anchor: reference, isHistory: true, edit: { _ in })
+                        case .map(let ref, let goal):
+                            MobileMap(root: ref, goal: goal)
+                        case .choices(let link):
+                            CitationChoices(link: link)
+                        case .history(let id):
+                            HistoryPage(id: id)
+                        case .related(let saved):
+                            StudyLinks(saved: saved)
+                        case .edges(let root, let goal, let query, let tentative, let all):
+                            MapConnections(graph: MapGraph(state: workspace.state, root: root?.record, anchor: root,
+                                                           goal: goal, query: query, tentative: tentative, all: all))
+                        case .shelf(let shelf):
+                            ShelfPage(shelf: shelf, create: beginRecord, newWorkspace: { createWorkspace = true })
+                        }
                     }
                 }
             }
@@ -281,7 +304,7 @@ struct Workbench: View {
                 switch args.last {
                 case "--formalith-calculator-review", "--formalith-shelf-calculator": shelf = .calculator
                 case "--formalith-new-chat", "--formalith-plan-chat": beginRecord(.conversation)
-                case "--formalith-chat":
+                case "--formalith-chat", "--formalith-beside":
                     if let chat = workspace.state.records(.conversation).first { path.pages = [.record(chat.id)] }
                 case "--formalith-compose", "--formalith-symbol", "--formalith-plan-ask", "--formalith-ink-question":
                     let passage = item.record.content.note?.blocks.prefix(3).map(\.markdown).joined(separator: "\n\n") ?? item.record.text

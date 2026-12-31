@@ -9,6 +9,7 @@ if "error" in evidence:
 checks = {
     "sourcePages": "2",
     "nativePDFPage": "2",
+    "comparison": "Exact citation beside original or push and return",
     "sourceType": "Lecture",
     "offlineMath": "Adjustable math, scrollable equations, bundled fonts and citations",
     "annotationQuote": "An orbit has one point for each left coset of the stabilizer.",

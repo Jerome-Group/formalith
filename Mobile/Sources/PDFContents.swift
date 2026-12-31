@@ -38,7 +38,7 @@ struct PDFContents: View {
                             open(unit)
                         } label: {
                             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                                Text(unit.title).font(.subheadline).multilineTextAlignment(.leading)
+                                Text(mathLabel: unit.title).font(.subheadline).multilineTextAlignment(.leading)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                 Text(source.printedPages?[String(unit.first)] ?? "\(unit.first)")
                                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
