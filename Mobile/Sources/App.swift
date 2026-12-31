@@ -2,20 +2,23 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum Shelf: String, CaseIterable, Identifiable {
-    case overview = "Overview", map = "Map", library = "Library", goals = "Goals", notes = "Notes"
-    case calculator = "Calculator"
+    case overview = "Home", map = "Map", library = "Sources", goals = "Goals", subjects = "Subjects"
+    case notes = "Notes", exercises = "Exercises", calculator = "Calculator"
     case projects = "Projects", conversations = "Conversations", results = "Results", workspace = "Workspace"
 
     var id: Self { self }
+    var title: String { self == .conversations ? "Chats" : rawValue }
     var icon: String {
         switch self {
         case .overview: "square.grid.2x2"
         case .map: "point.3.connected.trianglepath.dotted"
-        case .calculator: "plus.forwardslash.minus"
         case .library: "books.vertical"
+        case .subjects: "folder"
+        case .exercises: "questionmark.diamond"
         case .goals: "scope"
         case .notes: "note.text"
-        case .projects: "folder"
+        case .projects: "chevron.left.forwardslash.chevron.right"
+        case .calculator: "plus.forwardslash.minus"
         case .conversations: "bubble.left.and.bubble.right"
         case .results: "chart.xyaxis.line"
         case .workspace: "externaldrive"
@@ -25,9 +28,11 @@ enum Shelf: String, CaseIterable, Identifiable {
     var kinds: [Kind] {
         switch self {
         case .overview, .map, .workspace, .calculator: []
-        case .library: [.source, .subject]
+        case .library: [.source]
+        case .subjects: [.subject]
+        case .exercises: [.exercise]
         case .goals: [.goal]
-        case .notes: [.note, .annotation, .exercise, .relation]
+        case .notes: [.note, .annotation, .relation]
         case .projects: [.manuscript, .lean, .python, .sage, .notebook]
         case .conversations: [.conversation]
         case .results: [.result, .proposal]
@@ -38,9 +43,11 @@ enum Shelf: String, CaseIterable, Identifiable {
         switch self {
         case .library: "Import a paper from Files to read and annotate offline."
         case .goals: "Give your reading or research an objective and a next step."
+        case .subjects: "Create a topic and add subfields to organize goals and materials."
+        case .exercises: "Save a question here to write or draw an attempt."
         case .notes: "Write a mathematical note or annotate a passage from a PDF."
         case .projects: "Open a workspace copy with projects, or create a new project."
-        case .conversations: "Saved conversations from your desktop will appear here after a merge."
+        case .conversations: "Start a chat, save a question for later or connect to your Mac."
         case .results: "Saved builds, experiments and proof checks appear here after a merge."
         default: ""
         }
@@ -48,9 +55,10 @@ enum Shelf: String, CaseIterable, Identifiable {
 
     var create: [Kind] {
         switch self {
-        case .library: [.subject]
+        case .subjects: [.subject]
+        case .exercises: [.exercise]
         case .goals: [.goal]
-        case .notes: [.note, .exercise]
+        case .notes: [.note]
         case .projects: [.manuscript, .python, .sage, .notebook, .lean]
         case .conversations: [.conversation]
         default: []
@@ -228,12 +236,29 @@ struct Workbench: View {
         NavigationSplitView(columnVisibility: $columns, preferredCompactColumn: $column) {
             List(selection: $shelf) {
                 Section {
-                    ForEach(Shelf.allCases.filter { $0 != .workspace }) { shelf in
-                        Label(shelf.rawValue, systemImage: shelf.icon).tag(shelf)
+                    Label(Shelf.overview.rawValue, systemImage: Shelf.overview.icon).tag(Shelf.overview)
+                    ForEach([Shelf.goals, .subjects]) { shelf in
+                        Label {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(shelf.title)
+                                Text(shelf == .goals ? "Questions and study plans" : "Topics and subfields")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        } icon: { Image(systemName: shelf.icon) }.tag(shelf)
                     }
                 } header: {
                     Text(workspace.folder?.name ?? "Formalith").font(.headline)
                         .textCase(nil).foregroundStyle(Theme.ink)
+                }
+                Section("Read and study") {
+                    ForEach([Shelf.library, .notes, .exercises, .conversations]) { shelf in
+                        Label(shelf.title, systemImage: shelf.icon).tag(shelf)
+                    }
+                }
+                Section("Write and compute") {
+                    ForEach([Shelf.projects, .calculator, .results]) { shelf in
+                        Label(shelf.title, systemImage: shelf.icon).tag(shelf)
+                    }
                 }
                 Section {
                     Label(Shelf.workspace.rawValue, systemImage: Shelf.workspace.icon).tag(Shelf.workspace)
@@ -306,23 +331,25 @@ struct Workbench: View {
             #if DEBUG
             let args = ProcessInfo.processInfo.arguments
             if args.contains("--formalith-demo"), let item = workspace.state.records(.note).first {
-                switch args.last {
-                case "--formalith-usage": path.pages = [.usage]
-                case "--formalith-settings": shelf = .workspace
-                case "--formalith-roadmap":
-                    if let goal = workspace.overview.goals.first { path.pages = [.map(goal.ref, goal.id)] }
-                case "--formalith-open-subject":
-                    if let field = workspace.state.records(.subject).first { path.pages = [.record(field.id)] }
-                case "--formalith-open-notebook":
-                    if let book = workspace.state.records(.notebook).first { path.pages = [.record(book.id)] }
-                case "--formalith-calculator-review", "--formalith-shelf-calculator": shelf = .calculator
-                case "--formalith-new-chat", "--formalith-plan-chat": beginRecord(.conversation)
-                case "--formalith-chat", "--formalith-beside":
-                    if let chat = workspace.state.records(.conversation).first { path.pages = [.record(chat.id)] }
-                case "--formalith-compose", "--formalith-symbol", "--formalith-plan-ask", "--formalith-ink-question":
-                    let passage = item.record.content.note?.blocks.prefix(3).map(\.markdown).joined(separator: "\n\n") ?? item.record.text
-                    path.excerpt = ReadingExcerpt(item, text: passage)
-                default: break
+                if args.contains("--formalith-audit"), let route = args.last?.dropFirst("--formalith-".count) {
+                    review(String(route), item: item)
+                } else if args.contains("--formalith-new-chat") {
+                    beginRecord(.conversation)
+                } else if args.contains("--formalith-chat") || args.contains("--formalith-beside"), let chat = workspace.state.records(.conversation).first {
+                    path.pages = [.record(chat.id)]
+                } else if args.contains("--formalith-roadmap"), let goal = workspace.overview.goals.first {
+                    path.pages = [.map(goal.ref, goal.id)]
+                } else if args.contains("--formalith-reader") {
+                    path.pages = [.record(item.id)]
+                } else if args.contains("--formalith-usage") {
+                    path.pages = [.usage]
+                } else if args.contains("--formalith-settings") {
+                    shelf = .workspace
+                } else if args.contains("--formalith-sketch") {
+                    workspace.drawing = workspace.newDrawing(goal: item.record.goals.first, origin: item.ref)
+                    workspace.drawing?.drawing = MobileDisk.paletteSample
+                } else if args.contains("--formalith-compose") || args.contains("--formalith-ink-question") {
+                    path.excerpt = ReadingExcerpt(item, text: item.record.content.note?.blocks.prefix(3).map(\.markdown).joined(separator: "\n\n") ?? item.record.text)
                 }
             }
             #endif
@@ -356,8 +383,8 @@ struct Workbench: View {
         }
         .fullScreenCover(item: $path.excerpt) { AskOnMac(excerpt: $0) }
         .fullScreenCover(item: $path.newConversation) { ChatDraft(draft: $0) }
-        .sheet(isPresented: $path.showNavigator) {
-            JumpList { destination in
+        .sheet(isPresented: $path.showNavigator, onDismiss: { path.searching = false }) {
+            JumpList(searching: path.searching) { destination in
                 path.showNavigator = false
                 if case .shelf(let target) = destination, target == .overview || path.pages.isEmpty {
                     shelf = target
@@ -406,6 +433,46 @@ struct Workbench: View {
         }
         .environment(path)
     }
+
+    #if DEBUG
+    private func review(_ route: String, item: Saved) {
+        if route.hasPrefix("shelf-"), let target = Shelf.allCases.first(where: { $0.rawValue.lowercased() == route.dropFirst(6) }) {
+            shelf = target
+        } else if route.hasPrefix("open-"), let kind = Kind(rawValue: String(route.dropFirst(5))),
+                  let saved = workspace.state.records(kind).first {
+            path.pages = [.record(saved.id)]
+        } else if route.hasPrefix("create-"), let kind = Kind(rawValue: String(route.dropFirst(7))) {
+            beginRecord(kind)
+        } else {
+            switch route {
+            case "calculator-review": shelf = .calculator
+            case "sidebar":
+                if UIDevice.current.userInterfaceIdiom == .phone { shelf = nil }
+                columns = .all
+                column = .sidebar
+            case "history": path.pages = [.history(item.id)]
+            case "revision": path.pages = [.snapshot(item)]
+            case "links": path.pages = [.related(item)]
+            case "edges": path.pages = [.edges(root: item.ref, goal: nil, query: "", tentative: false, all: true)]
+            case "choices":
+                let links = [item.ref] + (item.record.content.note?.sources ?? [])
+                path.pages = [.choices(InlineLink(text: "Orbit map", label: "Orbit map", targets: links))]
+            case "edit": draft = RecordDraft(record: item.record, base: item.revision)
+            case "search": path.searching = true; path.showNavigator = true
+            case "jump": path.showNavigator = true
+            case "devices": workspace.showingDevices = true
+            case "plan", "plan-account": workspace.showingPlan = true
+            case "plan-chat": beginRecord(.conversation)
+            case "plan-ask", "symbol":
+                let passage = item.record.content.note?.blocks.prefix(3).map(\.markdown).joined(separator: "\n\n") ?? item.record.text
+                path.excerpt = ReadingExcerpt(item, text: passage)
+            case "pair": path.excerpt = ReadingExcerpt(item, text: item.record.text)
+            case "metadata": if let paper = workspace.state.records(.source).first { path.pages = [.record(paper.id)] }
+            default: workspace.alert = "Unknown review destination \(route)"
+            }
+        }
+    }
+    #endif
 
     private func beginRecord(_ kind: Kind, goal: UUID? = nil) {
         do {

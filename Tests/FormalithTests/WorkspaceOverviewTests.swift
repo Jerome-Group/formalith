@@ -20,6 +20,9 @@ final class WorkspaceOverviewTests: XCTestCase {
         let overview = WorkspaceOverview(state)
         XCTAssertEqual(overview.subjects.map(\.id), [subject, part])
         XCTAssertEqual(overview.subjects.map(\.depth), [0, 1])
+        XCTAssertEqual(overview.subjects.map(\.shortSummary), [
+            "1 subfield · 4 items in total", "2 goals · 1 note · 1 other item"
+        ])
         for shelf in overview.subjects {
             XCTAssertEqual(Set(shelf.items.map(\.id)), [goal, child, note, chat])
             XCTAssertEqual(shelf.items.count, 4)
