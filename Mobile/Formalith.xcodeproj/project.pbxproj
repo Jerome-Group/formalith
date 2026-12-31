@@ -172,7 +172,7 @@
 		000000000000000000000013 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../Sources/Vault/RevisionGraph.swift"; sourceTree = "<group>"; };
 		000000000000000000000014 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../Sources/Vault/Vault.swift"; sourceTree = "<group>"; };
 		000000000000000000000015 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../Sources/Vault/VaultFiles.swift"; sourceTree = "<group>"; };
-		000000000000000000000016 = { isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Assets.xcassets"; sourceTree = "<group>"; };
+		000000000000000000000016 = { isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "../Resources/Assets.xcassets"; sourceTree = "<group>"; };
 		000000000000000000000017 = { isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Info.plist"; sourceTree = "<group>"; };
 		000000000000000000000018 = { isa = PBXFileReference; lastKnownFileType = text.script.sh; path = "copy-renderer.sh"; sourceTree = "<group>"; };
 		000000000000000000000019 = { isa = PBXFileReference; lastKnownFileType = text.html; path = "Resources/reader.html"; sourceTree = "<group>"; };

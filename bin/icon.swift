@@ -3,8 +3,16 @@ import ImageIO
 import UniformTypeIdentifiers
 
 let args = CommandLine.arguments
-guard (3...4).contains(args.count), let mark = NSImage(contentsOfFile: args[1]) else {
-    fatalError("Usage: swift bin/icon.swift Resources/Mark.svg <output.iconset or output.png> [brand.png]")
+guard args.count == 4 else {
+    fatalError("Usage: swift bin/icon.swift <app-icon.png> <output.iconset> <brand.png>")
+}
+guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: args[1]) as CFURL, nil),
+      CGImageSourceGetType(source) as String? == UTType.png.identifier,
+      let mark = CGImageSourceCreateImageAtIndex(source, 0, nil),
+      mark.width == 1024, mark.height == 1024,
+      [.none, .noneSkipFirst, .noneSkipLast].contains(mark.alphaInfo) else {
+    fputs("The shared app icon must be a 1024 × 1024 PNG without an alpha channel.\n", stderr)
+    exit(1)
 }
 let destination = URL(fileURLWithPath: args[2])
 
@@ -30,21 +38,17 @@ func render(_ url: URL, width: Int, mac: Bool) throws {
         canvas.restoreGState()
         path.addClip()
     }
-    mark.draw(in: box)
+    canvas.draw(mark, in: box)
     guard let image = canvas.makeImage() else { fatalError("Cannot render the app icon.") }
     CGImageDestinationAddImage(output, image, nil)
     guard CGImageDestinationFinalize(output) else { fatalError("Cannot save \(url.lastPathComponent)") }
 }
 
-if args.count == 4 { try render(URL(fileURLWithPath: args[3]), width: 256, mac: false) }
-if destination.pathExtension == "png" {
-    try render(destination, width: 1024, mac: false)
-} else {
-    try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
-    for size in [16, 32, 128, 256, 512] {
-        for scale in [1, 2] {
-            let suffix = scale == 1 ? "" : "@2x"
-            try render(destination.appendingPathComponent("icon_\(size)x\(size)\(suffix).png"), width: size * scale, mac: true)
-        }
+try render(URL(fileURLWithPath: args[3]), width: 256, mac: false)
+try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+for size in [16, 32, 128, 256, 512] {
+    for scale in [1, 2] {
+        let suffix = scale == 1 ? "" : "@2x"
+        try render(destination.appendingPathComponent("icon_\(size)x\(size)\(suffix).png"), width: size * scale, mac: true)
     }
 }
