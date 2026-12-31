@@ -119,6 +119,16 @@ final class VaultFiles {
             .appendingPathComponent(digest)
     }
 
+    // Write before admitting a competing revision. Reopening a folder must not bypass its owner's decision.
+    func deferResolution(of revision: Revision) throws {
+        let marker = try directory([".formalith-review"], create: true).appendingPathComponent(revision.id)
+        try publish(Data(), to: marker)
+    }
+
+    func awaitsResolution(_ revision: Revision) throws -> Bool {
+        try info(directory([".formalith-review"]).appendingPathComponent(revision.id)) != nil
+    }
+
     private func metadata(_ url: URL) throws -> stat? {
         var result = stat()
         guard lstat(url.path, &result) == 0 else {

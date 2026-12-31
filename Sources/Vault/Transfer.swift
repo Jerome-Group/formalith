@@ -164,7 +164,7 @@ public struct VaultCheckpoint: Sendable {
             }
         }
         try Task.checkCancellation()
-        let merged = try vault.mergeAvailable(from: stage)
+        let merged = try vault.mergeAvailable(from: stage, deferConflicts: true)
         guard merged.pending.isEmpty else { throw TransferFailure.incomplete }
     }
 }

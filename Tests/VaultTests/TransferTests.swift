@@ -52,6 +52,35 @@ final class TransferTests: XCTestCase {
         XCTAssertTrue(try source.verifyIntegrity().isEmpty)
     }
 
+    func testTransferredFieldChangesWaitForTheirOwnerEvenAfterReopen() async throws {
+        let (source, peer) = try pair()
+        let id = UUID()
+        let first = try source.save(record: id, payload: Data(#"{"title":"A","text":"B"}"#.utf8), base: nil)
+        let pipe = Pipe()
+        let initial = try source.checkpoint()
+        try await initial.send(initial.parts) { await pipe.write($0) }
+        try await peer.checkpoint().receive(initial.parts) { await pipe.read($0) }
+        let left = try source.save(record: id, payload: Data(#"{"title":"A1","text":"B"}"#.utf8), base: first.id)
+        let right = try peer.save(record: id, payload: Data(#"{"title":"A","text":"B1"}"#.utf8), base: first.id)
+        let remote = try peer.checkpoint()
+        let local = try source.checkpoint()
+        let delta = try local.missing(from: remote.parts)
+        try await remote.send(delta) { await pipe.write($0) }
+        try await local.receive(delta) { await pipe.read($0) }
+        let heads = [left.id, right.id].sorted()
+        XCTAssertEqual(try source.snapshot().conflicts[id]?.map(\.id), heads)
+        let reopened = try Vault(at: source.root, create: false)
+        XCTAssertEqual(try reopened.reconcile().conflicts[id]?.map(\.id), heads)
+        XCTAssertEqual(try reopened.history(id).count, 3)
+        XCTAssertThrowsError(try reopened.proposedMerge(record: id, heads: [left.id]))
+        let candidate = try XCTUnwrap(reopened.proposedMerge(record: id, heads: heads))
+        XCTAssertEqual(try JSONDecoder().decode([String: String].self, from: candidate.payload), ["title": "A1", "text": "B1"])
+        XCTAssertEqual(try reopened.reconcile().current[id], first)
+        let approved = try reopened.resolve(record: id, heads: heads, payload: candidate.payload, assets: candidate.assets)
+        XCTAssertEqual(try reopened.reconcile().current[id], approved)
+        XCTAssertNil(try reopened.snapshot().conflicts[id])
+    }
+
     func testIncompleteTransfersAndInvalidGraphsPublishNothing() async throws {
         let (source, peer) = try pair()
         let asset = try source.put(Data(repeating: 9, count: 1_200_222))
