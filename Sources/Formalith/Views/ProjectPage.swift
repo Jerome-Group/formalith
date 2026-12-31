@@ -197,7 +197,8 @@ struct ProjectPage: View {
 
     @ViewBuilder private var main: some View {
         if notebook && session.showing == .notebook {
-            NotebookPage(value: text, run: latest?.1.input?.revision == item.revision && !desk.dirty.contains(item.id) ? latest?.1 : nil,
+            NotebookPage(value: text, record: item.id, path: path, automatic: suggestions && trustedSuggestions,
+                         run: latest?.1.input?.revision == item.revision && !desk.dirty.contains(item.id) ? latest?.1 : nil,
                          working: session.job != nil, execute: { cell, kernel in execute(.run(cell, kernel)) })
         } else if manuscript && session.showing == .split {
             GeometryReader { area in
@@ -262,7 +263,7 @@ struct ProjectPage: View {
             }
             if file?.text != nil {
                 EditorSurface(value: text, cursor: session.cursor, positionKey: path, language: (path as NSString).pathExtension.lowercased(),
-                              wrap: wrap, fontSize: fontSize, completions: project.symbols, errors: errors,
+                              wrap: wrap, fontSize: fontSize, completions: project.completionNames, errors: errors,
                               onTyping: {
                                   if suggestions && trustedSuggestions {
                                       session.cursor.assistance.request(item.id, desk: desk, cursor: session.cursor, file: path, automatic: true)

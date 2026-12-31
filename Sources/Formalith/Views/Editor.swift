@@ -49,7 +49,10 @@ final class EditorCursor: ObservableObject {
         let value = view.string as NSString
         guard range.location != NSNotFound, NSMaxRange(range) <= value.length else { return }
         if let key = text?.key { selections[key] = range }
-        if location != range.location || range.length != 0 { assistance.dismiss() }
+        if location != range.location || range.length != 0 {
+            text?.discardLocal()
+            assistance.dismiss()
+        }
         let before = value.substring(to: range.location) as NSString
         let row = before.components(separatedBy: "\n").count
         let offset = before.range(of: "\n", options: .backwards)
@@ -140,25 +143,87 @@ final class CodeTextView: NSTextView {
     weak var cursor: EditorCursor?
     var key = ""
     var onSuggest: (() -> Void)?
-    var words: [String] = []
+    var words: () -> [String] = { [] }
     var onRun: (() -> Void)?
     var passageAction: ((PassageAction, String, Int, String) -> Void)?
-    var ghost: Insertion? { didSet { needsDisplay = true } }
+    var ghost: Insertion? { didSet { if ghost != nil { discardLocal() }; needsDisplay = true } }
+    private var localOffset = -1
+    private(set) var localSuffix: String?
+    private var localSource = ""
+    private(set) var insertingLocal = false
+
+    func discardLocal() {
+        guard localSuffix != nil else { return }
+        localOffset = -1
+        localSuffix = nil
+        localSource = ""
+        needsDisplay = true
+    }
+
+    @discardableResult
+    func offerLocal(_ candidate: SourceCompletion) -> Bool {
+        discardLocal()
+        guard !hasMarkedText(), selectedRange().length == 0,
+              let suffix = candidate.suffix, let font,
+              let caret = caretBox(), visibleRect.maxX - caret.minX > 32 else { return false }
+        let overlay = candidate.after.first.map { !$0.isNewline } == true
+        let tail = (suffix as NSString).size(withAttributes: [.font: font])
+        guard !overlay || tail.width < visibleRect.width - 28 else { return false }
+        localOffset = selectedRange().location
+        localSource = string
+        localSuffix = suffix
+        needsDisplay = true
+        return true
+    }
+
+    private func caretBox() -> NSRect? {
+        guard let window else { return nil }
+        let box = firstRect(forCharacterRange: selectedRange(), actualRange: nil)
+        return convert(window.convertFromScreen(box), from: nil)
+    }
+
+    override func resignFirstResponder() -> Bool {
+        discardLocal()
+        return super.resignFirstResponder()
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+        if localSuffix != nil { discardLocal(); return }
+        if ghost != nil || cursor?.assistance.pending == true { cursor?.assistance.dismiss(); return }
+        super.cancelOperation(sender)
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        guard let ghost, let window, let font, !hasMarkedText(),
-              selectedRange() == NSRange(location: ghost.offset, length: 0),
-              let line = ghost.text.split(separator: "\n", omittingEmptySubsequences: false).first,
-              !line.isEmpty else { return }
+        guard let font, !hasMarkedText(), let preview = localSuffix ?? ghost?.text,
+              let offset = localSuffix == nil ? ghost?.offset : localOffset,
+              selectedRange() == NSRange(location: offset, length: 0),
+              let line = preview.split(separator: "\n", omittingEmptySubsequences: false).first,
+              !line.isEmpty, let caret = caretBox() else { return }
         let source = string as NSString
-        guard ghost.offset == source.length || (ghost.offset < source.length && source.character(at: ghost.offset) == 10) else { return }
-        let caret = convert(window.convertFromScreen(firstRect(forCharacterRange: selectedRange(), actualRange: nil)), from: nil)
+        if offset < source.length, source.character(at: offset) != 10 {
+            guard localSuffix != nil else { return }
+            let hint = ("⇥ " + String(line)) as NSString
+            let extent = hint.size(withAttributes: [.font: font])
+            let y = caret.maxY + extent.height + 8 < visibleRect.maxY ? caret.maxY + 2 : caret.minY - extent.height - 8
+            let x = max(visibleRect.minX + 4, min(caret.minX, visibleRect.maxX - extent.width - 18))
+            let bounds = NSRect(x: x, y: y, width: extent.width + 12, height: extent.height + 6)
+            NSColor.controlBackgroundColor.setFill()
+            let badge = NSBezierPath(roundedRect: bounds, xRadius: 5, yRadius: 5)
+            badge.fill()
+            NSColor.separatorColor.setStroke()
+            badge.stroke()
+            hint.draw(in: bounds.insetBy(dx: 6, dy: 3), withAttributes: [.font: font, .foregroundColor: NSColor.labelColor])
+            return
+        }
         let width = visibleRect.maxX - caret.minX - 5
         guard width > 28 else { return }
-        let box = NSRect(x: caret.minX + 1, y: caret.minY, width: width, height: caret.height)
-        (String(line) as NSString).draw(with: box, options: [.truncatesLastVisibleLine],
-                                       attributes: [.font: font, .foregroundColor: NSColor.secondaryLabelColor])
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingTail
+        let box = NSRect(x: caret.minX + 1, y: caret.minY, width: width, height: ceil(caret.height) + 2)
+        (String(line) as NSString).draw(in: box, withAttributes: [
+            .font: font, .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: style
+        ])
     }
 
     override func viewDidMoveToWindow() {
@@ -186,7 +251,22 @@ final class CodeTextView: NSTextView {
         return super.performKeyEquivalent(with: event)
     }
 
-    override func insertTab(_ sender: Any?) { insertText("    ", replacementRange: selectedRange()) }
+    override func insertTab(_ sender: Any?) {
+        guard !hasMarkedText() else { return super.insertTab(sender) }
+        if let localSuffix, selectedRange() == NSRange(location: localOffset, length: 0), string == localSource {
+            discardLocal()
+            insertingLocal = true
+            defer { insertingLocal = false }
+            insertText(localSuffix, replacementRange: selectedRange())
+            return
+        }
+        discardLocal()
+        if let ghost, let onSuggest, selectedRange() == NSRange(location: ghost.offset, length: 0) {
+            onSuggest()
+        } else {
+            insertText("    ", replacementRange: selectedRange())
+        }
+    }
     override func insertNewline(_ sender: Any?) {
         let range = selectedRange()
         let line = (string as NSString).lineRange(for: range)
@@ -199,7 +279,7 @@ final class CodeTextView: NSTextView {
 
     override func completions(forPartialWordRange range: NSRange, indexOfSelectedItem index: UnsafeMutablePointer<Int>) -> [String]? {
         let word = (string as NSString).substring(with: range).lowercased()
-        let matches = words.filter { $0.lowercased().hasPrefix(word) && $0 != word }
+        let matches = words().filter { $0.lowercased().hasPrefix(word) && $0 != word }
         index.pointee = matches.isEmpty ? -1 : 0
         return Array(matches.prefix(60))
     }
@@ -212,12 +292,14 @@ struct EditorSurface: NSViewRepresentable {
     var language = "md"
     var wrap = true
     var fontSize: CGFloat = TextSize.editor
-    var completions: [String] = []
+    var completions = SourceCompletion.Names()
     var errors: Set<Int> = []
     var onTyping: (() -> Void)?
     var onSuggest: (() -> Void)?
     var onRun: (() -> Void)?
     var passageAction: ((PassageAction, String, Int, String) -> Void)?
+
+    @AppStorage("editor.local") private var localCode = true
 
     func makeCoordinator() -> Delegate { Delegate(self) }
 
@@ -273,6 +355,7 @@ struct EditorSurface: NSViewRepresentable {
         let delegate = context.coordinator
         let repaint = delegate.parent.language != language || delegate.parent.errors != errors
         let relayout = delegate.parent.wrap != wrap || delegate.parent.fontSize != fontSize
+        if !localCode || delegate.parent.language != language || view.string != value { view.discardLocal() }
         delegate.parent = self
         view.onSuggest = onSuggest
         view.onRun = onRun
@@ -306,15 +389,8 @@ struct EditorSurface: NSViewRepresentable {
         if wrap { text.setFrameSize(NSSize(width: width, height: text.frame.height)) }
     }
 
-    private var words: [String] {
-        let keywords: [String]
-        switch language {
-        case "tex", "sty", "cls": keywords = ["begin", "end", "frac", "sqrt", "mathcal", "mathbb", "mathrm", "section", "subsection", "text", "label", "ref", "eqref", "cite", "theorem", "proof", "align", "equation", "includegraphics", "input", "usepackage", "bibliography"]
-        case "lean": keywords = ["theorem", "lemma", "import", "simp", "exact", "induction", "intro", "apply", "constructor", "rfl", "assumption", "obtain", "have", "show", "cases", "calc", "rw", "linarith", "ring"]
-        case "py", "sage": keywords = ["import", "from", "range", "print", "return", "def", "class", "assert", "lambda", "matrix", "factor", "integrate", "expand", "solve"]
-        default: keywords = []
-        }
-        return completions + keywords
+    private var words: () -> [String] {
+        { [completions, language] in completions.labels + completions.citations + SourceCompletion.words(for: language) }
     }
 
     @MainActor
@@ -328,9 +404,15 @@ struct EditorSurface: NSViewRepresentable {
         func textDidChange(_ notification: Notification) {
             guard !applying, let view = notification.object as? CodeTextView else { return }
             parent.cursor.assistance.dismiss()
+            view.discardLocal()
             parent.value = view.string
             parent.cursor.update(view)
-            if !parent.cursor.assistance.inserting { parent.onTyping?() }
+            if !parent.cursor.assistance.inserting, !view.insertingLocal, !view.hasMarkedText(),
+               view.selectedRange().length == 0, view.window?.firstResponder === view,
+               let query = SourceCompletion(language: parent.language, text: view.string, offset: view.selectedRange().location,
+                                            names: parent.completions) {
+                if !(parent.localCode && view.offerLocal(query)), query.warrantsModel { parent.onTyping?() }
+            }
             redraw?.cancel()
             redraw = Task { [weak self, weak view] in
                 do { try await Task.sleep(for: .milliseconds(90)) } catch { return }

@@ -165,11 +165,13 @@ struct ProjectFields: View {
                 ForEach(project.files.keys.sorted(), id: \.self) { path in Text(path).tag(path) }
             }
             if project.files[file]?.text != nil {
-                TextEditor(text: fileText)
-                    .font(.system(.body, design: .monospaced))
-                    .autocorrectionDisabled().textInputAutocapitalization(.never)
-                    .frame(minHeight: 275)
-                    .accessibilityLabel(file + " source")
+                let ext = (file as NSString).pathExtension.lowercased()
+                if ext == "ipynb" {
+                    NotebookFields(source: fileText).id(file)
+                } else {
+                    SourceEditor(text: fileText, language: ext, names: project.completionNames, label: file + " source")
+                        .frame(minHeight: 240).id(file)
+                }
             } else if file.nonempty != nil {
                 Subtitle("Binary asset")
             }

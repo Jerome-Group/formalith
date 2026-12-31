@@ -3,6 +3,9 @@ import SwiftUI
 struct NotebookPage: View {
     @EnvironmentObject var desk: Desk
     @Binding var value: String
+    let record: UUID
+    let path: String
+    let automatic: Bool
     var run: ResultRecord?
     var working: Bool
     var execute: (Int?, String) -> Void
@@ -48,6 +51,9 @@ struct NotebookPage: View {
                 }
             } else { Empty("Unable to decode this notebook", "Use Source to repair the nbformat 4 document.", symbol: "exclamationmark.triangle") }
         }
+        .onDisappear { cursor.assistance.dismiss() }
+        .onChange(of: editor) { _, _ in cursor.assistance.dismiss() }
+        .onChange(of: automatic) { _, enabled in if !enabled { cursor.assistance.dismiss() } }
         .onChange(of: value, initial: true) { _, raw in
             current = try? NotebookDocument(raw)
             if let notebook = current { kernel = notebook.kernel }
@@ -80,6 +86,11 @@ struct NotebookPage: View {
                 Glyph("Move up", "arrow.up") { move(index, by: -1) }.disabled(index == 0)
                 Glyph("Move down", "arrow.down") { move(index, by: 1) }.disabled(index + 1 == notebook.cells.count)
                 Glyph("Delete cell", "trash") { editor = nil; mutate { $0.remove(index) } }
+                if editor == index {
+                    Glyph("Suggest in this cell · ⌥⌘Return", "text.badge.plus") {
+                        cursor.assistance.request(record, desk: desk, cursor: cursor, file: path, cell: index)
+                    }
+                }
                 Glyph("Edit cell", "pencil", active: editor == index) { editor = editor == index ? nil : index }
                 if type == .code {
                     Glyph("Run through", "play.fill") { execute(index, kernel) }.disabled(working)
@@ -87,9 +98,17 @@ struct NotebookPage: View {
             }
             if editor == index {
                 EditorSurface(value: Binding(get: { source }, set: { next in mutate { $0.update(index, source: next, type: type) } }),
-                              cursor: cursor, positionKey: String(index), language: type == .code ? "py" : "md", onRun: { execute(index, kernel) })
+                              cursor: cursor, positionKey: String(index), language: notebook.language(at: index),
+                              onTyping: {
+                                  if automatic {
+                                      cursor.assistance.request(record, desk: desk, cursor: cursor, file: path, cell: index, automatic: true)
+                                  }
+                              }, onSuggest: {
+                                  cursor.assistance.suggestOrInsert(record, desk: desk, cursor: cursor, file: path, cell: index)
+                              }, onRun: { execute(index, kernel) })
                     .frame(height: CGFloat(max(115, min(420, (source.components(separatedBy: "\n").count + 3) * 20))))
                     .background(Color.margin).id(index)
+                InsertionBar(cursor)
             } else if type == .markdown {
                 MathPaper(source.nonempty ?? "_Empty Markdown cell_", size: 14, reading: true).onTapGesture(count: 2) { editor = index }
             } else {
