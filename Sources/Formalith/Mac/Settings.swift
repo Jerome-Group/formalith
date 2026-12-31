@@ -86,6 +86,7 @@ struct AgentOptions: Sendable {
     var suggestionsModel: String?
     var suggestionEffort: String?
     var profile = MathProfile.balanced
+    var explicitRequest = false
 
     static var defaultAccess: Access {
         Device.option("agent.access").flatMap(Access.init(rawValue:)) ?? .full

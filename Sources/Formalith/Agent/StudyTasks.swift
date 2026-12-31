@@ -18,10 +18,11 @@ extension WorkspaceTools {
         var blocks: [Block] = []
         for section in [arguments] + (extra.array ?? []) {
             let name = section["role"] == .null && blocks.isEmpty ? Block.Role.paragraph.rawValue : section["role"].string
-            guard let name, let role = Block.Role(rawValue: name) else {
-                throw Problem.message("Choose an available role for section \(blocks.count + 1).")
-            }
             let text = try section.requiredValue("text")
+            let hasHeading = name.map { ["Lemma", "Corollary", "Proposition"].contains($0) && text.hasPrefix($0 + " ") } == true
+            guard let name, let role = hasHeading ? Block.Role.paragraph : Block.Role(rawValue: name) else {
+                throw Problem.message("Use Paragraph for a named statement in section \(blocks.count + 1), or choose a listed role.")
+            }
             remaining -= text.utf8.count
             guard remaining >= 0 else { throw Problem.message("Keep a note within 200,000 bytes.") }
             var block = Block(role: role, text: text, author: "Agent")

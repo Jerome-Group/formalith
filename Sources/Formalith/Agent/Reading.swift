@@ -10,6 +10,9 @@ struct ContextRequest: Hashable, Sendable {
     var companions: [Reference] = []
     var question = ""
     var fullWorkspace = false
+    var linkedWorkspaces: [WorkspaceBrief] = []
+    var sketch: Reference?
+    var chore: WorkspaceChore?
 
     func excludes(_ id: UUID) -> Bool {
         excluded.contains(id)
@@ -124,14 +127,46 @@ struct ContextRequest: Hashable, Sendable {
             passages.append(.init(title: [item.title, unit?.title].compactMap { $0 }.joined(separator: " · "),
                                   label: "Companion reading", reference: link, text: text.clipped(2200), priority: 5))
         }
+        if let sketch {
+            let item = try library.dereference(sketch)
+            try checkAttachment(item)
+            guard !excludes(item.id), item.ref == sketch, !item.record.archived, item.record.content.note?.sketch != nil else {
+                throw Problem.message("Attach an available sketch or remove it from this message.")
+            }
+            passages.append(.init(title: item.title, label: "Attached handwriting", reference: sketch,
+                                  text: "Read the attached image as the learner’s working. Flag any unclear symbols.", priority: 5))
+        }
         var manifest = ContextManifest(workspace: library.id, goal: goal, selection: selected, selectedReply: selectedReply ? true : nil, passages: passages,
                                        companions: attached.isEmpty ? nil : attached, excluded: excluded.isEmpty ? nil : excluded)
-        let used = passages.reduce(0) { $0 + $1.text.count + 180 }
+        manifest.sketch = sketch
+        let workspaceChat = chat.flatMap { state.current[$0]?.record.content.conversation?.workspace } == true
+        if !linkedWorkspaces.isEmpty {
+            let ids = Set(linkedWorkspaces.map(\.id))
+            guard workspaceChat, fullWorkspace, !ids.contains(library.id), ids.count == linkedWorkspaces.count, ids.count <= 3 else {
+                throw Problem.message("Remove linked outlines or return to workspace chat with full access.")
+            }
+            manifest.linkedWorkspaces = linkedWorkspaces
+        }
+        if workspaceChat, fullWorkspace, chore != .settings, let chat {
+            let directory = WorkspaceDirectory(state, excluding: excluded, chat: chat, selectedReply: selectedReply ? selected?.record : nil)
+            if chore == .filing {
+                let (rows, listed) = try directory.page(kind: nil, within: nil, query: nil, offset: 0, size: 8)
+                manifest.inventory = "Workspace filing · \(rows)"
+                manifest.inventoryRecords = listed.map(\.id)
+            } else {
+                manifest.inventory = directory.summary
+                manifest.inventoryRecords = directory.highlights.map(\.id)
+            }
+        }
+        let used = passages.reduce(0) { $0 + $1.text.count + 180 } + (manifest.inventory?.count ?? 0) +
+            linkedWorkspaces.reduce(0) { $0 + $1.text.count }
         let budget = question.isEmpty || !fullWorkspace ? limit : min(limit, question.count > 450 ? 22_000 : 15_000)
-        material.assemble(&manifest, request: self, limit: max(budget - used, min(4_000, limit - used)))
+        if !workspaceChat || chore == nil {
+            material.assemble(&manifest, request: self, limit: max(budget - used, min(4_000, limit - used)))
+        }
         let ids = Set(manifest.revisions.keys).union(passages.map(\.reference.record))
             .union((manifest.citations ?? []).filter { $0.status != "Excluded" }.map(\.reference.record))
-        manifest.headsAtLaunch = Dictionary(uniqueKeysWithValues: ids.map { ($0, state.current[$0]?.revision ?? "") })
+        manifest.headsAtLaunch = Dictionary(uniqueKeysWithValues: ids.union(manifest.inventoryRecords ?? []).map { ($0, state.current[$0]?.revision ?? "") })
         for index in manifest.excerpts.indices {
             let entry = manifest.excerpts[index]
             if state.current[entry.id]?.revision != entry.reference.revision {

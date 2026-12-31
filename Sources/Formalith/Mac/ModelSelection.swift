@@ -92,6 +92,7 @@ extension AgentOptions {
                               model: String? = nil, effort: String? = nil) {
         let settings = ModelSettings(workspace: workspace, route: route)
         main = settings.resolve(self, chat: chat, project: project, goal: goal).pick
+        explicitRequest = model != nil || effort != nil
         if let model { main = ModelPick(model: model, effort: effort) }
         else if let effort { self.effort = effort }
     }

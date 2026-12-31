@@ -61,7 +61,7 @@ extension LibraryState {
         guard let proposal = change.record.content.proposal, proposal.state == .waiting, proposal.role == "plan",
               proposal.target == nil, let turn = proposal.turn else { return nil }
         let found = records(.conversation).filter { chat in
-            guard chat.record.goals.isEmpty, conflicts[chat.id] == nil, waiting[chat.id] == nil,
+            guard chat.record.content.conversation?.workspace != true, chat.record.goals.isEmpty, conflicts[chat.id] == nil, waiting[chat.id] == nil,
                   let turns = chat.record.content.conversation?.turns, turns.count == 1,
                   let first = turns.first, first.status == .finished, first.id == turn else { return false }
             return first.changes?.contains { $0.saved.record == change.id && $0.saved.revision == change.revision } == true
@@ -161,10 +161,12 @@ struct Addition: Identifiable, Sendable {
 
 struct AgentHooks: Sendable {
     var progress: @Sendable (String) async -> Void = { _ in }
+    var execution: @Sendable (ProviderExecution) async -> Void = { _ in }
     var delta: @Sendable (String) async -> Void = { _ in }
     var approve: @Sendable (Addition) async -> Bool = { _ in false }
     var prepare: @Sendable () async throws -> Void = {}
     var changed: @Sendable (Saved) async -> Void = { _ in }
+    var preferences: StudyPreferences?
     var settings: @Sendable () -> AgentOptions = { AgentOptions.load() }
 }
 
@@ -174,6 +176,8 @@ struct AgentTrace: Codable, Sendable {
     var access: String
     var reviewChanges: Bool
     var reviewDrafts: Bool
+    var profile: String?
+    var chore: String?
     var requested: Provider?
     var execution: Provider?
     var requests: [Transport] = []

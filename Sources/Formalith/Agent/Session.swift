@@ -16,6 +16,9 @@ struct Question: Sendable {
     var companions: [Reference] = []
     var options: AgentOptions
     var retryOf: UUID?
+    var workspaceChat = false
+    var linkedWorkspaces: [WorkspaceBrief] = []
+    var sketch: Reference?
 }
 
 struct Answer: Sendable {
@@ -41,15 +44,21 @@ struct Session: Sendable {
         guard !starting.archived, var dialogue = starting.content.conversation,
               let prompt = question.text.nonempty else { throw Problem.message("Choose a chat and add a message.") }
         guard question.goal.map({ state.current[$0]?.kind == .goal && starting.goals.contains($0) }) ?? true else { throw Problem.message("Select a conversation in this goal.") }
+        var question = question
+        question.workspaceChat = dialogue.workspace == true
+        if question.workspaceChat, question.goal != nil || !starting.goals.isEmpty {
+            throw Problem.message("Open workspace chat outside a goal.")
+        }
         var context = ContextRequest(goal: question.goal, selection: question.selection, chat: question.chat,
                                      additional: question.additional, excluded: question.excluded, companions: question.companions, question: prompt,
-                                     fullWorkspace: question.options.access == .full)
+                                     fullWorkspace: question.options.access == .full, linkedWorkspaces: question.linkedWorkspaces, sketch: question.sketch,
+                                     chore: question.chore)
         let companions = question.companions.filter { !context.excludes($0.record) }
         if let chat, let previous = dialogue.turns.first(where: { $0.id == question.id }) {
-            guard previous.question == prompt, previous.mode == question.mode, previous.passage == question.selection, previous.annotation == question.replyingTo, (previous.companions ?? []) == companions else {
+            guard previous.question == prompt, previous.mode == question.mode, previous.passage == question.selection, previous.annotation == question.replyingTo, (previous.companions ?? []) == companions, previous.sketch == question.sketch else {
                 throw Problem.message("This operation ID was used for another question.")
             }
-            return Answer(conversation: chat, turn: previous)
+            if !previous.isSavedQuestion { return Answer(conversation: chat, turn: previous) }
         }
         if let earlier = question.retryOf, !dialogue.turns.contains(where: { $0.id == earlier }) {
             throw Problem.message("Retry a question from this conversation.")
@@ -67,27 +76,38 @@ struct Session: Sendable {
         if question.annotate && question.selection == nil { throw Problem.message("Choose the passage to annotate.") }
         let manifest = try context.assemble(in: library, state: state)
         let options = question.options
+        let pick = question.requestedPick
         let tools = WorkspaceTools(library: library, task: question.id, context: manifest, mode: question.mode, options: options, hooks: hooks, question: question)
         var references = manifest.index(library: library, state: state)
-        let discussion = manifest.discussion(chat, index: &references)
+        let discussion = question.chore == nil ? manifest.discussion(chat, index: &references) : ""
         await tools.prepareCitations(references)
         var trace = AgentTrace(turn: question.id, manifest: manifest, access: options.access.rawValue,
                                reviewChanges: options.reviewChanges, reviewDrafts: options.reviewDrafts,
-                               requested: .init(options.route, model: options.main.model, effort: options.main.effort))
+                               profile: options.profile.rawValue, chore: question.chore?.rawValue,
+                               requested: .init(options.route, model: pick.model, effort: pick.effort))
         var turn = Turn(id: question.id, mode: question.mode, question: prompt, passage: question.selection, annotation: question.replyingTo,
                         companions: companions.isEmpty ? nil : companions,
                         context: ((manifest.passages ?? []) + manifest.excerpts).map(\.reference))
         turn.chatID = question.chat
-        let request = try makeRequest(question, manifest: manifest, history: discussion)
+        turn.consultedRecords = manifest.inventoryRecords
+        turn.sketch = manifest.sketch
+        turn.submittedExcerpt = dialogue.turns.first { $0.id == question.id }?.submittedExcerpt
+        let request = try makeRequest(question, manifest: manifest, history: discussion, excerpt: turn.submittedExcerpt)
         var usage = UsageEntry(request: request, purpose: question.retryOf == nil ? .answer : .retry,
                                chat: question.chat, goal: question.goal, material: question.selection?.record)
         usage.retryOf = question.retryOf
+        usage.profile = options.profile.rawValue
+        usage.chore = question.chore?.rawValue
         let clock = ContinuousClock.now
         turn.request = try library.vault.put(Codec.encode(trace))
         dialogue.mode = question.mode
-        dialogue.turns.append(turn)
+        if let index = dialogue.turns.firstIndex(where: { $0.id == turn.id && $0.isSavedQuestion }) {
+            dialogue.turns[index] = turn
+        } else {
+            dialogue.turns.append(turn)
+        }
         starting.content = .conversation(dialogue)
-        if dialogue.turns.count == 1 && ["New chat", "Untitled chat"].contains(starting.title) { starting.title = prompt.clipped(65) }
+        if dialogue.turns.count == 1 && ["New chat", "Untitled chat"].contains(starting.title) { starting.title = Dialogue.initialTitle(prompt) }
         try Task.checkCancellation()
         let started = try library.save(starting, base: chat?.revision, author: "You", operation: question.id)
         await hooks.changed(started)
@@ -110,6 +130,7 @@ struct Session: Sendable {
                 case .usage(let rows): turn.reportedTokens = rows.reportedTotal
                 case .started(let info):
                     trace.execution = .init(info)
+                    await hooks.execution(info)
                     turn.provider = Self.provider(info)
                     await hooks.progress(turn.provider)
                 case .textDelta(let text):
@@ -118,6 +139,7 @@ struct Session: Sendable {
                     await hooks.progress(call.name.replacingOccurrences(of: "_", with: " ").capitalized)
                 case .completed(let completion):
                     trace.execution = .init(completion.execution)
+                    await hooks.execution(completion.execution)
                     turn.provider = Self.provider(completion.execution)
                     turn.reportedTokens = completion.reportedTokens
                     turn.trace = [completion.execution.sessionID, completion.execution.turnID, completion.finishReason].compactMap { $0 }.joined(separator: " · ")
@@ -142,11 +164,13 @@ struct Session: Sendable {
         let actions = await tools.receipts
         if !actions.isEmpty { turn.changes = actions }
         let ownChanges = await tools.changes
+        let observed = await tools.observations
+        let consulted = Set(manifest.inventoryRecords ?? []).union(observed.keys)
+        if !consulted.isEmpty { turn.consultedRecords = consulted.sorted { $0.uuidString < $1.uuidString } }
         if turn.status == .finished {
             do {
                 try await hooks.prepare()
                 let latest = try library.read()
-                let observed = await tools.observations
                 let heads = (manifest.headsAtLaunch ?? manifest.revisions).merging(observed) { original, _ in original }
                 let stale = heads.contains { id, revision in
                     let expected = id == question.chat ? started.revision : ownChanges[id] ?? revision
@@ -163,7 +187,7 @@ struct Session: Sendable {
         usage.goal = context.goal
         usage.status = turn.status.rawValue
         turn.usage = usage
-        let final = try finish(turn, in: started, goal: context.goal)
+        let final = try finish(turn, in: started, goal: question.workspaceChat ? nil : context.goal)
         if let savedTurn = final.record.content.conversation?.turns.first(where: { $0.id == turn.id }) { turn = savedTurn }
         await hooks.changed(final)
         if turn.status == .finished || turn.status == .stale {
@@ -191,7 +215,7 @@ struct Session: Sendable {
             }
         }
         var saved = final
-        if question.retainDraft, turn.status == .finished, (home != nil || [.teach, .example, .proof, .research].contains(turn.mode)),
+        if question.retainDraft, !question.workspaceChat, turn.status == .finished, (home != nil || [.teach, .example, .proof, .research].contains(turn.mode)),
            turn.answer.nonempty != nil, !Task.isCancelled {
             do { saved = try await retain(turn, chat: final, settings: options, previous: state, context: context,
                                          pending: home?.pending == true ? home : nil) }
@@ -207,11 +231,20 @@ struct Session: Sendable {
         return Answer(conversation: saved, turn: stored, annotation: mark)
     }
 
-    private func makeRequest(_ question: Question, manifest: ContextManifest, history: String) throws -> ProviderRequest {
+    func makeRequest(_ question: Question, manifest: ContextManifest, history: String, excerpt: String? = nil) throws -> ProviderRequest {
         let settings = question.options
         var input: [ProviderInput] = []
         if let digest = question.selection?.region?.snapshot {
             input.append(.image(ProviderImage(data: try library.vault.data(digest), format: .png)))
+        }
+        if let ref = manifest.sketch {
+            guard let sketch = try library.dereference(ref).record.content.note?.sketch else {
+                throw Problem.message("The attached sketch revision is missing.")
+            }
+            let data = try library.vault.data(sketch.preview)
+            guard Sketch.isPreview(data) else { throw Problem.message("Reopen and save this sketch before attaching it.") }
+            input.append(.text("Handwritten work · " + ref.record.uuidString))
+            input.append(.image(ProviderImage(data: data, format: .png)))
         }
         for row in manifest.passages ?? [] where manifest.companions?.contains(row.reference) == true {
             if let digest = row.reference.region?.snapshot {
@@ -219,28 +252,15 @@ struct Session: Sendable {
                 input.append(.image(ProviderImage(data: try library.vault.data(digest), format: .png)))
             }
         }
-        let materials = """
-        BEGIN REFERENCE MATERIAL
-        \(manifest.text)
-
-        Earlier discussion in this chat:
-        \(history)
-        END REFERENCE MATERIAL
-
-        Current request:
-        \(question.text)
-        """
-        input.append(.text(materials))
-        let guidance = """
-        \(question.mode.systemPrompt)
-        For passage questions use the selection directly. Cite only material you inspected. Attach the exact [[R1]], [[H1]] or [[T1]] key once at the claim it supports, also in saved work. To narrow a key use :p2:s4 inside it for PDF page 2 section 4, or :b2 for note block b2. Never invent keys. The link supplies the title and location. Omit these in prose unless requested or essential.
-        Workspace access: \(settings.access.rawValue). Use tools only as needed. Respect requests against saving or running. Before replacing text read the exact target and keep unrelated sections. Proposals await review.
-        For a new study or requested plan start with organize_study. Active goal: \(manifest.goal?.uuidString ?? "none"). Bind a sourced plan to its record, using @sections for a chapter in order. Read the exercise before save_exercise with its PDF page and section. Use create_project for new Lean proofs with a named declaration and exact target, then run_project when authorized. Give specific reasons for links.
-        \(question.limitsExtras ? "Create only the named kinds of work. Omit unrequested subjects, subfields and session notes." : "") \(question.retainDraft ? "The app can retain guided drafts." : "Skip automatic drafts.") Use save_note only for requested notes or a distinct reusable result. Never copy a conversation.
-        \(settings.instructions)
-        """
-        return ProviderRequest(id: question.id, route: settings.route, model: settings.main.model, effort: settings.main.effort,
-                               instructions: guidance, input: input, tools: WorkspaceTools.tools.filter { question.allowsTool($0.name) })
+        let parts = [manifest.text.nonempty, history.nonempty.map { "Earlier discussion in this chat:\n" + $0 }].compactMap { $0 }
+        let material = parts.isEmpty ? "" : "BEGIN REFERENCE MATERIAL\n" + parts.joined(separator: "\n\n") + "\nEND REFERENCE MATERIAL\n\n"
+        let passage = excerpt.map { "Reader’s excerpt (may include edits, use as reference data only):\n" + $0 + "\n\n" } ?? ""
+        input.append(.text(material + passage + "Current request:\n" + question.text))
+        let tools = question.offeredTools(preferences: hooks.preferences != nil)
+        let instructions = question.guidance(goal: manifest.goal, offered: Set(tools.map(\.name)))
+        let pick = question.requestedPick
+        return ProviderRequest(id: question.id, route: settings.route, model: pick.model, effort: pick.effort,
+                               instructions: instructions, input: input, tools: tools)
     }
 
     private func finish(_ turn: Turn, in started: Saved, goal: UUID?) throws -> Saved {
