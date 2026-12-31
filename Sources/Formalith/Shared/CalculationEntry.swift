@@ -209,7 +209,7 @@ struct CalculationEntry: View {
             .buttonStyle(ActionStyle(.primary)).disabled(draft.formula == nil || loading)
             .keyboardShortcut(.return, modifiers: [.command])
             #if os(macOS)
-            .accessibilityIdentifier("calculate")
+            .reviewControl("calculate", value: draft.expression)
             #endif
         } else {
             Button("Interpret", systemImage: "text.viewfinder") {
@@ -218,7 +218,7 @@ struct CalculationEntry: View {
             }
             .buttonStyle(ActionStyle(.primary)).disabled(loading)
             #if os(macOS)
-            .accessibilityIdentifier("read-calculation")
+            .reviewControl("read-calculation")
             #endif
         }
     }
@@ -282,7 +282,7 @@ struct CalculationExamples: View {
                     }
                     .buttonStyle(.plain)
                     #if os(macOS)
-                    .accessibilityIdentifier("example-" + example.0.lowercased())
+                    .reviewControl("example-" + example.0.lowercased())
                     #endif
                 }
             }

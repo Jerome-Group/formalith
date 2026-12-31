@@ -1,0 +1,265 @@
+#!/usr/bin/env python3
+"""Live, opt-in Codex checks using one synthetic workspace per question."""
+import argparse
+import base64
+import json
+import os
+import re
+from pathlib import Path
+import subprocess
+import tempfile
+import time
+
+
+MODELS = {"light": "gpt-6-luna", "balanced": "gpt-6.2-sol", "deep": "gpt-6.3-astra"}
+SOURCE = "The key conjugation step in the product of two cosets"
+LEMMA = r"Lemma 2.1. If $H$ is normal in $G$, then $b^{-1}hb\in H$ for every $h\in H$ and $b\in G$."
+TEXT = LEMMA + "\n\nProof. By normality, conjugation by any group element preserves the subgroup."
+CASES = {
+    "lesson": ("Teach", r"Why can I change $a$ to $ah$ when defining $(aH)(bH)=abH$? Use Lemma 2.1 from this passage. Show the cancellation and stop before the converse. Keep it under 135 words."),
+    "hint": ("Hint", r"I am stuck proving that $(ah)bH=abH$ for $h\in H$. Give one small hint with no final answer."),
+    "note": ("Discuss", r"Save a single note called Changing representatives with two sections. First state Lemma 2.1 exactly with its source link. Then show how to rewrite $(ah)b$ to use it. No other changes. Confirm briefly."),
+    "filing": ("Discuss", "Under Algebra, create exactly one subfield named Groups. File the existing Multiplication on cosets goal there. Set the display label of the existing note to Conjugation. Preserve its full title and text. Make no other changes."),
+    "paper": ("Discuss", r"Create a new LaTeX manuscript titled Changing representatives, with a short abstract and a section that applies Lemma 2.1 from my source to $(ah)b$. Link the source. Do not run or build it. No other changes."),
+}
+
+
+def check(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def write(path, data):
+    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+
+
+def content(row, kind):
+    return row["record"]["content"][kind]["_0"]
+
+
+class Trial:
+    def __init__(self, args, profile, case, root, folder):
+        self.exe, self.root, self.folder = args.executable.absolute(), root, folder
+        self.case, self.profile = case, profile
+        self.mode, self.text = CASES[case]
+        self.refine = args.refine
+        self.typeset = args.typeset
+        self.instance = []
+        self.settings = [
+            "-agent.useAPI", "NO", "-agent.profile", profile.title(), "-agent.model", "", "-agent.effort", "",
+            "-agent.instructions", "", "-agent.review", "NO", "-agent.drafts", "NO", "-agent.access", "Full access",
+            "-tex.auto", "NO", "-composer.preview", "NO", "-composer.local", "YES", "-window.fullScreen", "NO",
+            "-learning.directions", "YES", "-learning.refine", "YES" if self.refine else "NO", "-reference.hover", "YES"
+        ]
+        self.model = MODELS["light" if case == "filing" else profile]
+        self.effort = "low" if case == "filing" else "max" if profile == "light" else "medium"
+
+    def call(self, *args):
+        argv = [self.exe, "--workspace", self.root, *self.instance, *args]
+        if args[0] == "ask":
+            argv.extend(self.settings)
+        result = subprocess.run(argv, capture_output=True, text=True, timeout=180)
+        check(result.returncode == 0, f"{args[:2]} {result.stderr[:500]}")
+        return json.loads(result.stdout)
+
+    def seed(self):
+        self.call("init")
+        self.goal = self.call("new", "goal", "Multiplication on cosets")["id"]
+        self.source = self.call("new", "note", SOURCE, "--goal", self.goal, "--text", TEXT)["id"]
+        note = self.call("show", self.source)
+        self.block = content(note, "note")["blocks"][0]["id"]
+        self.revision = note["revision"]
+        if self.case == "filing":
+            self.subject = self.call("new", "subject", "Algebra")["id"]
+            self.chat = self.call("new", "conversation", "Workspace chat")["id"]
+            row = self.call("show", self.chat)
+            content(row, "conversation")["workspace"] = True
+            payload = self.folder / "conversation.json"
+            write(payload, row["record"])
+            self.call("replace", self.chat, "--base", row["revision"], "--from", payload)
+        else:
+            self.chat = self.call("new", "conversation", "New chat", "--goal", self.goal)["id"]
+
+    def run(self):
+        source = [] if self.case == "filing" else ["--goal", self.goal, "--source", self.source, "--block", self.block]
+        return self.call("ask", self.chat, self.text, "--mode", self.mode, "--full", "--profile", self.profile, *source)
+
+    def snap(self, name):
+        time.sleep(.75)
+        result = self.call("window", "preview" if name == "preview" else "capture")
+        data = base64.b64decode(result["data"], validate=True)
+        check(data.startswith(b"\x89PNG") and len(data) > 3000, "Empty screenshot")
+        (self.folder / f"{name}.png").write_bytes(data)
+
+    def desktop(self):
+        with (self.folder / "desktop.log").open("x") as log:
+            app = subprocess.Popen([self.exe, "--gui", self.root, "--verify-ui", "--live-codex", *self.settings],
+                                   stdout=log, stderr=log)
+            try:
+                start = time.monotonic()
+                while time.monotonic() - start < 30 and app.poll() is None:
+                    doctor = self.call("doctor")
+                    if doctor["owner"] == "desktop" and doctor["windowVisible"]:
+                        self.instance = ["--instance", doctor["instance"]]
+                        break
+                    time.sleep(.3)
+                check(self.instance, "Desktop unavailable")
+                self.call("window", "1728", "1117")
+                self.call("select", self.chat)
+                time.sleep(.95)
+                draft = dict(text=self.text, mode=self.mode)
+                if self.case != "filing":
+                    draft.update(note=self.source, block=self.block)
+                self.call("window", "compose", json.dumps(draft))
+                self.snap("composer")
+                visible = self.call("window", "model")["label"]
+                check(visible == f"{self.model} · {self.effort}", f"Composer shows {visible}, expected {self.model} · {self.effort}")
+                self.started = time.monotonic()
+                task = self.call("window", "submit")["turn"]
+                while time.monotonic() - self.started < 160:
+                    time.sleep(.45)
+                    if not self.call("observe")["jobs"]:
+                        break
+                row = self.call("show", self.chat)
+                turn, = content(row, "conversation")["turns"]
+                self.elapsed = time.monotonic() - self.started
+                check(turn["id"] == task and turn["question"] == self.text, "Return sent a different request")
+                write(self.folder / "turn.json", turn)
+                self.snap("result")
+                if self.case == "lesson":
+                    self.call("window", "hover-citation")
+                    self.snap("preview")
+                    self.call("window", "follow-citation")
+                    self.snap("beside")
+                    view = self.call("observe")
+                    check(view.get("selection") == self.chat and self.match(view["reference"]), "Lost original or citation")
+                    self.call("select", "--back")
+                    time.sleep(.8)
+                    draft = self.call("window", "tab")["draft"]
+                    self.snap("tab")
+                    check(draft and row["revision"] == self.call("show", self.chat)["revision"], "Tab wrote to chat")
+                    if "suggestions" in turn:
+                        check(draft == turn["suggestions"]["draft"], "Tab ignored the generated question")
+                    self.call("window", "usage")
+                    self.snap("usage")
+                    self.call("window", "escape")
+                return turn
+            finally:
+                if app.poll() is None:
+                    app.terminate()
+                    app.wait(timeout=15)
+                self.instance = []
+
+    def match(self, ref):
+        return (ref.get("record"), ref.get("revision"), ref.get("block")) == (self.source, self.revision, self.block)
+
+    def compile(self, created):
+        build = self.call("run", created["id"], "--base", created["revision"])
+        write(self.folder / "build.json", build)
+        result = content(build, "result")
+        check(result["state"] == "completed", result["diagnostics"][:350])
+        self.call("export", created["id"], self.folder / "PDF", "--format", "pdf")
+        pdf, = (self.folder / "PDF").glob("*.pdf")
+        check(pdf.read_bytes().startswith(b"%PDF"), "No compiled manuscript")
+        inspection = subprocess.run(["swift", "-", str(pdf)], input=r"""
+import PDFKit
+let pdf = PDFDocument(url: URL(fileURLWithPath: CommandLine.arguments[1]))!
+let pages = (0..<pdf.pageCount).compactMap { pdf.page(at: $0) }
+let text = pages.compactMap(\.string).joined(separator: " ")
+precondition(text.contains("Contents") && text.contains("References") && !text.contains("??"))
+let links = pages.flatMap(\.annotations).compactMap { ($0.action as? PDFActionGoTo)?.destination }
+precondition(links.count >= 2 && links.allSatisfy { $0.page?.document === pdf })
+print("Pages \(pages.count), internal links \(links.count)")
+""", capture_output=True, text=True, timeout=45)
+        check(inspection.returncode == 0, "Check PDF text, references and destinations. " + inspection.stderr[:180])
+        (self.folder / "pdf.txt").write_text(inspection.stdout)
+
+    def verify(self, turn):
+        report = self.call("usage")
+        metrics = report["workspace"]
+        entries = report["entries"]
+        trace = self.call("trace", self.chat, turn["id"])
+        rows = [self.call("show", item["id"]) for item in self.call("list")]
+        write(self.folder / "turn.json", turn)
+        write(self.folder / "records.json", rows)
+        write(self.folder / "usage.json", report)
+        write(self.folder / "route.json", {k: trace.get(k) for k in ("profile", "chore", "requested")})
+        check(turn["status"] == "finished", "Incomplete turn")
+        check(trace["profile"].lower() == self.profile, "Profile missing")
+        check(trace["execution"]["model"] == self.model == turn["usage"]["model"], "Unexpected provider model")
+        check(trace["execution"]["effort"] == turn["usage"]["effort"] == self.effort, "Unexpected reasoning effort")
+        check(report["api"]["requests"] == 0 and all(x["route"] == "subscription" for x in entries), "Unexpected billing route")
+        check(len(entries) == metrics["requests"] == 1 + int("suggestionUsage" in turn), "Missing or repeated usage")
+        check(not metrics["unpriced"] and metrics["total"] > 0 and metrics["equivalentUSD"] > 0, "Usage or price missing")
+        if "suggestionUsage" in turn:
+            helper = turn["suggestionUsage"]
+            check(self.refine and self.case == "lesson", "Unwanted helper")
+            check(helper["model"] == MODELS["light"] and helper["tools"] == 0 and helper["assisting"] == turn["id"], "Unexpected helper")
+            check(len(set(turn["suggestions"]["directions"])) == 3, "Unusable follow-up")
+        if self.case == "lesson":
+            links = [link for link in turn.get("inlineLinks", []) if link["text"] == "Lemma 2.1"]
+            check(any(self.match(target) for link in links for target in link["targets"]), "Unbound named lemma")
+            check("b^{-1}hb" in turn["answer"].replace(" ", ""), "Check the mathematical argument")
+        if self.case == "hint":
+            check(not turn.get("changes") and not turn.get("suggestions"), "Hint edited the workspace or used prediction")
+        if self.case == "filing":
+            sub, = [item for item in rows if item["title"] == "Groups"]
+            check(content(sub, "subject")["parent"] == self.subject, "Wrong parent")
+            check(sub["id"] in self.call("show", self.goal)["record"]["subjects"], "Unfiled goal")
+            note = self.call("show", self.source)
+            check(note["record"].get("shortTitle") == "Conjugation" and note["title"] == SOURCE, "Wrong short label")
+            check(content(note, "note")["blocks"][0]["text"] == TEXT, "Damaged text")
+        if self.case in ("note", "paper"):
+            created, = [item for item in rows if item["title"] == "Changing representatives"]
+            check(not any(row["kind"] == "result" for row in rows), "Unexpected execution")
+            if self.case == "note":
+                blocks = content(created, "note")["blocks"]
+                check(len(blocks) >= 2 and any(LEMMA in block["text"] and any(self.match(r) for r in block["citations"])
+                                               for block in blocks), "Missing verbatim linked statement")
+            else:
+                paper = content(created, "project")
+                check(any(self.match(r) for r in paper["paperReadings"]), "Missing manuscript reading")
+                body = paper["files"]["sections/introduction.tex"]["text"]["_0"]
+                check(r"\hyperlink{reading-1}" in body and r"\hypertarget{reading-1}" in body, "Unlinked reference")
+                check(not re.search(r"right coset", body, re.I), "Inspect left/right convention in this fixture")
+                if self.typeset:
+                    self.compile(created)
+        return dict(profile=self.profile, case=self.case, model=self.model, effort=self.effort, seconds=round(self.elapsed, 2), **metrics)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("executable", type=Path)
+    parser.add_argument("--evidence", type=Path, required=True)
+    parser.add_argument("--live", action="store_true", help="Send synthetic requests using the installed Codex subscription")
+    parser.add_argument("--desktop", action="store_true", help="Type and send in isolated application windows")
+    parser.add_argument("--typeset", action="store_true", help="After checking for unwanted builds, compile the synthetic paper and inspect its PDF links")
+    parser.add_argument("--refine", action="store_true", help="Include an optional, metered Luna follow-up")
+    parser.add_argument("--profiles", choices=MODELS, nargs="+", default=["light"])
+    parser.add_argument("--cases", choices=CASES, nargs="+", default=list(CASES))
+    args = parser.parse_args()
+    if not args.live:
+        parser.error("This check uses Codex quota. Pass --live to opt in.")
+    os.umask(0o077)
+    args.evidence = args.evidence.absolute()
+    args.evidence.mkdir(parents=True, exist_ok=False)
+    results = []
+    for profile in args.profiles:
+        for case in args.cases:
+            folder = args.evidence / f"{profile}-{case}"
+            folder.mkdir()
+            with tempfile.TemporaryDirectory(prefix="formalith-route-") as tmp:
+                trial = Trial(args, profile, case, Path(tmp) / "Algebra", folder)
+                trial.seed()
+                trial.started = time.monotonic()
+                turn = trial.desktop() if args.desktop else trial.run()
+                if not args.desktop:
+                    trial.elapsed = time.monotonic() - trial.started
+                result = trial.verify(turn)
+                results.append(result)
+                write(args.evidence / "results.json", results)
+                print(profile, case, result["model"], result["total"], result["equivalentUSD"], flush=True)
+
+
+if __name__ == "__main__":
+    main()
