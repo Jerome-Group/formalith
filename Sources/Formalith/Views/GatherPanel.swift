@@ -59,7 +59,7 @@ struct GatherPanel: View {
                                     selected.removeAll { $0.id == item.id }
                                     if enabled { selected.append(item) }
                                 })) {
-                                    Label(item.title, systemImage: item.kind.symbol).lineLimit(1)
+                                    Label(MathLabel.plain(item.title), systemImage: item.kind.symbol).lineLimit(1)
                                 }.disabled(index == nil && selected.count >= 24)
                                 Spacer()
                                 if let index { Text("#\(index + 1)").foregroundStyle(Color.jade) }

@@ -197,7 +197,7 @@ struct DiscoverPage: View {
                     if case .source(let source) = record.content {
                         VStack(alignment: .leading, spacing: 8) {
                             Button { selected = selected == record.id ? nil : record.id } label: {
-                                Text(record.title).serif(18).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                                Text(mathLabel: record.title).serif(18).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                             }.buttonStyle(.plain)
                             Text(source.citation).foregroundStyle(.secondary).lineLimit(3)
                             if selected == record.id {

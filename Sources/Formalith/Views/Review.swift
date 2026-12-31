@@ -49,7 +49,7 @@ struct ReviewPage: View {
                 ForEach(desk.state.conflicts.keys.sorted(by: { $0.uuidString < $1.uuidString }), id: \.self) { id in
                     let versions = desk.state.conflicts[id] ?? []
                     HStack {
-                        Label(versions.first?.title ?? "Untitled", systemImage: "arrow.triangle.branch")
+                        Label(MathLabel.plain(versions.first?.title ?? "Untitled"), systemImage: "arrow.triangle.branch")
                         Spacer()
                         Button("Compare \(versions.count) versions") { desk.panel = .merge(id) }
                     }.tableSurface()
@@ -61,7 +61,7 @@ struct ReviewPage: View {
                 ForEach(comparisons, id: \.1.original) { source, link in
                     HStack {
                         VStack(alignment: .leading) {
-                            Text(source.title + " · " + link.original.locator).fontWeight(.medium)
+                            Text(mathLabel: source.title + " · " + link.original.locator).fontWeight(.medium)
                             Text(link.comparison).foregroundStyle(.secondary).font(.callout)
                         }
                         Spacer()
@@ -78,7 +78,7 @@ struct ReviewPage: View {
                 SectionTitle("Changed premises", steps.count)
                 ForEach(steps) { step in
                     VStack(alignment: .leading, spacing: 9) {
-                        Button(desk.state.name(step.note)) {
+                        Button(MathLabel.plain(desk.state.name(step.note))) {
                             if let note = desk.state.current[step.note] {
                                 desk.visit(.item(step.note), anchor: note.reference(block: step.block))
                             }

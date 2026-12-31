@@ -78,7 +78,7 @@ private struct Destination: View {
         case .item(let id):
             if let item = desk.state.current[id] { DocumentPage(item: item) }
             else { Empty("Waiting for this record", "Check the Review pane for missing files or different versions.", symbol: "tray") }
-        case .map(let id): AttentionMap(root: id).id(desk.location.anchor?.mapKey ?? id?.uuidString ?? MapLayout.overview)
+        case .map(let id): WorkspaceMap(root: id).id(desk.location.anchor?.mapKey ?? id?.uuidString ?? MapLayout.overview)
         case .discover: DiscoverPage()
         case .inbox: ReviewPage()
         case .calculator: CalculatorPage()
@@ -92,6 +92,13 @@ struct DocumentPage: View {
     var item: Saved
     var body: some View {
         VStack(spacing: 0) {
+            if item.keptBothVersions {
+                HStack {
+                    Label("Overlapping edits saved. Showing the Mac version.", systemImage: "arrow.triangle.branch")
+                    Spacer()
+                    Button("Compare versions") { desk.inspect = true; desk.inspector = .history }
+                }.padding(9).font(.callout).background(Color.jade.opacity(0.10))
+            }
             if let waiting = desk.state.waiting[item.id], !waiting.isEmpty {
                 HStack(spacing: 8) {
                     Image(systemName: "icloud.and.arrow.down")
@@ -230,39 +237,83 @@ struct NewMenu: View {
 
 private struct DocumentTabs: View {
     @EnvironmentObject var desk: Desk
+    @State private var hover: Screen?
+
+    private func name(_ screen: Screen) -> String {
+        screen.record.flatMap { desk.state.current[$0]?.record.displayTitle } ?? screen.title(desk.state)
+    }
+
     var body: some View {
-        ScrollViewReader { reader in
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 0) {
+        let names = Dictionary(grouping: desk.tabs, by: name)
+        HStack(spacing: 6) {
+            ScrollViewReader { reader in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 3) {
+                        ForEach(desk.tabs, id: \.self) { screen in
+                            let title = name(screen)
+                            let similar = names[title] ?? []
+                            let suffix = similar.count > 1 ? " · \((similar.firstIndex(of: screen) ?? 0) + 1)" : ""
+                            tab(screen, title: title + suffix).id(screen)
+                        }
+                    }.padding(.horizontal, 9)
+                }.onChange(of: desk.location.screen, initial: true) { _, now in reader.scrollTo(now) }
+            }
+            if desk.tabs.count > 2 {
+                Menu {
                     ForEach(desk.tabs, id: \.self) { screen in
-                        let active = desk.location.screen == screen
-                        HStack(spacing: 5) {
-                            Button { desk.visit(screen) } label: {
-                                Label(screen.title(desk.state), systemImage: screen.symbol(desk.state)).lineLimit(1)
-                            }.buttonStyle(.plain)
-                            Button { desk.close(screen) } label: {
-                                Image(systemName: "xmark").font(.system(size: 8, weight: .semibold)).frame(width: 15, height: 18)
-                            }.buttonStyle(.plain).foregroundStyle(.secondary).help("Close document").accessibilityLabel("Close document")
-                        }.font(.system(size: 12, weight: active ? .medium : .regular))
-                            .padding(.horizontal, 10).frame(maxWidth: desk.viewport.width >= 1536 ? 295 : 225).frame(height: 33)
-                            .help(screen.title(desk.state))
-                            .foregroundStyle(active ? Color.ink : .secondary)
-                            .background(active ? Color.parchment : .clear)
-                            .overlay(alignment: .bottom) { if active { Color.jade.frame(height: 2) } }
-                            .overlay(alignment: .trailing) { Color.rule.frame(width: 1) }
-                            .contextMenu {
-                                if let id = screen.record, desk.state.current[id]?.canPin == true {
-                                    if id == desk.layout.pinned { Button("Unpin") { desk.layout.pinned = nil } }
-                                    else { Button("Pin beside active document") { desk.pin(id) } }
-                                }
-                                Button("Close") { desk.close(screen) }
-                            }
-                            .id(screen)
+                        Button {
+                            desk.visit(screen)
+                        } label: {
+                            Label(MathLabel.plain(screen.title(desk.state)), systemImage: screen == desk.location.screen ? "checkmark" : screen.symbol(desk.state))
+                        }
+                    }
+                } label: {
+                    MenuGlyph("Open tabs", "chevron.down").frame(width: 24, height: 26)
+                }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().padding(.trailing, 8)
+            }
+        }.frame(height: 39).background(Color.margin)
+    }
+
+    private func tab(_ screen: Screen, title: String) -> some View {
+        let active = desk.location.screen == screen
+        let split = active && (desk.referencePane != nil || desk.sideDocument != nil)
+        let fullTitle = screen.title(desk.state)
+        return HStack(spacing: 3) {
+            Button { desk.visit(screen) } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: screen.symbol(desk.state)).foregroundStyle(active ? Theme.accent : Theme.secondary)
+                    Text(mathLabel: title).lineLimit(1).truncationMode(.tail)
+                    if split {
+                        Image(systemName: "rectangle.split.2x1").foregroundStyle(Theme.accent)
+                            .accessibilityLabel("Reading beside another document")
                     }
                 }
-            }.frame(height: 33).background(Color.margin)
-                .onChange(of: desk.location.screen, initial: true) { _, now in reader.scrollTo(now) }
-        }
+                .frame(maxWidth: 235, minHeight: 29, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel(fullTitle).accessibilityAddTraits(active ? .isSelected : [])
+            Button { desk.close(screen) } label: {
+                Image(systemName: "xmark").font(.system(size: 9, weight: .medium))
+                    .frame(width: 19, height: 25).contentShape(Rectangle())
+            }.foregroundStyle(Theme.secondary.opacity(active || hover == screen ? 1 : 0.55))
+                .help("Close tab").accessibilityLabel("Close " + fullTitle)
+        }.buttonStyle(.plain)
+            .font(.system(size: 12, weight: active ? .medium : .regular))
+            .foregroundStyle(active || hover == screen ? Theme.ink : Theme.secondary)
+            .padding(.leading, 10).padding(.trailing, 5)
+            .background(active ? Theme.control : hover == screen ? Theme.control.opacity(0.6) : .clear,
+                        in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .onHover { inside in
+                if inside { hover = screen } else if hover == screen { hover = nil }
+            }
+            .help(fullTitle)
+            .contextMenu {
+                if let id = screen.record, desk.state.current[id]?.canPin == true {
+                    if id == desk.layout.pinned { Button("Unpin") { desk.layout.pinned = nil } }
+                    else { Button("Pin beside active document") { desk.pin(id) } }
+                }
+                Button("Close tab") { desk.close(screen) }
+            }
     }
 }
 

@@ -44,7 +44,7 @@ struct MembershipPicker: View {
             }
             ForEach(values, id: \.self) { id in
                 HStack {
-                    Button(desk.state.name(id)) { desk.visit(.item(id)) }.buttonStyle(.link).lineLimit(2)
+                    Button(MathLabel.plain(desk.state.name(id))) { desk.visit(.item(id)) }.buttonStyle(.link).lineLimit(2)
                     Spacer()
                     Glyph("Unfile", "minus.circle") { toggle(id, on: false) }
                 }

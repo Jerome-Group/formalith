@@ -117,7 +117,7 @@ struct AgentPane: View {
             if let ref = desk.openMaterial {
                 HStack(spacing: 5) {
                     Image(systemName: "viewfinder")
-                    Text("Using " + desk.state.caption(ref)).font(.caption).lineLimit(1).truncationMode(.middle)
+                    Text(mathLabel: "Using " + desk.state.caption(ref)).font(.caption).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 0)
                     Glyph("Exclude document", "xmark") { desk.excludedContext.insert(ref.record) }
                 }.padding(.horizontal, 12).padding(.vertical, 2).foregroundStyle(Color.jade).background(Color.chalk)
@@ -277,7 +277,7 @@ struct AgentPane: View {
             Brand(size: 33).padding(.top, 25)
             Text(desk.openMaterial == nil ? "Ask a question" : "Read together").serif(22)
             if let goal = desk.goal {
-                Button(desk.state.name(goal)) { desk.visit(.item(goal)) }.buttonStyle(.link).lineLimit(2)
+                Button(MathLabel.plain(desk.state.name(goal))) { desk.visit(.item(goal)) }.buttonStyle(.link).lineLimit(2)
             }
             if desk.effectiveAccess == .scoped && desk.attachment == nil {
                 Text("Attach a passage or document to read it in this chat.").foregroundStyle(.secondary)

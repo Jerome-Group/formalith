@@ -12,7 +12,7 @@ struct LinkPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             SheetTop("Connect passages")
-            Text(desk.state.caption(from)).fontWeight(.medium)
+            Text(mathLabel: desk.state.caption(from)).fontWeight(.medium)
             Picker("Relationship", selection: $kind) { ForEach(Relation.Kind.allCases, id: \.self) { Text($0.rawValue) } }
             RecordPicker(label: "To", entries: desk.state.active.filter { ![.proposal, .relation].contains($0.kind) }, selection: $other)
             if let note = target?.record.content.note {

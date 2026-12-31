@@ -111,7 +111,7 @@ struct RequestPanel: View {
                 Text(verbatim: row.text)
             } label: {
                 HStack {
-                    Text(row.title).lineLimit(1)
+                    Text(mathLabel: row.title).lineLimit(1)
                     Spacer()
                     Badge(row.label)
                     Text(row.reference.revision.shortDigest).font(.caption.monospaced())

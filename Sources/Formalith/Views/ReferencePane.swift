@@ -12,7 +12,7 @@ struct ReferencePane: View {
         VStack(spacing: 0) {
             HStack(spacing: 7) {
                 Image(systemName: item.kind.symbol).foregroundStyle(Color.jade)
-                Text(item.caption(for: ref)).lineLimit(1).truncationMode(.middle).help(item.caption(for: ref))
+                Text(mathLabel: item.caption(for: ref)).lineLimit(1).truncationMode(.middle).help(item.caption(for: ref))
                 if earlier { Badge("Earlier version", .rust) }
                 Spacer(minLength: 2)
                 Glyph("Open in main pane", "arrow.up.left.and.arrow.down.right") {
