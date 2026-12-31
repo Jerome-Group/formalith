@@ -6,6 +6,7 @@ import SwiftUI
 final class Desk: ObservableObject {
     static let shared = Desk()
     @Published var nearbyHost: NearbyHost?
+    @Published var referencePane: ReferenceReading?
     @Published var library: Library?
     private(set) var contentGeneration = 0
     var isWorkspaceChat: Bool { chat?.record.content.conversation?.workspace == true }
@@ -296,6 +297,7 @@ final class Desk: ObservableObject {
                 announceEditions(snapshot.records(.source), onOpen: true)
                 epoch += 1
                 location = Location()
+                referencePane = nil
                 tabs = []
                 mapViews = [:]
                 backStack = []

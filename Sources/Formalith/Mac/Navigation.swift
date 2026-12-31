@@ -137,11 +137,26 @@ struct Location: Hashable {
     var anchor: Reference?
 }
 
+struct ReferenceReading {
+    let item: Saved
+    let ref: Reference
+    let fromInspector: Bool
+
+    init(_ ref: Reference, library: Library, fromInspector: Bool) throws {
+        self.fromInspector = fromInspector
+        let item = try library.dereference(ref)
+        guard item.contains(ref) else { throw Problem.message("This position is missing in the cited version.") }
+        self.item = item
+        self.ref = ref
+    }
+}
+
 struct Visit {
     var destination: Location
     var chat: UUID?
     var inspector: Inspector
     var viewport: ReadingViewport?
+    var reference: ReferenceReading?
 }
 
 struct Job: Identifiable {
@@ -184,12 +199,13 @@ extension Desk {
             destination.anchor = item.reference(page: page, unit: source.uniqueUnit(on: page)?.id)
         }
         let viewport = destination.anchor.flatMap { readingViewport?($0) }
-        return Visit(destination: destination, chat: activeChat, inspector: inspector, viewport: viewport)
+        return Visit(destination: destination, chat: activeChat, inspector: inspector, viewport: viewport, reference: referencePane)
     }
 
     private func restore(_ visit: Visit) {
         let changed = location.screen != visit.destination.screen
         navigate(visit.destination)
+        referencePane = visit.reference
         if changed { returningViewport = visit.viewport }
         if visit.chat == nil || visit.chat.flatMap({ state.current[$0] })?.record.archived == false {
             switchChat(visit.chat, in: goal)
@@ -214,7 +230,7 @@ extension Desk {
                 next.goal = item?.record.goals.first
             }
         }
-        if location != next {
+        if location != next || referencePane != nil {
             backStack.append(here)
             if backStack.count > 160 { backStack.removeFirst() }
             forwardStack.removeAll()
@@ -243,6 +259,7 @@ extension Desk {
     }
 
     private func navigate(_ next: Location) {
+        referencePane = nil
         returningViewport = nil
         if next != location { highlight = nil }
         if next.goal != goal {
@@ -276,12 +293,43 @@ extension Desk {
         if location.anchor?.block != block { location.anchor = item.reference(block: block) }
     }
 
-    func openCitation(_ link: InlineLink) {
+    func openReference(_ ref: Reference, fromInspector: Bool = false) {
+        guard let selected, selected.id != ref.record,
+              ![.goal, .subject].contains(selected.kind),
+              let target = state.current[ref.record],
+              ![.goal, .subject, .proposal, .relation].contains(target.kind) else { follow(ref); return }
+        if selected.kind == .exercise, ref.quote.isEmpty, ref.region == nil,
+           let previous = backStack.last?.destination.anchor, ref.sharesReadingPage(with: previous) {
+            follow(ref)
+            return
+        }
+        attempt {
+            let reading = try ReferenceReading(ref, library: store(), fromInspector: fromInspector)
+            panel = nil
+            guard referencePane?.ref != ref else { return }
+            backStack.append(here)
+            if backStack.count > 160 { backStack.removeFirst() }
+            forwardStack.removeAll()
+            referencePane = reading
+        }
+    }
+
+    func closeReference() {
+        guard referencePane != nil else { return }
+        while let last = backStack.last, last.destination.screen == location.screen {
+            backStack.removeLast()
+            if last.reference == nil { break }
+        }
+        referencePane = nil
+    }
+
+    func openCitation(_ link: InlineLink, fromInspector: Bool = false) {
         switch link.status(in: state) {
         case .current:
-            if let target = link.resolved { follow(target) }
+            if let target = link.resolved { openReference(target, fromInspector: fromInspector) }
         case .earlier:
             guard let target = link.resolved else { return }
+            if selected?.id != target.record { openReference(target, fromInspector: fromInspector); return }
             if let latest = state.readingLocation(target), latest.unit == target.unit,
                let cited = try? store().dereference(target), cited.contains(target),
                let source = cited.record.content.source, source == state.current[target.record]?.record.content.source {
@@ -322,6 +370,7 @@ extension Desk {
 
     func defaultChat(_ goal: UUID?) -> Saved? {
         state.records(.conversation).first { item in
+            if item.record.content.conversation?.workspace == true { return false }
             if let goal { return item.record.goals.contains(goal) }
             return item.record.goals.isEmpty
         }

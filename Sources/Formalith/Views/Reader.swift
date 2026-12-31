@@ -66,7 +66,7 @@ struct ReaderPage: View {
                 }
             } else if let loadedText {
                 PaperScroll {
-                    Text(item.title).serif(26)
+                    Text(mathLabel: item.title).serif(26)
                     MathPaper(loadedText, size: 15, reading: true) { _, quote, action in
                         reader.selection = quote.isEmpty ? nil : PageSelection(page: 1, quote: quote)
                         if let action { act(action) }
@@ -191,7 +191,7 @@ struct ReaderPage: View {
 
     private func practiceChoices(_ items: [Saved]) -> some View {
         ForEach(items) { exercise in
-            Button(exercise.title) { desk.visit(.item(exercise.id)) }
+            Button(MathLabel.plain(exercise.title)) { desk.visit(.item(exercise.id)) }
         }
     }
 
@@ -217,7 +217,7 @@ struct ReaderPage: View {
                 ForEach(source.units) { value in
                     Button { desk.follow(item.reference(page: value.first, unit: value.id)) } label: {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(value.title).fontWeight(.medium).multilineTextAlignment(.leading)
+                            Text(mathLabel: value.title).fontWeight(.medium).multilineTextAlignment(.leading)
                             Text(value.label).font(.caption).foregroundStyle(.secondary)
                         }.padding(7).frame(maxWidth: .infinity, alignment: .leading)
                             .background(unit?.id == value.id ? Color.chalk : .clear, in: RoundedRectangle(cornerRadius: 6))
@@ -259,7 +259,7 @@ struct ReaderPage: View {
     private var sourceOverview: some View {
         PaperScroll {
             Badge(source.access)
-            Text(item.title).serif(26)
+            Text(mathLabel: item.title).serif(26)
             Text(source.citation).foregroundStyle(.secondary)
             if !source.abstract.isEmpty { MathPaper(source.abstract, size: 14, reading: true) }
             if let url = URL(string: source.url), url.scheme == "https" { Link("Visit source ↗", destination: url) }

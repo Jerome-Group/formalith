@@ -1,5 +1,9 @@
 import SwiftUI
 
+extension EnvironmentValues {
+    @Entry var inInspector = false
+}
+
 struct WorkspaceColumns<Content: View>: View {
     @EnvironmentObject var desk: Desk
     @ViewBuilder var document: () -> Content
@@ -20,7 +24,7 @@ struct WorkspaceColumns<Content: View>: View {
             document().frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
             if size.inspector {
                 grip("Inspector width", leading: false, base: base)
-                InspectorPane().frame(width: size.inspectorWidth)
+                InspectorPane().environment(\.inInspector, true).frame(width: size.inspectorWidth)
             }
         }
     }

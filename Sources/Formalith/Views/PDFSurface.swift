@@ -312,8 +312,8 @@ final class ReaderController: NSObject, ObservableObject, PDFNavigation, @precon
             highlight(region, on: pdf)
         }
         else if let quote = ref.quote.nonempty, let text = pdf.string {
-            let range = (text as NSString).range(of: quote, options: .caseInsensitive)
-            if range.location != NSNotFound, let match = pdf.selection(for: range) {
+            if let range = NamedStatement.passage(quote, in: text),
+               let match = pdf.selection(for: NSRange(range, in: text)) {
                 view.setCurrentSelection(match, animate: false)
                 view.go(to: match)
             }
@@ -368,11 +368,55 @@ final class ReaderController: NSObject, ObservableObject, PDFNavigation, @precon
     }
 }
 
+private struct PDFStatementCard: View {
+    let preview: ReferencePreview
+    let image: NSImage
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Label(preview.source, systemImage: "text.quote").font(.callout.weight(.medium)).foregroundStyle(Color.jade)
+            ReferenceImage(image: image, text: preview.text)
+        }.padding(13)
+    }
+}
+
 final class CapturePDF: SinglePagePDFView {
     weak var reader: ReaderController?
     var passageAction: ((PassageAction) -> Void)?
 
+    private let hover = ReferenceHover()
+    private weak var hovered: PDFAnnotation?
+    private var monitor: Any?
+
+    private func trackLink(_ event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        guard event.type == .mouseMoved, event.window === window, reader?.tool == .text,
+              visibleRect.contains(point), let page = page(for: point, nearest: false),
+              let link = page.annotation(at: convert(point, to: page)),
+              link.action is PDFActionGoTo || link.destination != nil else {
+            leaveLink()
+            return
+        }
+        guard hovered !== link else { return }
+        hovered = link
+        let rect = convert(link.bounds, from: page)
+        hover.show(at: rect, in: self) { [weak self, weak link] () -> PDFStatementCard? in
+            guard let self, let link, self.hovered === link, self.document === link.page?.document,
+                  let preview = ReferencePreview.linkedStatement(link),
+                  let bytes = preview.image, let image = NSImage(data: bytes) else { return nil }
+            return PDFStatementCard(preview: preview, image: image)
+        }
+    }
+
+    private func leaveLink() {
+        guard hovered != nil else { return }
+        hovered = nil
+        hover.leave()
+    }
+
     override func go(to destination: PDFDestination) {
+        hovered = nil
+        hover.close()
         guard let reader else { super.go(to: destination); return }
         reader.visit(destination.page) { super.go(to: destination) }
     }
@@ -388,7 +432,17 @@ final class CapturePDF: SinglePagePDFView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        guard window != nil else { reader?.disconnect(self); return }
+        if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
+        guard window != nil else {
+            hover.close()
+            hovered = nil
+            reader?.disconnect(self)
+            return
+        }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .scrollWheel, .leftMouseDown]) { [weak self] event in
+            self?.trackLink(event)
+            return event
+        }
         reader?.connect(self)
         DispatchQueue.main.async { [weak self] in self?.reader?.layoutReady() }
     }
@@ -504,11 +558,26 @@ struct ReadOnlyPDF: View {
     var anchor: Reference?
     @StateObject private var reader = ReaderController()
     var body: some View {
-        PDFSurface(reader: reader).task(id: digest) {
-            do {
-                let data = try await Task.detached { try library.vault.data(digest) }.value
-                reader.load(data, page: page, anchor: anchor)
-            } catch { reader.error = error.localizedDescription }
-        }.overlay { if let error = reader.error { Text(error).tableSurface() } }
+        VStack(spacing: 0) {
+            PDFSurface(reader: reader).task(id: digest) {
+                do {
+                    let data = try await Task.detached { try library.vault.data(digest) }.value
+                    if anchor != nil { reader.continuous = false }
+                    reader.load(data, page: page, anchor: anchor)
+                } catch { reader.error = error.localizedDescription }
+            }.overlay { if let error = reader.error { Text(error).tableSurface() } }
+            if anchor != nil, reader.document != nil {
+                Divider()
+                HStack {
+                    if reader.canGoBack {
+                        Glyph("Back in PDF", "arrow.uturn.backward", action: reader.back)
+                    }
+                    PDFControls(reader: reader).controlSize(.small)
+                    if let anchor, let page = anchor.page, reader.page != page {
+                        Glyph("Return to citation", "bookmark") { reader.show(anchor) }
+                    }
+                }.padding(.vertical, 4)
+            }
+        }
     }
 }

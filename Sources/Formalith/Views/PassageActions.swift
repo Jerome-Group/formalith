@@ -72,7 +72,7 @@ struct PassagePopover: View {
                 Spacer()
                 Glyph("Close", "xmark") { desk.passagePrompt = nil }.keyboardShortcut(.cancelAction)
             }
-            Text(reference.quote.nonempty ?? "Selected region").lineLimit(3).font(.callout)
+            Text(mathLabel: reference.quote.nonempty ?? "Selected region").lineLimit(3).font(.callout)
                 .foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).tableSurface(8)
             if let response {
                 ScrollView {
@@ -115,8 +115,8 @@ struct PassagePopover: View {
                                     desk.passagePrompt = nil
                                 } catch { failure = error.localizedDescription }
                             } label: {
-                                if desk.activeChat == target.id { Label(target.title, systemImage: "checkmark") }
-                                else { Text(target.title) }
+                                if desk.activeChat == target.id { Label(MathLabel.plain(target.title), systemImage: "checkmark") }
+                                else { Text(mathLabel: target.title) }
                             }
                         }
                     }.disabled(chats.isEmpty).fixedSize()

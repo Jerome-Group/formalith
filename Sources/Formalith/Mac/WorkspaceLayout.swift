@@ -111,8 +111,11 @@ extension Desk {
 
     func display(using requested: PanelChoices) -> WorkspaceLayout {
         var choices = requested
+        if let referencePane, choices.inspector == nil {
+            choices.inspector = referencePane.fromInspector || viewport.width >= 1900
+        }
         if starting || (selected?.kind == .conversation && inspector == .chat) { choices.inspector = false }
-        return WorkspaceLayout(size: viewport, choices: choices, document: selected?.kind, pair: sideDocument != nil,
+        return WorkspaceLayout(size: viewport, choices: choices, document: selected?.kind, pair: sideDocument != nil || referencePane != nil,
                                screen: location.screen, focus: focusMode)
     }
 

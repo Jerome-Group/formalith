@@ -17,6 +17,7 @@ extension PaperSection {
 
 struct MathPaper: View {
     @EnvironmentObject private var desk: Desk
+    @Environment(\.inInspector) private var inInspector
     var sections: [PaperSection]
     var size: CGFloat
     var reading: Bool
@@ -54,7 +55,7 @@ struct MathPaper: View {
         } else {
             var markers = CitationMarkers()
             let citations = sections.map { markers.assign($0.links?.readingCitations(in: desk.state) ?? []) }
-            PaperFrame(paper: self, citations: citations, open: { desk.openCitation($0) }, height: $height, failed: $unavailable)
+            PaperFrame(paper: self, citations: citations, desk: desk, library: desk.library, open: { desk.openCitation($0, fromInspector: inInspector) }, height: $height, failed: $unavailable)
                 .frame(maxWidth: .infinity).frame(height: max(18, height))
                 .accessibilityLabel("Typeset mathematics")
         }
@@ -80,6 +81,8 @@ private final class FlowingPaper: WKWebView {
 private struct PaperFrame: NSViewRepresentable {
     let paper: MathPaper
     let citations: [[ReadingCitation]]
+    let desk: Desk
+    let library: Library?
     let open: (InlineLink) -> Void
     @Binding var height: CGFloat
     @Binding var failed: Bool
@@ -105,6 +108,7 @@ private struct PaperFrame: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ nsView: WKWebView, coordinator: Coordinator) {
+        coordinator.dismissPreview()
         nsView.configuration.userContentController.removeScriptMessageHandler(forName: "paper")
         nsView.navigationDelegate = nil
         nsView.stopLoading()
@@ -115,7 +119,10 @@ private struct PaperFrame: NSViewRepresentable {
         let old = delegate.frame.paper
         let changed = delegate.frame.citations != citations
         delegate.frame = self
-        if old.sections != paper.sections { (view as? FlowingPaper)?.study = nil }
+        if old.sections != paper.sections || changed {
+            (view as? FlowingPaper)?.study = nil
+            delegate.dismissPreview()
+        }
         if changed || old.sections != paper.sections || old.size != paper.size || old.reading != paper.reading || old.lesson != paper.lesson || old.current != paper.current {
             delegate.render(view)
         }
@@ -126,6 +133,37 @@ private struct PaperFrame: NSViewRepresentable {
         var frame: PaperFrame
         var ready = false
         init(_ frame: PaperFrame) { self.frame = frame }
+
+        let hover = ReferenceHover()
+
+        func dismissPreview() { hover.close() }
+
+        private func show(_ value: [String: Any], in view: WKWebView) {
+            hover.close()
+            guard let x = value["x"] as? Double, let y = value["y"] as? Double,
+                  let width = value["width"] as? Double, let height = value["height"] as? Double,
+                  [x, y, width, height].allSatisfy({ $0.isFinite }) else { return }
+            let rect = CGRect(x: x, y: view.isFlipped ? y : view.bounds.height - y - height, width: width, height: height)
+            if let symbol = value["symbol"] as? String, let name = value["name"] as? String {
+                hover.show(at: rect, in: view) {
+                    HStack(spacing: 10) {
+                        Text(symbol).serif(18)
+                        Text(name).font(.body.weight(.medium))
+                    }.padding(.horizontal, 12).padding(.vertical, 7)
+                }
+                return
+            }
+            guard let id = value["id"] as? String, let text = value["text"] as? String,
+                  let row = frame.paper.sections.first(where: { ($0.key?.uuidString ?? "") == id }),
+                  let citation = row.links?.first(where: { $0.text == text }), let ref = citation.resolved,
+                  let library = frame.library else { return }
+            let earlier = frame.citations.joined().first(where: { $0.target == citation })?.status.isEmpty == false
+            let desk = frame.desk
+            hover.show(at: rect, in: view) {
+                ReferenceCard(ref: ref, library: library, label: citation.label, earlier: earlier)
+                    .environmentObject(desk)
+            }
+        }
 
         func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {
             ready = true
@@ -175,7 +213,11 @@ private struct PaperFrame: NSViewRepresentable {
                 }
             case "formula":
                 if let expression = body["value"] as? String { copyString(expression) }
+            case "preview":
+                if let value = body["value"] as? [String: Any], let web = message.webView { show(value, in: web) }
+            case "hidePreview": hover.leave()
             case "citation":
+                dismissPreview()
                 if let value = body["value"] as? [String: String], let key = value["id"], let text = value["text"],
                    let row = frame.paper.sections.first(where: { ($0.key?.uuidString ?? "") == key }),
                    let link = row.links?.first(where: { $0.text == text }) {
