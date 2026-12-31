@@ -510,7 +510,7 @@ struct Dialogue: Codable, Hashable, Sendable {
 }
 
 struct UsageEntry: Codable, Identifiable, Hashable, Sendable {
-    enum Purpose: String, Codable, Sendable { case answer, retry, prediction, insertion, merge }
+    enum Purpose: String, Codable, Sendable { case answer, retry, prediction, insertion, merge, calculation }
     enum Route: String, Codable, Sendable { case subscription, api }
 
     var id: UUID
@@ -521,6 +521,9 @@ struct UsageEntry: Codable, Identifiable, Hashable, Sendable {
     var goal: UUID?
     var material: UUID?
     var retryOf: UUID?
+    var profile: String?
+    var chore: String?
+    var assisting: UUID?
     var model: String?
     var effort: String?
     var samples: [TokenUsage] = []
@@ -553,6 +556,7 @@ struct Turn: Codable, Identifiable, Hashable, Sendable {
     var context: [Reference] = []
     var tools: [String] = []
     var changes: [Change]?
+    var suggestionUsage: UsageEntry?
 
     struct Change: Codable, Hashable, Sendable {
         var original: Reference?

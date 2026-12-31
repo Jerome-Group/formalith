@@ -38,6 +38,17 @@ struct StandardRates {
 }
 
 extension Turn {
+    var responseTotals: UsageTotals {
+        var result = UsageTotals()
+        if let primary = recordedUsage {
+            result.add(primary)
+            if let helper = suggestionUsage, helper.assisting == primary.id, helper.id != primary.id, helper.purpose == .prediction {
+                result.add(helper)
+            }
+        }
+        return result
+    }
+
     var recordedUsage: UsageEntry? {
         if let usage, !usage.samples.isEmpty || reportedTokens == nil { return usage }
         guard let total = reportedTokens else { return nil }
@@ -95,12 +106,24 @@ struct UsageTotals: Codable, Sendable {
         }
     }
 
-    var priceLabel: String {
+    var priceAmount: String {
         guard let amount = equivalentUSD else { return "Price unavailable" }
-        let caveat = unpriced > 0 ? " · partial" : estimatedSplits > 0 ? " · assumed split" : ""
-        if amount > 0, amount < 0.01 { return "< US$0.01" + caveat }
+        if amount > 0, amount < 0.01 { return "< US$0.01" }
         let price = amount.formatted(.number.locale(Locale(identifier: "en_US")).precision(.fractionLength(2)))
-        return "≈ US$" + price + caveat
+        return "≈ US$" + price
+    }
+
+    var receipt: String {
+        guard let amount = equivalentUSD, amount > 0, amount < 0.01 else { return summary }
+        let number = amount.formatted(.number.locale(Locale(identifier: "en_US")).precision(.significantDigits(3)))
+        let price = priceLabel.replacingOccurrences(of: priceAmount, with: "≈ US$" + number)
+        return "\(tokenLabel) · \(price) API equiv."
+    }
+
+    var priceLabel: String {
+        guard equivalentUSD != nil else { return priceAmount }
+        let caveat = unpriced > 0 ? " · partial" : estimatedSplits > 0 ? " · assumed split" : ""
+        return priceAmount + caveat
     }
 
     var tokenLabel: String {
@@ -132,7 +155,7 @@ struct UsageReport: Codable, Sendable {
         var requests = Set<UUID>()
     }
     var rateDate = StandardRates.date
-    var estimate = "Standard API equivalent in USD. Assumes 30-minute writes, uncached input for missing splits and one request per combined total. Reasoning is part of output. Excludes unknown rates and unreported usage. Background suggestions are local to this device."
+    var estimate = "Standard API equivalent in USD. Assumes 30-minute writes, uncached input for missing splits and one request per combined total. Reasoning is part of output. Excludes unknown rates and unreported usage. Reply totals include metered follow-ups. Unsent draft requests are local to this device."
     var workspace = UsageTotals()
     var subscription = UsageTotals()
     var api = UsageTotals()
@@ -157,6 +180,10 @@ struct UsageReport: Codable, Sendable {
                 guard var entry = turn.recordedUsage else { continue }
                 entry.chat = chat.id
                 records[entry.id] = entry
+                if var helper = turn.suggestionUsage, helper.assisting == entry.id, helper.id != entry.id, helper.purpose == .prediction {
+                    helper.chat = chat.id
+                    records[helper.id] = helper
+                }
                 let selected = [turn.passage].compactMap { $0 } + (turn.companions ?? [])
                 let targets = selected.map(\.record) + (turn.changes ?? []).map(\.saved.record)
                 for id in Set(targets) {
@@ -177,7 +204,7 @@ struct UsageReport: Codable, Sendable {
             workspace.add(entry)
             if entry.route == .subscription { subscription.add(entry) } else { api.add(entry) }
             var groups = Set([entry.chat, entry.material, entry.goal].compactMap { $0 })
-            if let linked = projects[entry.id] { groups.formUnion(linked) }
+            if let linked = projects[entry.assisting ?? entry.id] { groups.formUnion(linked) }
             var goals = Set([entry.goal].compactMap { $0 })
             var subjects = Set<UUID>()
             for id in groups {
