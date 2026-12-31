@@ -120,7 +120,7 @@ extension Question {
             if workspaceChat {
                 lines.append("Organize this workspace. Use workspace_index for record IDs and revisions, read_passage for content and curate_record for filing. Use setting_catalog and change_setting for app preferences when available. Linked title snapshots are read-only.")
             }
-            lines.append("Use the selection directly. Cite only inspected evidence. Attach the exact [[R1]], [[H1]] or [[T1]] key once at its claim, including in saved work. Narrow with :p2:s4 for PDF page 2 section 4 or :b2 for note block b2. Write plain labels like Lemma 6.1 [[R1:p9]]. The app makes the links. Never add a workspace URL, Markdown link, or record ID for these keys. State hypotheses. Quote short definitions, lemmas and theorems verbatim when present. Never invent wording or keys. Omit unnecessary proofs and repeated document titles.")
+            lines.append("Use the selection directly. Cite only inspected evidence. Attach the exact [[R1]], [[H1]] or [[T1]] key once at its claim, including in saved work. Narrow with :p2:s4 for PDF page 2 section 4 or :b2 for note block b2. Write plain labels like Lemma 6.1 [[R1:p9]]. The app makes the links. Never add a workspace URL, Markdown link, or record ID for these keys. The link previews the original statement. Quote it verbatim when asked for the statement or when introducing a definition that needs its exact wording. Never invent wording or keys. Omit unnecessary proofs and repeated document titles.")
             if offered.contains("edit_text") {
                 lines.append("Read the exact target before replacing text. Keep unrelated sections. Proposals await review.")
             }

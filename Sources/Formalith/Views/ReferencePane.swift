@@ -107,18 +107,37 @@ struct ReferenceCard: View {
     let library: Library
     let label: String
     let earlier: Bool
+    var paragraph = ""
+    var open: (() -> Void)?
+    @EnvironmentObject private var desk: Desk
+    @State private var compare = false
     @State private var preview: ReferencePreview?
     @State private var failure: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            let presentation = preview?.presentation(in: paragraph) ?? .excerpt
+            let compact = presentation != .excerpt && !compare
             HStack {
-                Label(earlier ? "Earlier version" : "Source preview", systemImage: "text.quote")
+                let heading = presentation == .quoted ? "Quoted from" : "Source"
+                Label(earlier ? "Earlier version" : compact ? heading : "Source preview", systemImage: "text.quote")
                     .font(.callout.weight(.medium)).foregroundStyle(earlier ? Color.rust : .jade)
                 Spacer()
-                Text(ref.locator).font(.caption).foregroundStyle(.secondary)
+                if presentation != .excerpt, let open {
+                    let same = desk.selected?.id == ref.record
+                    Button(same ? "Go to source" : "Open beside", systemImage: same ? "arrow.right" : "rectangle.split.2x1", action: open)
+                        .buttonStyle(.plain).foregroundStyle(Color.jade).reviewControl("open-quote")
+                } else {
+                    Text(ref.locator).font(.caption).foregroundStyle(.secondary)
+                }
             }
-            if let preview {
+            if compact, let preview {
+                Text(mathLabel: preview.source).font(.body.weight(.medium)).lineLimit(4)
+                if presentation == .quoted {
+                    Button("Compare original", systemImage: "doc.text.magnifyingglass") { compare = true }
+                        .buttonStyle(.plain).foregroundStyle(Color.jade).reviewControl("compare-quote")
+                }
+            } else if let preview {
                 if let bytes = preview.image, let image = NSImage(data: bytes) {
                     ReferenceImage(image: image, text: preview.text)
                 } else if !preview.text.isEmpty {
@@ -134,8 +153,10 @@ struct ReferenceCard: View {
                 if preview.continues { Text("Open the reference to keep reading.").font(.caption) }
             } else if let failure { Text(failure).foregroundStyle(.secondary) }
             else { ProgressView().controlSize(.small) }
-            Divider()
-            Text(preview?.source ?? label).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+            if !compact {
+                Divider()
+                Text(preview?.source ?? label).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+            }
         }.padding(15).frame(width: 494, alignment: .leading)
             .task(id: ref) {
                 preview = nil

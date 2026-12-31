@@ -15,6 +15,13 @@ struct NamedStatement {
         return (kinds[kind] ?? kind) + " " + match.2
     }
 
+    static func statementText(_ text: String) -> (key: String, body: String)? {
+        let start = text.drop(while: { $0.isWhitespace || $0 == "*" || $0 == "#" })
+        guard let match = start.prefixMatch(of: namePattern), let name = key(String(match.0)) else { return nil }
+        let body = start[match.range.upperBound...].drop(while: { ".*:".contains($0) })
+        return (name, body.split(whereSeparator: \.isWhitespace).joined(separator: " "))
+    }
+
     static func mentions(_ text: String) -> [String: Set<String>] {
         var values: [String: Set<String>] = [:]
         for match in text.matches(of: namePattern).prefix(80) {

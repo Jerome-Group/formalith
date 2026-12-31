@@ -4,7 +4,10 @@ const bridge = (name, value) => window.webkit.messageHandlers.paper.postMessage(
 window.previewCitation = (button, text) => {
   if (!button) return bridge("hidePreview", null);
   const {x, y, width, height} = button.getBoundingClientRect();
-  bridge("preview", { id: button.closest("section").dataset.id || "", text, x, y, width, height });
+  const paragraph = button.closest("p,li,td,th,blockquote,h1,h2,h3,h4,h5,h6");
+  const passage = paragraph ? passageText(paragraph.cloneNode(true)) : "";
+  bridge("preview", { id: button.closest("section").dataset.id || "", text, x, y, width, height,
+                      paragraph: passage.length <= 4096 ? passage : "" });
 };
 paper.addEventListener("pointerover", event => {
   const item = event.target.closest("[data-notation]");

@@ -83,6 +83,10 @@ def seed(command, root, bundle):
 
     change(history, turns=[turn(i, "How does changing a representative affect this product?", "Compare both left cosets.")
                            for i in range(16, 0, -1)])
+    quoted = create("conversation", "Statement of the normality lemma", *group)
+    claim = turn(1, "What does Lemma 2.1 say?", statement.replace("Lemma 2.1.", "**Lemma 2.1.**"))
+    claim.update(inlineLinks=[dict(text="Lemma 2.1", label="Lemma 2.1", targets=[ref])])
+    change(quoted, turns=[claim])
     lesson = turn(0, "Why do we need normality here?", r"""The product must stay in the same coset when either representative changes.
 
 ## 1. Change the representatives
@@ -95,11 +99,9 @@ $$ (ah)(bk)=ab\,(b^{-1}hb)\,k. $$
 
 ## 2. Apply normality
 
-**Lemma 2.1.** If $H$ is normal in $G$, then $b^{-1}hb\in H$ for all $h\in H$ and $b\in G$.
+Apply Lemma 2.1 to $h$ with conjugating element $b$. By normality (Definition 2), the middle factor $b^{-1}hb$ stays in $H$.
 
-See Definition 2 for the condition on $H$.
-
-Since $k\in H$ too, their product lies in $H$. Hence $(ah)(bk)H=abH$.
+Multiplying by $k\in H$ still leaves an element of $H$. Hence $(ah)(bk)H=abH$.
 
 **Takeaway.** The output depends only on the two cosets.""")
     lesson.update(inlineLinks=[dict(text="Lemma 2.1", label="Lemma 2.1", targets=[ref]),
@@ -110,7 +112,7 @@ Since $k\in H$ too, their product lies in $H$. Hence $(ah)(bk)H=abH$.
                                                "Prove the converse by starting with a well-defined product."],
                                    draft=TAB_QUESTION))
     change(chat, turns=[lesson])
-    return goal["id"], note["id"], chat["id"], source["id"]
+    return goal["id"], note["id"], chat["id"], source["id"], quoted["id"]
 
 
 def seed_audit(command, goal, source):
@@ -388,7 +390,7 @@ def main():
 
         command("init")
         if not args.empty and not args.compile and not args.editor and not args.calculator:
-            goal, note, chat, source = seed(command, root, exe.parents[1])
+            goal, note, chat, source, quoted = seed(command, root, exe.parents[1])
             if args.audit:
                 records = seed_audit(command, goal, source)
             if args.paper:
@@ -475,6 +477,17 @@ def main():
                         assert witness["reference"]["record"] == source
                         capture("chat-beside")
                         check_model()
+                        command("select", "--back")
+                        command("select", quoted)
+                        time.sleep(0.85)
+                        command("window", "hover-citation")
+                        capture("hover-quoted")
+                        command("window", "compare-quote")
+                        capture("hover-original")
+                        command("window", "open-quote")
+                        time.sleep(0.35)
+                        witness = command("observe")
+                        assert witness["reference"]["record"] == note and witness["selection"] == quoted
                         command("select", "--back")
                     command("select", chat)
                     capture("lesson-" + label)

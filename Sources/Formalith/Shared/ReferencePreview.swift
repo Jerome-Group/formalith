@@ -7,6 +7,15 @@ struct ReferencePreview: Sendable {
     var continues = false
     var typeset = false
 
+    enum Presentation { case excerpt, quoted, location }
+
+    func presentation(in paragraph: String) -> Presentation {
+        guard !continues, let statement = NamedStatement.statementText(text) else { return .excerpt }
+        if statement.body.isEmpty { return image == nil ? .location : .excerpt }
+        guard let displayed = NamedStatement.statementText(paragraph), displayed == statement else { return .excerpt }
+        return .quoted
+    }
+
     static func linkedStatement(_ link: PDFAnnotation) -> Self? {
         guard let page = link.page, let document = page.document,
               let destination = (link.action as? PDFActionGoTo)?.destination ?? link.destination,

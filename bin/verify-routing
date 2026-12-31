@@ -17,6 +17,7 @@ LEMMA = r"Lemma 2.1. If $H$ is normal in $G$, then $b^{-1}hb\in H$ for every $h\
 TEXT = LEMMA + "\n\nProof. By normality, conjugation by any group element preserves the subgroup."
 CASES = {
     "lesson": ("Teach", r"Why can I change $a$ to $ah$ when defining $(aH)(bH)=abH$? Use Lemma 2.1 from this passage. Show the cancellation and stop before the converse. Keep it under 135 words."),
+    "statement": ("Discuss", "Quote Lemma 2.1 exactly as written in this passage, with a link to it. Omit the proof."),
     "hint": ("Hint", r"I am stuck proving that $(ah)bH=abH$ for $h\in H$. Give one small hint with no final answer."),
     "note": ("Discuss", r"Save a single note called Changing representatives with two sections. First state Lemma 2.1 exactly with its source link. Then show how to rewrite $(ah)b$ to use it. No other changes. Confirm briefly."),
     "filing": ("Discuss", "Under Algebra, create exactly one subfield named Groups. File the existing Multiplication on cosets goal there. Set the display label of the existing note to Conjugation. Preserve its full title and text. Make no other changes."),
@@ -86,7 +87,7 @@ class Trial:
 
     def snap(self, name):
         time.sleep(.75)
-        result = self.call("window", "preview" if name == "preview" else "capture")
+        result = self.call("window", "preview" if name in ("preview", "original") else "capture")
         data = base64.b64decode(result["data"], validate=True)
         check(data.startswith(b"\x89PNG") and len(data) > 3000, "Empty screenshot")
         (self.folder / f"{name}.png").write_bytes(data)
@@ -126,10 +127,15 @@ class Trial:
                 check(turn["id"] == task and turn["question"] == self.text, "Return sent a different request")
                 write(self.folder / "turn.json", turn)
                 self.snap("result")
-                if self.case == "lesson":
+                if self.case in ("lesson", "statement"):
                     self.call("window", "hover-citation")
                     self.snap("preview")
-                    self.call("window", "follow-citation")
+                    if self.case == "statement":
+                        self.call("window", "compare-quote")
+                        self.snap("original")
+                        self.call("window", "open-quote")
+                    else:
+                        self.call("window", "follow-citation")
                     self.snap("beside")
                     view = self.call("observe")
                     check(view.get("selection") == self.chat and self.match(view["reference"]), "Lost original or citation")
@@ -196,10 +202,16 @@ print("Pages \(pages.count), internal links \(links.count)")
             check(self.refine and self.case == "lesson", "Unwanted helper")
             check(helper["model"] == MODELS["light"] and helper["tools"] == 0 and helper["assisting"] == turn["id"], "Unexpected helper")
             check(len(set(turn["suggestions"]["directions"])) == 3, "Unusable follow-up")
-        if self.case == "lesson":
+        if self.case in ("lesson", "statement"):
             links = [link for link in turn.get("inlineLinks", []) if link["text"] == "Lemma 2.1"]
             check(any(self.match(target) for link in links for target in link["targets"]), "Unbound named lemma")
-            check("b^{-1}hb" in turn["answer"].replace(" ", ""), "Check the mathematical argument")
+            answer = re.sub(r"\[\[R\d+(?::b\d+)?\]\]", "", turn["answer"]).replace("**", "")
+            answer = " ".join(answer.split()).replace(" .", ".")
+            if self.case == "statement":
+                check(LEMMA in answer and "Proof." not in answer, "Did not quote just the original statement")
+            else:
+                check(LEMMA not in answer, "Repeated the full source instead of applying the result")
+                check("b^{-1}hb" in answer.replace(" ", ""), "Check the mathematical argument")
         if self.case == "hint":
             check(not turn.get("changes") and not turn.get("suggestions"), "Hint edited the workspace or used prediction")
         if self.case == "filing":
