@@ -313,6 +313,7 @@ private struct DialogueFields: View {
             }
             if let turn = chat.turns.last { Subtitle("Last saved question: " + turn.question.clipped(110)) }
             LongField("Question for next time", $question)
+            DictationButton(draft: $question)
             Button("Add question to conversation", systemImage: "plus") {
                 guard let text = question.nonempty else { return }
                 chat.turns.append(Turn(mode: chat.mode, question: text, status: .finished))

@@ -330,6 +330,7 @@ struct AgentPane: View {
                 } label: {
                     Text(desk.mode.rawValue).font(.system(size: 12, weight: .medium))
                 }.fixedSize().menuStyle(.borderlessButton).help(desk.mode.instructions)
+                DictationButton(draft: $desk.composer) { desk.focusAgent() }
                 Glyph("Attachments", "paperclip", active: desk.attachment != nil) { desk.panel = .context }
                 if let selected = desk.selected, selected.kind != .conversation, desk.attachment == nil {
                     Glyph("Attach document", "doc.badge.plus") { desk.attachment = selected.ref }

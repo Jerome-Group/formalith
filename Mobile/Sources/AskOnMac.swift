@@ -57,6 +57,7 @@ struct AskOnMac: View {
                             .accessibilityLabel("Passage")
                         TextField("What would you like explained?", text: $question, axis: .vertical)
                             .lineLimit(2...5).focused($focus, equals: .question).accessibilityLabel("Question")
+                        DictationButton(draft: $question) { focus = .question }
                     } header: {
                         Text(excerpt.title).textCase(nil)
                     } footer: {
