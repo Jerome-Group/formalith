@@ -170,7 +170,7 @@ struct NotebookOutput: View {
             if let bytes = NotebookDocument.lines(data["image/png"] ?? data["image/jpeg"]),
                let image = Data(base64Encoded: bytes, options: .ignoreUnknownCharacters).flatMap(NSImage.init(data:)) {
                 Image(nsImage: image).resizable().scaledToFit().frame(maxHeight: 425)
-            } else if let math = NotebookDocument.lines(data["text/latex"] ?? data["text/markdown"]) {
+            } else if let math = NotebookDocument.formattedOutput(data) {
                 MathPaper(math, size: 16)
             } else if let text = NotebookDocument.lines(data["text/plain"]) {
                 OutputText(text: text)

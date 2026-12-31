@@ -66,6 +66,11 @@ extension MobileDisk {
                  answer: #"The fiber through $g$ consists of the elements $gh$ with $h\in G_x$. This is the left coset $gG_x$."#,
                  passage: reference, status: .finished, provider: "Built-in sample")
         ])), goals: [goal.id]))
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--formalith-audit") {
+            try store.save(Record.make(kind: .notebook, title: "Counting orbits", goal: goal.id))
+        }
+        #endif
         return try refresh()
     }
 }

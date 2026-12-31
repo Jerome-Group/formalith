@@ -21,6 +21,19 @@ struct NotebookDocument {
         return raw as? String
     }
 
+    static func formattedOutput(_ data: Fields) -> String? {
+        guard var tex = lines(data["text/latex"])?.nonempty else { return lines(data["text/markdown"])?.nonempty }
+        for (start, end) in [("$$", "$$"), ("$", "$"), ("\\[", "\\]"), ("\\(", "\\)")]
+            where tex.hasPrefix(start) && tex.hasSuffix(end) {
+            let content = tex.dropFirst(start.count).dropLast(end.count)
+            if content.contains(end) { return tex }
+            guard let body = String(content).nonempty else { return nil }
+            tex = body
+            break
+        }
+        return "$$\n" + tex + "\n$$"
+    }
+
     static func type(_ cell: Fields) -> CellType? {
         CellType(rawValue: cell["cell_type"] as? String ?? "")
     }

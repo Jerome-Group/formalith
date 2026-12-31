@@ -7,9 +7,18 @@ struct ProjectReader: View {
     let saved: Saved
     let project: Project
     let anchor: Reference?
-    @State private var file = ""
+    @State private var file: String
     @State private var exporting = false
     @State private var exportMessage: String?
+    @State private var showSource: Bool
+
+    init(saved: Saved, project: Project, anchor: Reference?) {
+        self.saved = saved
+        self.project = project
+        self.anchor = anchor
+        _file = State(initialValue: anchor?.file.flatMap { project.files[$0] != nil ? $0 : nil } ?? project.root)
+        _showSource = State(initialValue: anchor?.line != nil)
+    }
 
     var body: some View {
         Group {
@@ -28,14 +37,24 @@ struct ProjectReader: View {
                 filePicker
                 if case .text(let text) = project.files[file] {
                     let remarks = project.remarks.filter { $0.file == file && !$0.resolved }
-                    SourceListing(text: text, line: anchor?.file == file ? anchor?.line : nil)
-                        .id(file)
+                    let line = anchor?.file == file ? anchor?.line : nil
+                    if file.lowercased().hasSuffix(".ipynb"), let notebook = try? NotebookDocument(text) {
+                        Picker("Notebook view", selection: $showSource) {
+                            Text("Cells").tag(false)
+                            Text("Source").tag(true)
+                        }.pickerStyle(.segmented)
+                        if showSource { SourceListing(text: text, line: line).id(file) }
+                        else if notebook.cells.isEmpty { Subtitle("This notebook has no cells yet.") }
+                        else { MathText(parts: notebook.readingParts).id(file) }
+                    } else {
+                        SourceListing(text: text, line: line).id(file)
+                    }
                     if !remarks.isEmpty {
                         Divider()
                         SectionTitle("Remarks")
                         ForEach(remarks) { remark in
                             Subtitle("Line \(remark.line)")
-                            if remark.quote.nonempty != nil { Text(remark.quote).font(.callout.monospaced()) }
+                            if remark.quote.nonempty != nil { Text(mathLabel: remark.quote).font(.callout.monospaced()) }
                             MathText(remark.text)
                         }
                     }
@@ -51,7 +70,7 @@ struct ProjectReader: View {
                 ForEach(runs, id: \.0.id) { saved, result in
                     NavigationLink(value: Destination.record(saved.id)) {
                         Panel {
-                            Label(saved.title, systemImage: "chart.xyaxis.line")
+                            Label(MathLabel.plain(saved.title), systemImage: "chart.xyaxis.line")
                             Subtitle(result.state.rawValue.capitalized + " · " + result.finished.formatted(date: .abbreviated, time: .omitted))
                         }
                     }
@@ -59,7 +78,9 @@ struct ProjectReader: View {
                 }
             }
         }
-        .onAppear { file = anchor?.file.flatMap { project.files[$0] != nil ? $0 : nil } ?? project.root }
+        .onChange(of: saved.revision) { _, _ in
+            if project.files[file] == nil { file = project.root }
+        }
         .fileImporter(isPresented: $exporting, allowedContentTypes: [.folder]) { result in
             switch result {
             case .success(let url):
@@ -74,11 +95,37 @@ struct ProjectReader: View {
         }
     }
 
-    private var filePicker: some View {
-        Picker("Open file", selection: $file) {
-            ForEach(project.files.keys.sorted(), id: \.self) { path in Text(path).tag(path) }
+    @ViewBuilder private var filePicker: some View {
+        if project.files.count > 1 {
+            Picker("Open file", selection: $file) {
+                ForEach(project.files.keys.sorted(), id: \.self) { path in Text(path).tag(path) }
+            }
+            .pickerStyle(.menu)
+        } else {
+            Label(project.root, systemImage: "doc.text").font(.subheadline.weight(.medium))
         }
-        .pickerStyle(.menu)
+    }
+}
+
+extension NotebookDocument {
+    var readingParts: [MathPart] {
+        var parts = [MathPart]()
+        for (index, cell) in cells.enumerated() {
+            let text = Self.lines(cell["source"]) ?? ""
+            let label = "Cell \(index + 1)"
+            let markdown = Self.type(cell) == .markdown
+            parts.append(MathPart(text, role: markdown ? .paragraph : .code, label: markdown ? nil : label))
+            for output in cell["outputs"] as? [Fields] ?? [] {
+                let data = output["data"] as? Fields
+                if let data, let formatted = Self.formattedOutput(data) {
+                    parts.append(MathPart(formatted, label: "Saved output"))
+                    continue
+                }
+                let plain = Self.lines(output["text"]) ?? Self.lines(data?["text/plain"]) ?? output["evalue"] as? String
+                parts.append(MathPart(plain ?? "Open the notebook on Mac to view this output.", role: .code, label: "Saved output"))
+            }
+        }
+        return parts
     }
 }
 
