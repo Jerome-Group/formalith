@@ -95,7 +95,10 @@ final class WorkspaceAgentTests: XCTestCase {
         let declined = try await call(manager(chat, preferences: prefs), "change_setting", fields)
         XCTAssertFalse(declined.success)
         XCTAssertNil(defaults.object(forKey: "agent.font"))
+        XCTAssertEqual(prefs.value(.interface), "12")
         XCTAssertEqual(prefs.value(.conversation), "13")
+        XCTAssertEqual(prefs.value(.editor), "13")
+        XCTAssertEqual(prefs.value(.note), "14")
         let accepted = try manager(chat, preferences: prefs, approve: { addition in
             addition.grant.path.contains("13 → 19") && addition.title.contains("All workspaces")
         })

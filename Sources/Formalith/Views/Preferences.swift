@@ -2,9 +2,92 @@ import SwiftUI
 import Providers
 import Engines
 
+private enum PreferencePage: String, CaseIterable {
+    case agent = "Chat & models", learning = "Learning", editor = "Text & editor"
+    case layout = "Window & PDF", workspace = "Workspace", tools = "Local tools", about = "About"
+
+    var symbol: String {
+        switch self {
+        case .agent: "bubble.left.and.bubble.right"
+        case .learning: "graduationcap"
+        case .editor: "textformat.size"
+        case .layout: "rectangle.split.3x1"
+        case .workspace: "folder"
+        case .tools: "wrench.and.screwdriver"
+        case .about: "info.circle"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .agent: "Choose a provider, set model defaults and decide which changes need review."
+        case .learning: "Adjust reference previews, next questions, handwriting and dictation."
+        case .editor: "Preview the type size used in conversations, notes and source files."
+        case .layout: "Set the reading scale and choose which panels stay open."
+        case .workspace: "Manage the open folder, connect another device or bring in changes from a copy."
+        case .tools: "Find or install the software used for computations, typesetting and proofs."
+        case .about: "Version, documentation and acknowledgements."
+        }
+    }
+}
+
+struct SettingsColumns<Primary: View, Secondary: View>: View {
+    @Environment(\.documentSize) private var size
+    @ViewBuilder var primary: Primary
+    @ViewBuilder var secondary: Secondary
+
+    var body: some View {
+        let wide = size.width >= 1020
+        let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 26)) : AnyLayout(VStackLayout(spacing: 18))
+        layout {
+            VStack(alignment: .leading, spacing: 15) { primary }
+                .frame(maxWidth: .infinity, alignment: .topLeading).tableSurface(wide ? 24 : 17)
+            VStack(alignment: .leading, spacing: 15) { secondary }
+                .frame(maxWidth: .infinity, alignment: .topLeading).tableSurface(wide ? 24 : 17)
+        }.fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct LearningPreferences: View {
+    @AppStorage("learning.directions") private var directions = true
+    @AppStorage("composer.local") private var completion = true
+    @AppStorage("learning.refine") private var refine = false
+    @AppStorage("reference.hover") private var hover = true
+    @AppStorage("ink.grid") private var grid = true
+    @AppStorage("dictation.cleanup") private var clean = true
+    @EnvironmentObject private var desk: Desk
+
+    var body: some View {
+        SettingsColumns {
+            SectionTitle("Reading and conversation")
+            Toggle("Preview references on hover", isOn: $hover)
+            Toggle("Offer three next questions under a reply", isOn: $directions)
+            Toggle("Show a draft to insert with Tab", isOn: $completion)
+            Toggle("Refine next questions with Luna", isOn: $refine).disabled(!directions && !completion)
+            Text("After longer explanations, send a short excerpt of the question and reply to Luna through Codex. One extra request at most. Hints, workspace chat and API routes use local suggestions.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text("Tab fills the composer. Review or edit the draft before sending.").font(.callout).foregroundStyle(.secondary)
+            Text("Hover over a named result to read the cited statement. Click to open the source alongside your work.")
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        } secondary: {
+            SectionTitle("Handwriting and dictation")
+            Toggle("Use a dot grid for new sketches", isOn: $grid)
+            Toggle("Clean up dictated text before inserting", isOn: $clean)
+            Text("You can compare the original transcript before inserting it.").font(.callout).foregroundStyle(.secondary)
+            Divider()
+            SectionTitle("Across this Mac")
+            Text("Workspace chat can adjust these preferences, text sizes, line wrapping, PDF layout and full screen. You review each change before it applies to every workspace on this Mac.")
+                .foregroundStyle(.secondary).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+            if desk.library != nil {
+                Button("Open workspace chat") { desk.workspaceChat() }
+            }
+        }
+    }
+}
+
 struct Preferences: View {
     @EnvironmentObject var desk: Desk
-    @State private var category = "Agent"
+    @State private var category = PreferencePage.agent
     @AppStorage("agent.access") private var access = AgentOptions.Access.full.rawValue
     @AppStorage("agent.review") private var review = false
     @AppStorage("agent.drafts") private var drafts = false
@@ -16,40 +99,128 @@ struct Preferences: View {
     @AppStorage("editor.font") private var codeSize = TextSize.editor
     @AppStorage("editor.wrap") private var wrap = true
     @AppStorage("citation.alerts") private var alerts = "Review only"
-    @AppStorage("tex.auto") private var auto = true
+    @AppStorage(StudyPreference.autoBuild.rawValue) private var auto = true
+    @AppStorage(StudyPreference.localCode.rawValue) private var localCode = true
     @AppStorage("editor.preview") private var suggestions = false
     @State private var refresh = 0
 
     var body: some View {
-        PaperScroll(maxWidth: 725) {
+        GeometryReader { view in
+            let sidebar = view.size.width >= 880
+            let margin: CGFloat = view.size.width >= 1280 ? 42 : 23
+            let rail: CGFloat = sidebar ? min(298, max(212, view.size.width * 0.176)) : 0
+            let contentWidth = min(1640, max(290, view.size.width - rail - 2 * margin))
+            HStack(spacing: 0) {
+                if sidebar {
+                    categories.frame(width: rail).background(Color.margin)
+                    Divider()
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack {
+                        if sidebar {
+                            Text(category.rawValue).serif(27)
+                        } else {
+                            Picker("Settings", selection: $category) {
+                                ForEach(PreferencePage.allCases, id: \.self) { page in
+                                    Label(page.rawValue, systemImage: page.symbol).tag(page)
+                                }
+                            }.fixedSize()
+                        }
+                        Spacer()
+                        Button("Done", action: close).buttonStyle(ActionStyle()).keyboardShortcut(.cancelAction)
+                    }.padding(.horizontal, margin).padding(.top, margin).padding(.bottom, 12)
+                    Text(category.detail).foregroundStyle(.secondary).lineSpacing(3)
+                        .fixedSize(horizontal: false, vertical: true).padding(.horizontal, margin).padding(.bottom, 25)
+                    Divider().padding(.horizontal, margin)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 20) {
+                            page
+                        }
+                        .toggleStyle(.switch).tint(Theme.accent)
+                        .frame(maxWidth: contentWidth, alignment: .leading)
+                        .environment(\.documentSize, CGSize(width: contentWidth, height: view.size.height))
+                        .padding(.horizontal, margin).padding(.vertical, 26).frame(maxWidth: .infinity)
+                    }.id(category)
+                }
+                .frame(maxWidth: contentWidth + 2 * margin, maxHeight: .infinity, alignment: .topLeading)
+                .frame(maxWidth: .infinity)
+            }.font(.body).background(Color.parchment)
+        }
+    }
+
+    private func close() {
+        if desk.backStack.isEmpty { desk.visit(.home) } else { desk.back() }
+    }
+
+    private var categories: some View {
+        VStack(alignment: .leading, spacing: 22) {
             HStack {
-                Text("Settings").serif(28)
-                Spacer()
-                Button("Done") { if desk.backStack.isEmpty { desk.visit(.home) } else { desk.back() } }
+                Brand(size: 29)
+                Text("Settings").serif(24)
+            }.padding(.horizontal, 9)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(PreferencePage.allCases, id: \.self) { page in
+                        Button { category = page } label: {
+                            HStack(spacing: 13) {
+                                Image(systemName: page.symbol).frame(width: 20)
+                                Text(page.rawValue).fontWeight(category == page ? .semibold : .regular)
+                                Spacer(minLength: 0)
+                            }
+                            .padding(12)
+                            .foregroundStyle(category == page ? Color.jade : Color.primary)
+                            .background(category == page ? Color.jade.opacity(0.11) : Color.clear,
+                                        in: RoundedRectangle(cornerRadius: 9))
+                            .contentShape(Rectangle())
+                        }.buttonStyle(.plain).accessibilityAddTraits(category == page ? .isSelected : [])
+                            .reviewControl("settings-\(page)")
+                    }
+                }
             }
-            Picker("Category", selection: $category) {
-                ForEach(["Agent", "Editor", "Layout", "Tools", "Workspace", "About"], id: \.self) { Text($0) }
-            }.pickerStyle(.segmented).labelsHidden()
-            switch category {
-            case "Agent": agent
-            case "Editor": editor
-            case "Layout": LayoutPreferences()
-            case "Tools": tools
-            case "Workspace":
-                if desk.library != nil { WorkspaceDetails().frame(minHeight: 520) }
-                else { Text("Open a workspace to inspect its location and identity.") }
-            default: about
+            if desk.library != nil {
+                Divider()
+                Button { desk.panel = .usage(nil) } label: {
+                    Label("View usage", systemImage: "chart.xyaxis.line")
+                }.buttonStyle(.link).padding(.horizontal, 12)
+                Button { desk.workspaceChat() } label: {
+                    Label("Workspace chat", systemImage: "bubble.left")
+                }.buttonStyle(.link).padding(.horizontal, 12)
             }
+        }.padding(.horizontal, 16).padding(.vertical, 32)
+    }
+
+    @ViewBuilder private var page: some View {
+        switch category {
+        case .agent: agent
+        case .learning: LearningPreferences()
+        case .editor: editor
+        case .layout: LayoutPreferences()
+        case .tools: tools
+        case .workspace:
+            if desk.library != nil {
+                SettingsColumns {
+                    WorkspaceDetails(embedded: true)
+                } secondary: {
+                    SectionTitle("Connected devices")
+                    Text("Host selected workspaces here, or connect to your main Mac. Each device keeps an offline copy of the workspaces it opens.")
+                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Button("Connect devices…") { desk.panel = .nearby }
+                    Divider()
+                    SectionTitle("This workspace")
+                    Button("Check usage") { desk.panel = .usage(nil) }
+                    Button("Ask workspace chat") { desk.workspaceChat() }
+                }
+            } else {
+                Empty("Open a workspace", "Open a folder to inspect its location and storage.", symbol: "folder")
+            }
+        case .about: about
         }
     }
 
     private var agent: some View {
-        Group {
+        SettingsColumns {
             ProviderSettings()
-            if desk.library != nil {
-                Button("Connect iPhone or iPad…") { desk.panel = .nearby }
-            }
-            Divider()
+        } secondary: {
             SectionTitle("Changes and permissions")
             Toggle("Review every suggested edit before applying", isOn: $review)
             Toggle("Review guided study drafts before filing", isOn: $drafts).disabled(review)
@@ -58,15 +229,24 @@ struct Preferences: View {
                 .font(.callout).foregroundStyle(.secondary)
             Picker("Default workspace access", selection: $access) {
                 ForEach(AgentOptions.Access.allCases, id: \.self) { Text($0.rawValue).tag($0.rawValue) }
-            }.onChange(of: access) { _, value in desk.access = AgentOptions.Access(rawValue: value) ?? .scoped }
-            Text("Full access covers this workspace only. Scoped access asks before expanding the current context. Exclusions and review choices always apply. Running code needs permission. Enable public literature search separately for each request.")
+            }.onChange(of: access) { _, value in
+                desk.access = AgentOptions.Access(rawValue: value) ?? .scoped
+                desk.host.changed()
+            }
+            Text("When hosting, Full access combines compatible edits and keeps both versions if they disagree. Scoped access and edit review bring conflicts to Review. Full access covers this workspace only. Scoped access asks before expanding the current context. Exclusions and review choices always apply. Running code needs permission. Enable public literature search separately for each request.")
                 .font(.callout).foregroundStyle(.secondary)
-            LabeledText("Workspace chat instructions", $instructions, "Notation, pace or working style for chats on this Mac", lines: 3)
+            Divider()
+            LabeledText("Instructions for chats on this Mac", $instructions, "Notation, pace or working style", lines: 5)
+            Text("These instructions apply across workspaces on this device.").font(.callout).foregroundStyle(.secondary)
+            if desk.library != nil {
+                Divider()
+                Button("Connect devices…") { desk.panel = .nearby }
+            }
         }
     }
 
     private var editor: some View {
-        Group {
+        SettingsColumns {
             HStack {
                 SectionTitle("Text on this Mac")
                 Spacer()
@@ -84,22 +264,30 @@ struct Preferences: View {
             SectionTitle("Mathematical notes")
             HStack { Text("Text size"); Slider(value: $size, in: 12...28, step: 1); Text("\(Int(size)) pt").monospacedDigit() }
             MathPaper(#"For a group $G$ and $H \trianglelefteq G$, $(aH)(bH)=(ab)H$."#, size: size, reading: true).tableSurface()
-            Divider()
+        } secondary: {
             SectionTitle("Code and manuscripts")
             HStack { Text("Source size"); Slider(value: $codeSize, in: 10...24, step: 1); Text("\(Int(codeSize)) pt").monospacedDigit() }
+            Text(#"\begin{lemma} Every orbit is nonempty. \end{lemma}"#)
+                .font(.system(size: codeSize, design: .monospaced)).textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading).tableSurface()
             Toggle("Wrap long lines", isOn: $wrap)
-            Toggle("Rebuild LaTeX after editing a manuscript I’ve built in this session", isOn: $auto)
+            Toggle("Auto-compile LaTeX", isOn: $auto)
+            Text("Builds the active manuscript on this Mac when you open it and after you pause typing. The last successful PDF stays available if an edit fails.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Picker("Citation alerts", selection: $alerts) {
                 ForEach(["Every change", "Review only", "None"], id: \.self) { Text($0) }
-            }.pickerStyle(.segmented)
+            }.pickerStyle(.menu)
             Text("Unchanged bibliography entries for the same source update automatically. Review keeps uncertain matches even with alerts off. The original cited edition stays in history.").font(.callout).foregroundStyle(.secondary)
-            Toggle("Request inline suggestions after a pause in a trusted editor", isOn: $suggestions)
+            Toggle("Local code completions", isOn: $localCode)
+            Text("Tab accepts a visible completion. Escape dismisses it. Press ⌥⌘Return to request more help.")
+                .font(.callout).foregroundStyle(.secondary)
+            Toggle("Ask a model after a pause in trusted documents", isOn: $suggestions)
             Text("Automatic suggestions send the surrounding text to your selected provider. An API account may charge for each request. Review and insert each suggestion explicitly.").font(.callout).foregroundStyle(.secondary)
         }
     }
 
     private var tools: some View {
-        Group {
+        SettingsColumns {
             Text("Choose executables installed on this Mac. Changes apply on the next run.").foregroundStyle(.secondary)
             let paths = Device.installed
             ForEach(["codex", "latexmk", "synctex", "python3", "sage", "lake", "leanProject", "formalith-search"], id: \.self) { key in
@@ -118,10 +306,12 @@ struct Preferences: View {
                 }.id("\(refresh)-\(key)")
                 Divider()
             }
+        } secondary: {
+            SectionTitle("Install locally")
             let installer = Device.assets.appendingPathComponent("install-tools")
             if FileManager.default.isExecutableFile(atPath: installer.path) {
                 ToolInstaller(installer: installer)
-            }
+            } else { Text("Use the packaged Formalith app to install tools.") }
         }
     }
 
@@ -195,7 +385,7 @@ private struct ProviderSettings: View {
             let models = route == account.route ? account.catalog?.models ?? [] : []
             if !api {
                 MathProfilePicker(profile: $profile, pinned: model.nonempty != nil || effort.nonempty != nil)
-                Text("Profiles choose the mathematical model.")
+                Text("Profiles choose the mathematical model. Routine filing and settings requests use Luna low. The model shown in the composer follows the request.")
                     .font(.callout).foregroundStyle(.secondary)
             }
             let main = AgentOptions.load().main

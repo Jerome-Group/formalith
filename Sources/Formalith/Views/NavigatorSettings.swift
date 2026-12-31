@@ -6,7 +6,7 @@ struct NavigatorMenu: View {
     var body: some View {
         Menu {
             Picker("Navigator", selection: $desk.navigation.selected) {
-                ForEach(desk.navigation.profiles) { profile in Text(profile.title).tag(profile.id) }
+                ForEach(desk.navigation.profiles) { profile in Text(mathLabel: profile.title).tag(profile.id) }
             }.pickerStyle(.inline)
             Button("Customize navigator…") { desk.panel = .navigator }
             if !desk.navigation.current.shortcuts.isEmpty {
@@ -19,7 +19,7 @@ struct NavigatorMenu: View {
             HStack(spacing: 7) {
                 MenuGlyph("Navigator views", "rectangle.3.group").frame(width: 17)
                 if !compact {
-                    Text(desk.navigation.current.title).lineLimit(1)
+                    Text(mathLabel: desk.navigation.current.title).lineLimit(1)
                     Spacer()
                     Image(systemName: "chevron.down").font(.caption2)
                 }
@@ -35,7 +35,7 @@ struct ShortcutMenu: View {
 
     var body: some View {
         Menu {
-            Text(desk.navigation.current.title)
+            Text(mathLabel: desk.navigation.current.title)
             option("document", item.ref)
             if let note = item.record.content.note,
                let part = note.blocks.first(where: { $0.id == desk.activeBlock }) ?? note.blocks.first {
@@ -83,7 +83,7 @@ struct NavigatorSettings: View {
             SheetTop("Navigator views")
             HStack {
                 Picker("Edit", selection: $drafts.selected) {
-                    ForEach(drafts.profiles) { item in Text(item.title).tag(item.id) }
+                    ForEach(drafts.profiles) { item in Text(mathLabel: item.title).tag(item.id) }
                 }
                 Button("Duplicate") {
                     var copy = view
