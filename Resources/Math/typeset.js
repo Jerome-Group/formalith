@@ -16,6 +16,46 @@ const equationOptions = () => ({
     }
 });
 
+const symbolNames = new Map(Object.entries({
+    "∈": "is an element of", "∉": "is not an element of", "⊆": "is a subset of", "⊂": "subset",
+    "∩": "intersection", "∪": "union", "∅": "empty set", "∀": "for every", "∃": "there exists",
+    "⇒": "implies", "⇔": "if and only if", "↦": "maps to", "⊗": "tensor product", "⊕": "direct sum",
+    "≅": "isomorphic or congruent", "≠": "not equal", "≤": "less than or equal", "≥": "greater than or equal",
+    "∑": "sum", "∏": "product", "∞": "infinity", "∂": "partial derivative", "∇": "nabla",
+    "∫": "integral", "∮": "contour integral", "∝": "is proportional to", "≈": "is approximately equal to",
+    "→": "right arrow", "⟶": "long right arrow", "←": "left arrow", "↔": "two-way arrow",
+    "⟼": "maps to", "⟹": "implies", "⟺": "if and only if", "↪": "inclusion arrow",
+    "⊇": "is a superset of", "⊋": "is a proper superset of", "⊊": "is a proper subset of",
+    "∘": "composition", "⋊": "semidirect product", "⋉": "semidirect product", "±": "plus or minus",
+    "∨": "logical or", "∧": "wedge", "¬": "negation", "⊥": "perpendicular or bottom",
+    "∣": "vertical bar", "∤": "does not divide", "∖": "set difference", "≡": "identical or congruent",
+    "ϵ": "epsilon", "ϑ": "theta", "ϕ": "phi", "ϱ": "rho", "ϰ": "kappa", "ς": "final sigma",
+    "⋅": "centered dot", "×": "times or product", "÷": "division", "∓": "minus or plus",
+    "∼": "tilde", "≃": "asymptotically equal or equivalent",
+    "⊲": "left triangle", "⊳": "right triangle", "⊴": "left triangle with equality",
+    "↠": "two-headed right arrow", "⟵": "long left arrow", "↩": "left arrow with hook",
+    "∄": "there does not exist", "ℵ": "aleph", "∴": "therefore",
+    "ℙ": "blackboard bold P", "𝔽": "blackboard bold F", "ℍ": "blackboard bold H",
+    "ℕ": "natural numbers", "ℤ": "integers", "ℚ": "rational numbers", "ℝ": "real numbers", "ℂ": "complex numbers"
+}));
+const greek = "αβγδεζηθικλμνξοπρστυφχψω";
+const greekNames = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega".split(" ");
+function notationName(value) {
+    if (symbolNames.has(value)) return symbolNames.get(value);
+    if (value.length !== 1) return null;
+    const name = greekNames[greek.indexOf(value.toLowerCase())];
+    return name && value !== value.toLowerCase() ? "capital " + name : name;
+}
+
+function nameSymbols(root, pointerTitle = false) {
+    for (const symbol of root.querySelectorAll(".katex-html :is(.mord,.mbin,.mrel,.mop,.op-symbol,.amsrm)")) {
+        const name = notationName(symbol.textContent);
+        if (!name || symbol.closest("button,a,summary")) continue;
+        symbol.dataset.notation = name;
+        if (pointerTitle) symbol.title = name;
+    }
+}
+
 function renderEquation(source, display) {
     const html = katex.renderToString(source, { ...equationOptions(), displayMode: display });
     return display ? html : '<span class="math-inline">' + html + '</span>';
@@ -137,7 +177,7 @@ function setInline(element, text) {
     }
 }
 
-const statementName = /^(Theorem|Proposition|Lemma|Corollary|Definition|Example|Remark|Warning|Assumption|Observation|Proof|Question|Solution|Notation|Check yourself)(?:\s+\d+(?:\.\d+)*)?[.:](?=\s|$)/;
+const statementName = /^(Theorem|Proposition|Lemma|Corollary|Definition|Example|Remark|Warning|Assumption|Observation|Proof|Question|Solution|Notation|Check yourself|Takeaway|Key observation|Key idea|Why it works)(?:\s+\d+(?:\.\d+)*)?[.:](?=\s|$)/;
 
 function styleStatement(paragraph, role) {
     const first = paragraph.firstChild;
@@ -145,7 +185,7 @@ function styleStatement(paragraph, role) {
     const match = lead?.nodeValue?.match(statementName);
     if (!role && !match) return;
     const kind = match?.[1] || role;
-    paragraph.classList.add("statement", kind.replace(" ", "-"));
+    paragraph.classList.add("statement", kind.replaceAll(" ", "-"));
     if (match || (kind === "Proof" && /^Proof (?:of|that) /i.test(lead?.nodeValue))) {
         const count = match?.[0].length || kind.length;
         if (lead !== first && lead.length === count) {
@@ -194,11 +234,39 @@ function mathBlock(text, role) {
     return body;
 }
 
-function passageText(fragment) {
-    fragment.querySelectorAll(".marker, .citation-status, .pan-note").forEach(item => item.remove());
+function lessonOutline(section, source, jump) {
+    if (!source || source.length < 1100) return;
+    const headings = [...section.querySelectorAll(".prose > :is(h1,h2,h3)")];
+    if (headings.length < 3) return;
+    const contents = document.createElement("details");
+    contents.className = "lesson-outline";
+    const summary = document.createElement("summary");
+    summary.textContent = "In this reply · " + headings.length + " sections";
+    contents.append(summary);
+    for (const heading of headings) {
+        const link = document.createElement("button");
+        link.type = "button";
+        const copy = heading.cloneNode(true);
+        copy.querySelectorAll(".marker, .citation-status").forEach(item => item.remove());
+        copy.querySelectorAll("a,button").forEach(item => item.replaceWith(...item.childNodes));
+        link.append(...copy.childNodes);
+        link.addEventListener("click", event => {
+            event.stopPropagation();
+            jump(heading);
+        });
+        contents.append(link);
+    }
+    section.prepend(contents);
+}
+
+function passageText(fragment, preserveDisplay = false) {
+    fragment.querySelectorAll(".marker, .citation-status, .pan-note, .lesson-outline, .directions").forEach(item => item.remove());
     for (const node of fragment.querySelectorAll(".katex")) {
         const formula = node.querySelector("annotation")?.textContent;
-        if (formula) node.replaceWith("$" + formula + "$");
+        if (formula) {
+            const display = preserveDisplay && node.closest(".katex-display");
+            node.replaceWith(display ? "$$\n" + formula.trim() + "\n$$" : "$" + formula.trim() + "$");
+        }
         else node.querySelector(".katex-mathml")?.remove();
     }
     for (const p of fragment.querySelectorAll("p,li,br,div,h1,h2,h3,tr")) p.after("\n");

@@ -1,6 +1,6 @@
-:root { color-scheme: light dark; --ink: #242829; --accent: #116958; --muted: #6a7271; --rule: #bdcdc8; --tint: #4078610e }
+:root { color-scheme: light dark; --ink: #1c2026; --accent: #086959; --muted: #585f6b; --rule: #dfe2e6; --tint: #4078610e }
 @media (prefers-color-scheme: dark) {
-  :root { --ink: #e9e8e1; --accent: #74d8bc; --muted: #a0afac; --rule: #3e514d; --tint: #90c0a813 }
+  :root { --ink: #eceef0; --accent: #80d9c1; --muted: #adb1ba; --rule: #35373c; --tint: #90c0a813 }
 }
 html, body { margin: 0; padding: 0; background: transparent; overflow-y: hidden }
 main { display: flow-root; padding: 1px 1px 3px; font: 14px/1.54 -apple-system, sans-serif;

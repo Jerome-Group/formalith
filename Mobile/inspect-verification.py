@@ -13,7 +13,7 @@ checks = {
     "offlineMath": "Adjustable math, scrollable equations, bundled fonts and citations",
     "annotationQuote": "An orbit has one point for each left coset of the stabilizer.",
     "disjointTag": "orbit",
-    "cleanEntry": r"\documentclass[11pt]{article}",
+    "cleanEntry": r"\documentclass[11pt,a4paper,oneside]{amsart}",
     "negativeControl": "Overlapping title edits surfaced two heads",
 }
 for key, expected in checks.items():

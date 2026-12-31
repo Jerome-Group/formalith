@@ -24,6 +24,7 @@ struct AskOnMac: View {
     @FocusState private var focus: Field?
     let excerpt: ReadingExcerpt
     @State private var passage: String
+    @State private var editing = false
     @State private var question = ""
     @State private var failure: (any Error)?
     @State private var answer: NearbyReply?
@@ -43,18 +44,24 @@ struct AskOnMac: View {
             List {
                 if let answer {
                     Section {
-                        Text(question).font(.subheadline.weight(.semibold))
-                        MathText(answer.answer)
+                        MathText(question)
+                        MathText(parts: [MathPart(lesson: answer.answer)])
                         Subtitle([answer.model, answer.effort, "Codex"].compactMap { $0 }.joined(separator: " · "))
                         if let value = answer.usage { CostDisclosure(value: value, saved: false) }
                         Button("Ask another question") { self.answer = nil; question = "" }
                     }
                 } else {
                     Section {
-                        TextField("Passage", text: $passage, axis: .vertical)
-                            .font(.subheadline).lineLimit(2...7)
-                            .focused($focus, equals: .passage)
-                            .accessibilityLabel("Passage")
+                        Button(editing ? "Preview passage" : "Edit passage") {
+                            editing.toggle()
+                            focus = editing ? .passage : nil
+                        }
+                        if editing || passage.trimmed.isEmpty {
+                            TextField("Passage", text: $passage, axis: .vertical)
+                                .font(.body.monospaced()).lineLimit(4...12)
+                                .focused($focus, equals: .passage)
+                                .accessibilityLabel("Passage")
+                        } else { MathText(passage) }
                         TextField("What would you like explained?", text: $question, axis: .vertical)
                             .lineLimit(2...5).focused($focus, equals: .question).accessibilityLabel("Question")
                         DictationButton(draft: $question) { focus = .question }

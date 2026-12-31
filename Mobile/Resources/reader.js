@@ -1,6 +1,20 @@
 "use strict";
 
 const target = document.getElementById("document");
+function symbolDetails(node) {
+    const symbol = node?.closest("[data-notation]");
+    if (!symbol || symbol.closest("button,a,summary")) return null;
+    const rect = symbol.getBoundingClientRect();
+    return { symbol: symbol.textContent, name: symbol.dataset.notation,
+        x: (rect.left + rect.width / 2) / Math.max(1, innerWidth),
+        y: (rect.top + rect.height / 2) / Math.max(1, innerHeight) };
+}
+target.addEventListener("click", event => {
+    if (event.defaultPrevented || !getSelection()?.isCollapsed) return;
+    const details = symbolDetails(event.target);
+    if (details) window.webkit?.messageHandlers.notation?.postMessage(details);
+});
+
 function questionHeader(part) {
     const details = document.createElement("details");
     details.className = "question";
@@ -18,6 +32,12 @@ function questionHeader(part) {
     setInline(prompt, part.question);
     summary.append(title, prompt);
     details.append(summary);
+    if (part.submittedExcerpt) {
+        const label = document.createElement("p");
+        label.className = "entry-label";
+        label.textContent = "Passage sent";
+        details.append(label, mathBlock(part.submittedExcerpt));
+    }
     return details;
 }
 
@@ -119,13 +139,16 @@ window.formalithRender = function (parts, size, anchor, layout = {}) {
     target.classList.toggle("reading", !!layout.reader);
     const sections = parts.map((part, index) => {
         const section = document.createElement("section");
-        section.className = "entry";
+        section.className = part.question != null || part.lesson ? "entry lesson" : "entry";
         if (part.id) section.id = part.id;
         section.append(mathBlock(part.text, part.role));
         linkCitations(section, part.links, text => {
             window.webkit?.messageHandlers.citation?.postMessage({index, text});
         });
-        if (part.question != null) section.prepend(questionHeader(part));
+        if (part.question != null) {
+            if (layout.reader) lessonOutline(section, part.text, heading => heading.scrollIntoView({block: "start"}));
+            section.prepend(questionHeader(part));
+        }
         if (part.status) {
             const status = document.createElement("p");
             status.className = "status";
@@ -135,7 +158,7 @@ window.formalithRender = function (parts, size, anchor, layout = {}) {
         if (part.outcomes?.length) {
             const nav = document.createElement("nav");
             nav.className = "outcomes";
-            nav.setAttribute("aria-label", "Work from this reply");
+            nav.setAttribute("aria-label", "Sources and saved work");
             const group = document.createElement("details");
             const summary = document.createElement("summary");
             summary.textContent = "Saved work (" + part.grouped + ")";
@@ -160,6 +183,23 @@ window.formalithRender = function (parts, size, anchor, layout = {}) {
             info.textContent = value;
             section.append(info);
         }
+        if (part.directions?.length === 3) {
+            const nav = document.createElement("nav");
+            nav.className = "directions";
+            nav.setAttribute("aria-label", "Next questions");
+            const label = document.createElement("span");
+            label.textContent = "Where next?";
+            nav.append(label);
+            part.directions.forEach((suggestion, direction) => {
+                const button = document.createElement("button");
+                button.type = "button";
+                setInline(button, suggestion);
+                button.querySelectorAll("a").forEach(link => link.replaceWith(...link.childNodes));
+                button.addEventListener("click", () => window.webkit?.messageHandlers.citation?.postMessage({index, direction}));
+                nav.append(button);
+            });
+            section.append(nav);
+        }
         return section;
     });
     target.replaceChildren(...sections);
@@ -175,6 +215,7 @@ window.formalithRender = function (parts, size, anchor, layout = {}) {
         subtitle.textContent = layout.subtitle;
         target.prepend(subtitle);
     }
+    nameSymbols(target, true);
     target.style.setProperty("--reading-size", size + "px");
     if (anchor) document.getElementById(anchor)?.setAttribute("aria-current", "location");
     fitMath();
@@ -262,7 +303,7 @@ function visibleExcerpt() {
     for (const block of blocks) {
         const bounds = block.getBoundingClientRect();
         if (bounds.bottom < 0 || bounds.top >= window.innerHeight) continue;
-        text.push(passageText(block.cloneNode(true)));
+        text.push(passageText(block.cloneNode(true), true));
     }
     return text.join("\n\n");
 }

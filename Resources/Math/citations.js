@@ -76,7 +76,16 @@ function linkCitations(root, links, follow) {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "citation";
-      button.title = selected.label;
+      if (window.previewCitation && (!selected.status || selected.status === "Earlier version")) {
+        const show = () => window.previewCitation(button, selected.text);
+        const hide = () => window.previewCitation(null);
+        button.addEventListener("pointerenter", show);
+        button.addEventListener("pointerleave", hide);
+        button.addEventListener("focus", () => { if (button.matches(":focus-visible")) show(); });
+        button.addEventListener("blur", hide);
+        button.addEventListener("keydown", event => { if (event.key === "Escape") hide(); });
+        button.setAttribute("aria-description", selected.label);
+      } else button.title = selected.label;
       if (key) {
         button.classList.add("marker");
         button.destination = selected.marker || selected;
