@@ -75,7 +75,9 @@ struct ReaderPage: View {
                 if reader.selection != nil { selectionBar }
             } else { sourceOverview }
         }
-        .sheet(item: $transcript) { target in TranscriptionPanel(target: target) }
+        .sheet(item: $transcript) { target in
+            TranscriptionPanel(target: target).modifier(SheetDismissal(.editing))
+        }
         .task(id: source.original) { await load() }
         .onReceive(desk.focusSource) { ref in if ref.record == item.id { reader.show(item.readingAnchor(ref)) } }
         .onChange(of: desk.location.anchor) { _, ref in if let ref, ref.record == item.id { reader.show(item.readingAnchor(ref)) } }

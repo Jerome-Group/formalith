@@ -58,8 +58,10 @@ struct Workbench: View {
         .popover(item: $desk.passagePrompt, attachmentAnchor: .point(.center)) { prompt in
             PassagePopover(prompt).environmentObject(desk).tint(.jade)
         }
-        .sheet(item: $desk.panel) { panel in Modal(panel: panel).environmentObject(desk).tint(.jade) }
-        .alert(item: $desk.notice) { notice in Alert(title: Text(notice.title), message: Text(notice.message)) }
+        .sheet(item: $desk.panel) { panel in
+            Modal(panel: panel).environmentObject(desk).tint(.jade).modifier(panel.dismissal)
+        }
+        .alert(item: $desk.notice) { notice in Alert(title: Text(mathLabel: notice.title), message: Text(notice.message)) }
     }
 }
 

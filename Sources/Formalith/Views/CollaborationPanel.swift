@@ -76,7 +76,7 @@ struct CollaborationPanel: View {
             else { address = saved }
         }
         .onChange(of: destination) { _, _ in review = nil; issue = ""; chosen = [] }
-        .interactiveDismissDisabled(job != nil)
+        .blockSheetDismissal(job != nil)
         .confirmationDialog("Publish \(chosen.count) selected file changes?", isPresented: $confirm) {
             Button("Publish selected changes") { if let review { publish(review) } }
             Button("Cancel", role: .cancel) {}
