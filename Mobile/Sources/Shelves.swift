@@ -5,6 +5,10 @@ struct ShelfPage: View {
     let shelf: Shelf
     let create: (Kind, UUID?) -> Void
     let newWorkspace: () -> Void
+    @AppStorage("dictation.cleanup") private var clean = true
+    @AppStorage("editor.local") private var localCode = true
+    @AppStorage("ink.grid") private var grid = true
+    @AppStorage("learning.directions") private var directions = true
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var query = ""
     @State private var filter: Kind?
@@ -118,7 +122,7 @@ struct ShelfPage: View {
             }
 
             if let usage = workspace.usage, usage.workspace.requests > 0 {
-                CostDisclosure(value: usage.workspace, title: "Workspace")
+                MobileUsage(report: usage)
             }
 
             if !workspace.state.conflicts.isEmpty || !workspace.state.pending.isEmpty || !workspace.state.reviewSteps.isEmpty {
@@ -176,6 +180,16 @@ struct ShelfPage: View {
 
     @ViewBuilder private var devicesAndSync: some View {
         VStack(alignment: .leading, spacing: 12) {
+            if let usage = workspace.usage, usage.workspace.requests > 0 {
+                MobileUsage(report: usage)
+            }
+            SectionTitle("Reading and writing")
+            Panel {
+                Toggle("Offer three next questions under replies", isOn: $directions)
+                Toggle("Local code completions", isOn: $localCode)
+                Toggle("Dot grid for new sketches", isOn: $grid)
+                Toggle("Clean up dictation before inserting", isOn: $clean)
+            }
             SectionTitle("On this device")
             Panel {
                 ForEach(workspace.folders) { folder in
@@ -377,8 +391,8 @@ struct CostDisclosure: View {
                 .padding(.vertical, 8)
         } label: {
             VStack(alignment: .leading, spacing: 2) {
-                Text((title.map { $0 + " · " } ?? "") + value.summary).fontWeight(.medium)
-                Text(value.splitLabel).foregroundStyle(.secondary)
+                Text(title ?? value.summary).fontWeight(.medium)
+                if title == nil { Text(value.splitLabel).foregroundStyle(.secondary) }
             }.font(.footnote.monospacedDigit())
         }.tint(Theme.accent)
     }
