@@ -44,7 +44,7 @@ struct EditRecord: View {
                         switch draft.record.kind {
                         case .goal: Text("A goal brings your reading path, chats and notes together. You can file it under a subject.")
                         case .subject: Text("Subjects group related work. Choose a parent subject to make a subfield.")
-                        case .manuscript: Text("Use LaTeX in either section. Open the manuscript on Mac to build its PDF.")
+                        case .manuscript: Text("Use LaTeX in either section. Build the PDF on a connected Mac.")
                         default: EmptyView()
                         }
                     }
@@ -294,12 +294,12 @@ private struct NoteFields: View {
                 Picker("Section type", selection: $block.role) {
                     ForEach(Block.Role.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
-                TextEditor(text: $block.text)
-                    .font(block.role == .equation || block.role == .code ? .body.monospaced() : .body)
-                    .frame(minHeight: 115)
-                    .accessibilityLabel("Section text")
-                    .autocorrectionDisabled(block.role == .equation || block.role == .code)
-                    .textInputAutocapitalization(block.role == .equation || block.role == .code ? .never : .sentences)
+                if block.role == .equation || block.role == .code {
+                    SourceEditor(text: $block.text, language: block.role.editorLanguage, label: "Section text")
+                        .frame(minHeight: 130)
+                } else {
+                    TextEditor(text: $block.text).font(.body).frame(minHeight: 115).accessibilityLabel("Section text")
+                }
                 if let index = note.blocks.firstIndex(where: { $0.id == block.id }) {
                     HStack {
                         Button("Move earlier", systemImage: "arrow.up") { note.blocks.swapAt(index, index - 1) }

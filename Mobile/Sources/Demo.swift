@@ -132,6 +132,7 @@ extension MobileDisk {
         try fm.createDirectory(at: clean, withIntermediateDirectories: true)
 
         let workspace = try await local.create("Verification")
+        try await Self.checkSourceInput()
         let data = await DemoPaper.make()
         let pdf = root.appendingPathComponent("Chapter 1 notes.pdf")
         try data.write(to: pdf)
@@ -239,10 +240,44 @@ extension MobileDisk {
             "annotationImageBytes": String(snapshot.count),
             "resolvedTitle": resolved.state.current[note.id]?.record.title ?? "", "historyCount": String(history.count),
             "cleanEntry": cleanSource.components(separatedBy: .newlines)[0],
+            "completion": "Seven local insertions, stale selection refused, notebook cell edited",
             "comparison": "Exact citation beside original or push and return",
             "practiceLink": "Current exercise and earlier version after a hint",
             "negativeControl": "Overlapping title edits surfaced two heads"
         ]
+    }
+
+    @MainActor private static func checkSourceInput() throws {
+        let editor = SourceInput()
+        editor.installKeys()
+        for (language, source, expected) in [
+            ("py", "import numpy as ", "np"), ("sage", "G = SymmetricGro", "up"), ("lean", "theo", "rem"),
+            ("tex", "\\begin{theor", "em}"), ("bib", "  autho", "r"), ("md", "$\\sqr", "t"),
+            (Block.Role.code.editorLanguage, "sp.sym", "bols")
+        ] {
+            editor.language = language
+            editor.text = source
+            editor.selectedRange = NSRange(location: source.utf16.count, length: 0)
+            editor.refresh()
+            guard editor.suffix == expected, editor.accept(), editor.text == source + expected else {
+                throw Problem.message("Keyboard completion failed for \(language).")
+            }
+        }
+        editor.text = "$\\sqr"
+        editor.selectedRange = NSRange(location: 5, length: 0)
+        editor.refresh()
+        editor.selectedRange = NSRange(location: 3, length: 1)
+        guard !editor.accept(), editor.text == "$\\sqr" else { throw Problem.message("The keyboard inserted a stale completion.") }
+        let project = try ProjectTemplate.sequence.make(.notebook, title: "Sums")
+        var notebook = try NotebookDocument(project.files[project.root]?.text ?? "")
+        guard notebook.language(at: 1) == "py", notebook.language(at: 0) == "md" else {
+            throw Problem.message("The notebook chose the wrong cell language.")
+        }
+        notebook.update(1, source: "print(1)", type: .code)
+        let opened = try NotebookDocument(String(decoding: notebook.data(), as: UTF8.self))
+        guard NotebookDocument.lines(opened.cells[1]["source"]) == "print(1)" else {
+            throw Problem.message("A notebook cell edit was lost.")
+        }
     }
 
     @MainActor
