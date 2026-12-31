@@ -159,6 +159,15 @@ final class EnginesTests: XCTestCase {
         XCTAssertFalse(rejected.diagnostics.isEmpty)
     }
 
+    func testCalculatorReplaysCoefficientsAndFiniteSums() async throws {
+        let engine = try python()
+        let result = try await engine.calculate("coeff((1+2*x)^6,x,3) + summation(k,(k,1,10))")
+        XCTAssertEqual(result.value, "215")
+        let script = try XCTUnwrap(result.script)
+        let again = try await engine.runScript(script, language: .python)
+        XCTAssertEqual(again.run.standardOutput.trimmingCharacters(in: .whitespacesAndNewlines), result.value)
+    }
+
     func testPythonUsesInputsAndCapturesPlotWithFailedScript() async throws {
         let engine = try python()
         let result = try await engine.runScript("""

@@ -14,6 +14,7 @@ public struct CalculationResult: Sendable {
     public let expression: String
     public let value: String?
     public let latex: String?
+    public let work: String?
     public let script: String?
     public let versions: [String: String]
     public let diagnostics: [EngineDiagnostic]
@@ -41,6 +42,7 @@ private struct PythonReceipt: Decodable {
     let versions: [String: String]
     let value: String?
     let latex: String?
+    let work: String?
     let script: String?
     let kernel: String?
     let error: String?
@@ -49,7 +51,7 @@ private struct PythonReceipt: Decodable {
 extension Engines {
     /// Evaluates arithmetic and a bounded set of named SymPy operations.
     public func calculate(_ expression: String, limits: RunLimits = .init(timeout: 15)) async throws -> CalculationResult {
-        guard !expression.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, expression.utf8.count <= 4096 else {
+        guard !expression.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, expression.utf8.count <= CalculatorLanguage.byteLimit else {
             throw EngineError.invalidInput("Enter a mathematical expression of at most 4,096 bytes.")
         }
         let worker = try Scratch(files: ["driver.py": Data(calculatorDriver.utf8), "expression": Data(expression.utf8)])
@@ -66,7 +68,7 @@ extension Engines {
             diagnostics.append(.init(.error, "The calculation returned no result."))
         }
         return CalculationResult(
-            expression: expression, value: receipt?.value, latex: receipt?.latex, script: receipt?.script, versions: receipt?.versions ?? [:],
+            expression: expression, value: receipt?.value, latex: receipt?.latex, work: receipt?.work, script: receipt?.script, versions: receipt?.versions ?? [:],
             diagnostics: diagnostics, run: run
         )
     }

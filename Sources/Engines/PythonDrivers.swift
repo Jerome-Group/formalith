@@ -41,22 +41,18 @@ receipt = {"versions": versions("sympy")}
 
 try:
     import sympy as sp
-    functions = {
-        "abs": sp.Abs, "sqrt": sp.sqrt, "sin": sp.sin, "cos": sp.cos, "tan": sp.tan,
-        "asin": sp.asin, "acos": sp.acos, "atan": sp.atan, "log": sp.log, "ln": sp.log,
-        "exp": sp.exp, "factor": sp.factor, "expand": sp.expand, "simplify": sp.simplify,
-        "diff": sp.diff, "integrate": sp.integrate, "solve": sp.solve, "limit": sp.limit,
-        "series": sp.series, "Eq": sp.Eq, "N": sp.N, "factorial": sp.factorial,
-        "gcd": sp.gcd, "lcm": sp.lcm, "Matrix": sp.Matrix, "det": sp.det,
-        "binomial": sp.binomial, "floor": sp.floor, "ceil": sp.ceiling,
-    }
-    constants = {"pi": sp.pi, "E": sp.E, "I": sp.I, "oo": sp.oo}
+    names = {\#(CalculatorLanguage.sympyNames)}
+    functions = {key: getattr(sp, value) for key, value in names.items()}
+    functions["coeff"] = lambda expr, x, n: sp.Poly(expr, x).nth(n)
+    constants = {\#(CalculatorLanguage.sympyConstants)}
     operations = {ast.Add: operator.add, ast.Sub: operator.sub,
                   ast.Mult: operator.mul, ast.Div: operator.truediv, ast.Pow: operator.pow,
                   ast.Mod: operator.mod, ast.FloorDiv: operator.floordiv}
     tree = ast.parse(source, mode="eval")
     if sum(1 for _ in ast.walk(tree)) > 400:
         raise ValueError("Expression has too many operations.")
+
+    outer = {}
 
     def evaluate(node):
         if isinstance(node, ast.Constant):
@@ -89,6 +85,8 @@ try:
                     getattr(arg, "is_Integer", False) and abs(arg) > 10000 for arg in args
                 ):
                     raise ValueError("Function argument exceeds the calculator limit.")
+                if node is tree.body:
+                    outer.update(name=node.func.id, args=args)
                 return function(*args)
         raise ValueError("Use mathematical expressions and supported named functions.")
 
@@ -96,11 +94,44 @@ try:
     plain, latex = sp.sstr(value), sp.latex(value)
     if len(plain) + len(latex) > 262144:
         raise ValueError("Result exceeds the calculator display limit.")
+    def typeset_operation(name, args):
+        notation = {"integrate": sp.Integral, "diff": sp.Derivative,
+                    "summation": sp.Sum, "product": sp.Product,
+                    "det": sp.Determinant, "binomial": sp.binomial}
+        if name in notation:
+            formal = notation[name](*args, evaluate=False) if name in ("diff", "binomial") else notation[name](*args)
+            left = sp.latex(formal)
+            if left != latex:
+                return left + " = " + latex
+        if name == "solve" and len(args) == 2 and isinstance(args[0], sp.Equality):
+            left = sp.latex(args[0])
+            if isinstance(args[1], sp.Symbol) and isinstance(value, list) and value and all(isinstance(x, sp.Expr) for x in value):
+                roots = ", ".join(sp.latex(root) for root in value)
+                return left + r" \quad\Longrightarrow\quad " + sp.latex(args[1]) + r" \in \left\{" + roots + r"\right\}"
+        if name == "coeff" and len(args) == 3:
+            return r"\left[" + sp.latex(args[1] ** args[2]) + r"\right]\left(" + sp.latex(args[0]) + r"\right) = " + latex
+        if name in ("factor", "expand", "simplify", "cancel", "apart") and len(args) == 1:
+            left = sp.latex(args[0])
+            if left != latex:
+                return left + r" \quad\longrightarrow\quad " + latex
+        return None
+
+    if outer:
+        try:
+            work = typeset_operation(**outer)
+            if work and len(work) < 8192:
+                receipt["work"] = work
+        except (TypeError, ValueError, AttributeError, NotImplementedError):
+            pass
+
     class Script(ast.NodeTransformer):
         def visit_Call(self, node):
-            name = {"abs": "Abs", "ln": "log", "ceil": "ceiling"}.get(node.func.id, node.func.id)
-            return ast.Call(ast.Attribute(ast.Name("sp", ast.Load()), name, ast.Load()),
-                            [self.visit(arg) for arg in node.args], [])
+            args = [self.visit(arg) for arg in node.args]
+            if node.func.id == "coeff":
+                poly = ast.Call(ast.Attribute(ast.Name("sp", ast.Load()), "Poly", ast.Load()), args[:2], [])
+                return ast.Call(ast.Attribute(poly, "nth", ast.Load()), [args[2]], [])
+            name = names[node.func.id]
+            return ast.Call(ast.Attribute(ast.Name("sp", ast.Load()), name, ast.Load()), args, [])
 
         def visit_Constant(self, node):
             if type(node.value) is int:
