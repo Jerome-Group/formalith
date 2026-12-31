@@ -41,6 +41,10 @@ struct UsageJournal: Sendable {
         NotificationCenter.default.post(name: Self.changed, object: folder)
     }
 
+    func read(_ id: UUID) throws -> UsageEntry {
+        try Codec.decode(UsageEntry.self, Data(contentsOf: folder.appendingPathComponent(id.uuidString + ".json")))
+    }
+
     func read() throws -> [UsageEntry] {
         guard FileManager.default.fileExists(atPath: folder.path) else { return [] }
         return try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)

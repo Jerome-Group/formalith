@@ -176,6 +176,81 @@ final class ComposerTests: XCTestCase {
         XCTAssertFalse(view.following)
     }
 
+    @MainActor func testTabInsertsOnlyTheVisibleSuffixAtTheEndAndNeverSends() throws {
+        let view = MessageTextView()
+        var sends = 0
+        view.send = { sends += 1 }
+        view.string = "Why"
+        view.setSelectedRange(NSRange(location: 3, length: 0))
+        view.completion = { $0 == "Why" ? " does Lemma 6.1 apply?" : nil }
+        let tab = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: 0, context: nil, characters: "\t", charactersIgnoringModifiers: "\t", isARepeat: false, keyCode: 48))
+        view.keyDown(with: tab)
+        XCTAssertEqual(view.string, "Why does Lemma 6.1 apply?")
+        view.setSelectedRange(NSRange(location: 0, length: 3))
+        view.completion = { _ in "SHOULD NOT APPEAR" }
+        view.keyDown(with: tab)
+        XCTAssertFalse(view.string.contains("SHOULD NOT APPEAR"))
+        XCTAssertEqual(sends, 0)
+    }
+
+    @MainActor func testTwoTiersUseTheCurrentReplyAndPreserveAnUnsentDraft() throws {
+        let ref = Reference(record: UUID(), revision: "one")
+        var turn = Turn(mode: .teach, question: "How?", answer: "Use Lemma 6.1.", status: .finished,
+                        inlineLinks: [InlineLink(text: "Lemma 6.1", label: "Counting", targets: [ref])])
+        let choices = try XCTUnwrap(turn.nextQuestions)
+        XCTAssertEqual(Set(choices.directions).count, 3)
+        XCTAssertTrue(choices.directions.allSatisfy { $0.contains("Lemma 6.1") })
+        XCTAssertFalse(choices.directions.contains(choices.draft))
+        let model = ReplySuggestions(directions: ["Count the panels?", "Try a four-line example?", "What changes over F5?"],
+                                     draft: "Explain the panel count without counting a chamber twice.", title: "Panel count")
+        turn.suggestions = model
+        let chat = Saved(record: Record(title: "A question", content: .conversation(Dialogue(turns: [turn]))),
+                         revision: "chat", date: .now, author: "You")
+        let desk = Desk()
+        desk.state.current[chat.id] = chat
+        desk.activeChat = chat.id
+        let request = ContextRequest(chat: chat.id)
+        let guide = ComposerGuide(workspace: workspace, state: desk.state, request: request, mode: .teach)
+        XCTAssertEqual(guide.local.suffix, model.draft)
+        XCTAssertEqual(turn.nextQuestions?.directions, model.directions)
+        desk.composer = "My calculation"
+        desk.prepareDirection(model.directions[1], from: turn)
+        XCTAssertEqual(desk.composer, "My calculation\nTry a four-line example?")
+        XCTAssertTrue(desk.jobs.isEmpty)
+        desk.excludedContext.insert(ref.record)
+        desk.prepareDirection(model.directions[0], from: turn)
+        XCTAssertEqual(desk.composer, "My calculation\nTry a four-line example?")
+        turn.mode = .hint
+        XCTAssertNotEqual(turn.nextQuestions?.draft, model.draft)
+        turn.status = .failed
+        XCTAssertNil(turn.nextQuestions)
+    }
+
+
+    func testLocalDirectionsSeparateReasoningAssumptionsAndPractice() throws {
+        for body in [#"$a=b$"#, "$$\na=b\n$$", #"\(a=b\)"#, "\\[\na=b\n\\]"] {
+            let turn = Turn(mode: .teach, question: "Why?", answer: "`$code=12345$`\n```swift\n$x=1000$\n```\n" + body, status: .finished)
+            let choices = try XCTUnwrap(turn.nextQuestions)
+            XCTAssertTrue(choices.directions[0].contains("$a=b$"), choices.directions[0])
+            XCTAssertEqual(choices.directions.filter { $0.contains("$") }.count, 1)
+            XCTAssertTrue(choices.directions[1].contains("assumption"))
+            XCTAssertTrue(choices.directions[2].contains("exercise"))
+            XCTAssertFalse(choices.directions.contains(choices.draft))
+        }
+    }
+
+    func testLegacyRepliesProposeTheTopicWithoutRepeatingAnEntireQuestion() throws {
+        let turn = Turn(mode: .discuss, question: "Why do we use left cosets here?",
+                        answer: "The fiber is the left coset of the stabilizer.", status: .finished)
+        let suggestions = try XCTUnwrap(turn.nextQuestions)
+        XCTAssertEqual(suggestions.directions.count, 3)
+        for suggestion in suggestions.directions + [suggestions.draft] {
+            XCTAssertTrue(suggestion.contains("left cosets"), suggestion)
+            XCTAssertFalse(suggestion.contains("here?"), suggestion)
+        }
+    }
+
     func testAutomaticRequestsHaveCooldown() {
         var cadence = PredictionCadence()
         let now = ContinuousClock.now

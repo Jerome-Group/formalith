@@ -7,8 +7,10 @@ final class Desk: ObservableObject {
     static let shared = Desk()
     @Published var nearbyHost: NearbyHost?
     @Published var library: Library?
+    private(set) var contentGeneration = 0
+    var isWorkspaceChat: Bool { chat?.record.content.conversation?.workspace == true }
     @Published var state = LibraryState() {
-        didSet { updateUsage() }
+        didSet { contentGeneration &+= 1; updateUsage() }
     }
     @Published private(set) var usage: UsageReport?
     private var usageTask: Task<Void, Never>?

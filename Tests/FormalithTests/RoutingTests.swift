@@ -21,7 +21,7 @@ final class RoutingTests: XCTestCase {
     """#
 
     private func question(_ text: String, mode: TutorMode = .discuss, workspace: Bool = true) -> Question {
-        Question(chat: UUID(), text: text, mode: mode, options: AgentOptions(access: .full, profile: .deep),
+        Question(chat: UUID(), text: text, mode: mode, options: AgentOptions(access: .full, profile: .deep, refineDirections: true),
                  workspaceChat: workspace)
     }
 
@@ -99,6 +99,43 @@ final class RoutingTests: XCTestCase {
         XCTAssertFalse(offers("No notes. Explain it and give me a plan.").contains("save_note"))
     }
 
+    func testOptionalFollowUpNeverSendsToolsOrRunsOnHintsAndAPIAccounts() throws {
+        var q = question(lesson, mode: .teach, workspace: false)
+        var turn = Turn(mode: .teach, question: lesson, answer: worked, status: .finished)
+        let request = try XCTUnwrap(NextDirections(q, turn: turn)?.request)
+        XCTAssertTrue(request.tools.isEmpty)
+        XCTAssertEqual(request.route, .codexChatGPT)
+        XCTAssertEqual(request.model, MathProfile.routine.model)
+        XCTAssertEqual(request.effort, "low")
+        XCTAssertFalse(String(describing: request.input).contains("[[R1]]"))
+        turn.question = "Give me one small hint, no final answer."
+        XCTAssertTrue(turn.isHint)
+        XCTAssertNil(NextDirections(q, turn: turn))
+        XCTAssertFalse(question(turn.question, mode: .discuss).allowsTool("save_note"))
+        turn.question = lesson
+        q.options.refineDirections = false
+        XCTAssertNil(NextDirections(q, turn: turn))
+        q.options.refineDirections = true
+        q.options.route = .openAICompatible(.openAI)
+        XCTAssertNil(NextDirections(q, turn: turn))
+        q.options.route = .codexChatGPT
+        turn.mode = .hint
+        XCTAssertNil(NextDirections(q, turn: turn))
+        turn.mode = .teach
+        turn.status = .failed
+        XCTAssertNil(NextDirections(q, turn: turn))
+        XCTAssertNil(NextDirections.read("A title\nand nothing else"))
+        XCTAssertEqual(request.outputSchema?["required"].array?.count, 5)
+        let reply = #"{"title":"Changing representatives","tabQuestion":"Explain the cancellation.","inference":"What cancels?","example":"Which factor is in H?","practice":"What if H is small?"}"#
+        XCTAssertNil(NextDirections.read(reply.replacingOccurrences(of: "What cancels?", with: "Which factor is in H?")))
+        XCTAssertEqual(NextDirections.read(reply)?.directions.count, 3)
+        let longQuestion = String(repeating: "Give the exact argument. ", count: 19) + "Where did we use normality?"
+        let detailed = reply.replacingOccurrences(of: "Explain the cancellation.", with: longQuestion)
+        XCTAssertEqual(NextDirections.read(detailed)?.draft, longQuestion)
+        XCTAssertNil(NextDirections.read(reply.replacingOccurrences(of: "What cancels?", with: longQuestion)))
+        XCTAssertNil(NextDirections.read(reply.replacingOccurrences(of: "Explain the cancellation.", with: longQuestion + longQuestion)))
+    }
+
     @MainActor
     func testOptionalLiveWorkspaceSetting() async throws {
         guard ProcessInfo.processInfo.environment["FORMALITH_SETTINGS_LIVE_TEST"] == "1" else {
@@ -135,5 +172,18 @@ final class RoutingTests: XCTestCase {
             XCTAssertEqual(next.value(.grid), prefs.value(.grid))
             XCTAssertEqual(try library.read().current.count, 1)
         }
+    }
+
+    func testOptionalLiveLunaDirections() async throws {
+        guard ProcessInfo.processInfo.environment["FORMALITH_DIRECTIONS_LIVE_TEST"] == "1" else {
+            throw XCTSkip("Set FORMALITH_DIRECTIONS_LIVE_TEST=1 to send a synthetic example to Codex.")
+        }
+        let q = question(lesson, mode: .teach, workspace: false)
+        let turn = Turn(mode: .teach, question: lesson, answer: worked, status: .finished)
+        let next = try XCTUnwrap(NextDirections(q, turn: turn))
+        let reply = try await ShortResponse(request: next.request, workspace: UUID(), purpose: .prediction).complete()
+        XCTAssertEqual(reply.execution.model, "gpt-6-luna")
+        let value = try XCTUnwrap(NextDirections.read(reply.text), reply.text)
+        XCTAssertTrue(value.valid)
     }
 }
