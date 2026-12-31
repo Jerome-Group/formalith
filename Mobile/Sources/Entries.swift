@@ -226,6 +226,9 @@ struct EntryDetail: View {
                 ArtifactLink(name: source.filename, digest: digest)
             }
         case .project(let project):
+            if !isHistory, workspace.services?.calculations == true {
+                RunOnMac(item: saved, language: project.language)
+            }
             ProjectReader(saved: saved, project: project, anchor: anchor)
         case .result(let run):
             ResultReader(result: run)

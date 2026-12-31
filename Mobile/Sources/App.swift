@@ -274,6 +274,8 @@ struct Workbench: View {
             path.pages.removeAll()
         }
         .onChange(of: phase) { _, value in
+            if value == .background { workspace.link.suspend() }
+            if value == .active { workspace.link.resume() }
             if value == .active, workspace.folder != nil, !workspace.busy {
                 Task { _ = await workspace.run { try await workspace.disk.refresh() } }
             }
@@ -290,6 +292,8 @@ struct Workbench: View {
             case .failure(let error): workspace.alert = error.localizedDescription
             }
         }
+        .sheet(isPresented: $workspace.showingPlan) { PlanSettings().environment(workspace) }
+        .sheet(isPresented: $workspace.showingDevices) { PairMac(fromHome: true).environment(workspace) }
         .fullScreenCover(item: $workspace.drawing) { draft in
             MobileSketchPad(draft: draft, label: "Save") { saved in
                 workspace.drawing = nil
@@ -364,9 +368,7 @@ struct Welcome: View {
     var body: some View {
         Page(maxWidth: 680) {
             HStack(spacing: 12) {
-                Text("∫").font(.system(.title, design: .serif)).foregroundStyle(Theme.cream)
-                    .frame(width: 44, height: 44).background(Theme.navy, in: RoundedRectangle(cornerRadius: 12))
-                    .accessibilityHidden(true)
+                Brand(size: 44)
                 Text("Formalith").font(.title2.weight(.semibold)).fontDesign(.serif)
             }
             VStack(alignment: .leading, spacing: 12) {
@@ -376,10 +378,19 @@ struct Welcome: View {
                 Subtitle("Read papers, collect ideas, and take your work with you.")
             }
             Panel {
-                Button(action: newWorkspace) { Label("Create a workspace", systemImage: "plus") }
-                    .primaryActionStyle()
+                Button { workspace.showingDevices = true } label: {
+                    Label(workspace.link.status, systemImage: "desktopcomputer")
+                }.primaryActionStyle()
+                Subtitle("Open a workspace from your Mac. Read and edit it here even when your Mac is asleep.")
+                Divider()
+                Button(action: newWorkspace) { Label("Create on this device", systemImage: "plus") }
+                    .buttonStyle(.bordered)
                 Button { workspace.transfer = .open } label: { Label("Open a workspace copy", systemImage: "folder") }
                     .buttonStyle(.bordered)
+            }
+            Panel {
+                PlanConnection()
+                Subtitle("Ask about a passage or drawing while your Mac is offline.")
             }
             Button {
                 Task { _ = await workspace.run { try await workspace.disk.makeDemo() } }

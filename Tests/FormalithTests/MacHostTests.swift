@@ -16,11 +16,34 @@ final class MacHostTests: XCTestCase {
         MacHost(store: trust, directory: directory.appendingPathComponent("Hosted"), name: "Study", loopback: true)
     }
 
-    private func join(_ host: MacHost, as kind: ClientKind = .iPad) async throws -> HostClient {
-        let invitation = try host.invite()
-        let code = try XCTUnwrap(invitation.code.pairingImage)
+    private func scan(_ value: String) throws -> String {
+        let code = try XCTUnwrap(value.pairingImage)
         let detector = try XCTUnwrap(CIDetector(ofType: CIDetectorTypeQRCode, context: nil))
         let text = try XCTUnwrap((detector.features(in: CIImage(cgImage: code)).first as? CIQRCodeFeature)?.messageString)
+        return text
+    }
+
+    func testScannerAcceptsHostAndGuestImagesButNeverDeviceCredentials() throws {
+        let service = host()
+        defer { service.stop() }
+        let ticket = try service.invite()
+        guard case .invitation(let invitation) = PairingCode(try scan(ticket.code)) else {
+            return XCTFail("The scanner ignored the host invitation")
+        }
+        XCTAssertTrue(invitation == ticket.code)
+        let guest = NearbySession(workspace: UUID())
+        guard case .guest(let reading) = PairingCode(try scan(guest.code)) else {
+            return XCTFail("The scanner ignored the guest code")
+        }
+        XCTAssertTrue(reading == guest.code)
+        guard case .invitation = PairingCode("  " + invitation + "\n") else { return XCTFail("Pasted invitation") }
+        for invalid in [DeviceChannel(.device, scope: UUID()).code, "Formalith1.bad", "Formalith2.bad", "https://example.org"] {
+            XCTAssertTrue(PairingCode(invalid) == nil)
+        }
+    }
+
+    private func join(_ host: MacHost, as kind: ClientKind = .iPad) async throws -> HostClient {
+        let text = try scan(host.invite().code)
         return try await HostClient.pair(text, kind: kind, loopback: true)
     }
 
@@ -222,6 +245,63 @@ final class MacHostTests: XCTestCase {
         XCTAssertNotNil(turn.usage)
         XCTAssertEqual(try mac.get(chat.id), answer)
         XCTAssertEqual(try local.get(chat.id), answer)
+    }
+
+    func testPairedSimulatorsSaveOfflineAskRunAndCreateOnTheMac() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let raw = environment["FORMALITH_SKETCH_SIMULATORS"], environment["FORMALITH_CODEX_LIVE_TEST"] == "1",
+              environment["FORMALITH_TEST_PYTHON"] != nil else { throw XCTSkip("Needs iPhone, iPad, Python and live Codex") }
+        let devices = raw.split(separator: " ").map(String.init)
+        XCTAssertEqual(Set(devices).count, 2)
+        var clients = Set<String>()
+        for device in devices {
+            let simulator = try SimulatorApp(device)
+            let id = UUID().uuidString
+            let temp = simulator.cache.appendingPathComponent("Formalith-host-" + id, isDirectory: true)
+            try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: false)
+            defer { try? FileManager.default.removeItem(at: temp) }
+            let root = directory.appendingPathComponent(id)
+            let service = MacHost(store: .memory(), directory: root.appendingPathComponent("Hosted"),
+                                  name: "Study", loopback: true)
+            defer { service.stop() }
+            let mac = try Library(root.appendingPathComponent("Counting"), create: true)
+            let project = Project.starter(.script, title: "Check")
+            let script = try mac.save(Record(title: "Check", content: .project(project)))
+            try service.share(mac)
+            service.options = { AgentOptions(access: .scoped, model: "gpt-6-luna", effort: "max") }
+            service.approve = { $0.grant.revision == script.revision && $0.code == project.reviewSource }
+            let scanned = try scan(service.invite().code)
+            try scanned.write(to: temp.appendingPathComponent("invite"), atomically: true, encoding: .utf8)
+            try simulator.launch(["--formalith-check-host", id])
+            let data = try await simulator.waitFor(temp.appendingPathComponent("receipt.json"), timeout: .seconds(145))
+            let report = try Codec.decode([String: String].self, data)
+            guard report["step"] == "done" else { return XCTFail("\(report)") }
+            let received = try mac.read()
+            let chats = received.records(.conversation)
+            XCTAssertEqual(chats.count, 2)
+            let personal = try XCTUnwrap(chats.first { $0.revision == report["plan"] })
+            let direct = try XCTUnwrap(personal.record.content.conversation?.turns.first)
+            XCTAssertEqual(direct.provider, "ChatGPT · sample")
+            XCTAssertEqual(direct.usage?.samples.first?.total, 10)
+            XCTAssertEqual(try mac.history(personal.id).count, 2)
+            let chat = try XCTUnwrap(chats.first { $0.revision == report["answer"] })
+            let turns = try XCTUnwrap(chat.record.content.conversation?.turns)
+            XCTAssertEqual(turns.count, 1)
+            XCTAssertNotNil(turns.first?.usage)
+            XCTAssertEqual(turns.first?.status, .finished)
+            XCTAssertEqual(try mac.history(chat.id).filter { $0.revision == report["draft"] }.count, 1)
+            XCTAssertEqual(chat.revision, report["answer"])
+            XCTAssertEqual(received.records(.result).map(\.revision), [try XCTUnwrap(report["result"])])
+            let result = try XCTUnwrap(received.records(.result).first)
+            guard case .result(let output) = result.record.content else { return XCTFail("No result") }
+            XCTAssertEqual(output.state, .completed)
+            XCTAssertEqual(output.input?.revision, script.revision)
+            let created = try XCTUnwrap(service.shares.first { $0.id.uuidString == report["workspace"] })
+            XCTAssertEqual(try Library(created.root).id, created.id)
+            clients.insert(created.root.lastPathComponent)
+            XCTAssertNil(service.invitation)
+        }
+        XCTAssertEqual(clients, ["Tablet", "Phone"])
     }
 
     func testPairingKeysSurviveRelaunchOnlyOnThisInstallation() throws {

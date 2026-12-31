@@ -47,6 +47,10 @@ For handouts, run the Handouts journey and HandoutTests. Inspect the actual PDF 
 
 For changes to PDF reading, follow the Reader row on Mac, phone and tablet. Use a page with text, a diagram and a working internal link. Compare the actual paper in both appearances with the same document in original colors. A correct page number alone cannot establish what is visible.
 
+Run `swift test --filter 'Plan(SignIn|Accounts|Answer|Conversation)Tests'` for local ChatGPT plan fixtures. Check signed identity, refresh, revoke, stale input and concurrent responses. Verify the callback and returning account on a physical installation before claiming a real account connection.
+
+With installed Python in `FORMALITH_TEST_PYTHON` and authorized Codex usage, run `bin/mobile hosted "$IPAD_UDID" "$IPHONE_UDID"`. Each simulator makes one live host request. Standalone plan replies use a local provider fixture. Verify the question stays visible while disconnected, exact revisions return on reconnect and an approved program is run once. Exercise two active Mac desks with `swift test --filter MacHostTests.testTwoDesks`. Compare a real LAN connection and background recovery separately.
+
 For [mobile pairing](../../../Mobile/README.md#verify), check the installed Mac bundle. Local Network access and permission to accept incoming connections can differ between builds. Keep pairing codes out of evidence. Compare `usage` before pairing, after replacing a stopped code and after an explicit question.
 
 Run `window workspaces` and `window resume` against a selected record. Check the picker in the window and compare the selection before and after. The `--gui` driver keeps any added folders in memory. For launch persistence, run a disposable copy with a separate bundle identifier and preferences domain, without `--gui`.

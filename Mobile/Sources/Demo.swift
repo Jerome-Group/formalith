@@ -4,6 +4,19 @@ import PDFKit
 import UIKit
 
 extension MobileDisk {
+    #if DEBUG
+    static var sampleUsage: [UsageEntry] {
+        [15, 9, 20, 10, 2, 11, 7].enumerated().map { offset, value in
+            let model = offset.isMultiple(of: 3) ? "gpt-6-luna" : "gpt-6.2-sol"
+            let tokens = Int64(value) * 1000
+            let day = Calendar.current.date(byAdding: .day, value: -offset, to: Date()) ?? Date()
+            let sample = TokenUsage(model: model, input: tokens, cached: tokens / 2, writes: 0, output: tokens / 4)
+            return UsageEntry(id: UUID(), date: day, purpose: .answer, route: .subscription,
+                              model: model, samples: [sample], status: "finished")
+        }
+    }
+    #endif
+
     func makeDemo() async throws -> WorkspaceSession {
         let parser = await DemoPaper.make()
         let opened = try create("Algebra notebook")

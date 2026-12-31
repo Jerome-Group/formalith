@@ -9,7 +9,7 @@ bundle=org.formalith.Mobile
 configuration=Debug
 
 usage() {
-    echo "Usage: bin/mobile build simulator | build device | install SIMULATOR_UDID | launch SIMULATOR_UDID [APP_ARGS…] | verify SIMULATOR_UDID | shared IPAD_UDID IPHONE_UDID" >&2
+    echo "Usage: bin/mobile build simulator | build device | install SIMULATOR_UDID | launch SIMULATOR_UDID [APP_ARGS…] | verify SIMULATOR_UDID | shared IPAD_UDID IPHONE_UDID | hosted IPAD_UDID IPHONE_UDID" >&2
     exit 2
 }
 
@@ -44,14 +44,21 @@ case "${1:-}" in
         device="$2"; shift 2
         xcrun simctl launch "$device" "$bundle" "$@"
         ;;
-    shared)
+    hosted|shared)
         [[ "$#" -eq 3 && "$2" != "$3" ]] || usage
         simulator "$2"
         simulator "$3"
         "$0" build simulator
         "$0" install "$2"
         "$0" install "$3"
-        FORMALITH_SKETCH_SIMULATORS="$2 $3" swift test --package-path "$root" --filter SketchTests.testSketchAcrossSimulators
+        if [[ "$1" == hosted ]]; then
+            : "${FORMALITH_TEST_PYTHON:?Set FORMALITH_TEST_PYTHON to the installed Python interpreter}"
+            echo "Sends one short live Codex request per simulator. Plan replies use a local fixture."
+            FORMALITH_SKETCH_SIMULATORS="$2 $3" FORMALITH_CODEX_LIVE_TEST=1 swift test --package-path "$root" \
+                --filter MacHostTests.testPairedSimulators
+        else
+            FORMALITH_SKETCH_SIMULATORS="$2 $3" swift test --package-path "$root" --filter SketchTests.testSketchAcrossSimulators
+        fi
         ;;
     verify)
         [[ "$#" -eq 2 ]] || usage
