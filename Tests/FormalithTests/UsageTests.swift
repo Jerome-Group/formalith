@@ -4,6 +4,72 @@ import Providers
 @testable import Formalith
 
 final class UsageTests: XCTestCase {
+    func testSyncedAndLocalHelpersCountOnceIncludingFailures() throws {
+        var state = LibraryState()
+        let chat = UUID()
+        let primary = UsageEntry(id: UUID(), purpose: .answer, route: .subscription, chat: chat, profile: "Deep",
+                                 samples: [TokenUsage(model: "gpt-6.3-astra", input: 100, output: 10)], status: "finished")
+        var helper = UsageEntry(id: UUID(), purpose: .prediction, route: .subscription, chat: chat, assisting: primary.id,
+                                samples: [TokenUsage(model: "gpt-6-luna", input: 40, output: 10)], status: "failed")
+        var turn = Turn(id: primary.id, mode: .teach, question: "Help", status: .finished, usage: primary)
+        turn.suggestionUsage = helper
+        state.current[chat] = Saved(record: Record(id: chat, title: "Lesson", content: .conversation(Dialogue(turns: [turn]))),
+                                    revision: "saved", date: .now, author: "Reader")
+        for local in [[], [helper], [primary, helper, helper]] {
+            let report = UsageReport(state: state, local: local)
+            XCTAssertEqual(report.workspace.total, 160)
+            XCTAssertEqual(report.subscription.total, 160)
+            XCTAssertEqual(report.workspace.requests, 2)
+            XCTAssertEqual(report.workspace.suggestions, 1)
+            XCTAssertEqual(report.workspace.incomplete, 1)
+            XCTAssertEqual(report.api.requests, 0)
+            XCTAssertEqual(report.group(chat)?.totals.total, turn.responseTotals.total)
+            XCTAssertEqual(try XCTUnwrap(report.workspace.equivalentUSD), 0.001209, accuracy: 1e-10)
+        }
+        helper.assisting = UUID()
+        turn.suggestionUsage = helper
+        XCTAssertEqual(turn.responseTotals.total, 110)
+        helper.assisting = primary.id
+        helper.id = primary.id
+        turn.suggestionUsage = helper
+        XCTAssertEqual(turn.responseTotals.total, 110)
+    }
+
+    func testRecentChoosesTheSmallestActiveWindowAndIgnoresFutureDates() throws {
+        let today = Date(timeIntervalSince1970: 1_780_000_000)
+        let calendar = Calendar(identifier: .gregorian)
+        func entry(_ age: Int) -> UsageEntry {
+            UsageEntry(id: UUID(), date: calendar.date(byAdding: .day, value: -age, to: today)!,
+                       purpose: .answer, route: .subscription, status: "finished")
+        }
+        for (days, expected) in [(6, UsageWindow.Period.week), (7, .month), (29, .month), (30, .all)] {
+            let window = UsageWindow.recent([entry(days), entry(-1)], now: today, calendar: calendar)
+            XCTAssertEqual(window.period, expected)
+            XCTAssertEqual(window.totals.requests, 1)
+        }
+    }
+
+    func testDashboardGroupsByAccountAndActivityWithoutDuplicatingMixedModels() throws {
+        let first = UsageEntry(id: UUID(), purpose: .answer, route: .subscription,
+                               samples: [TokenUsage(model: "gpt-6.2-sol", input: 90, output: 10),
+                                         TokenUsage(model: "gpt-6-luna", input: 190, output: 10)], status: "finished")
+        let draft = UsageEntry(id: UUID(), purpose: .prediction, route: .api,
+                               samples: [TokenUsage(model: "gpt-6-luna", total: 30)], status: "finished")
+        let unknown = UsageEntry(id: UUID(), purpose: .retry, route: .subscription,
+                                 samples: [TokenUsage(model: "unknown", total: 10)], status: "failed")
+        let window = UsageWindow([first, draft, unknown], period: .month)
+        XCTAssertEqual(window.totals.total, 340)
+        XCTAssertEqual(window.activities.map(\.id), ["Answers", "Suggestions", "Retries"])
+        XCTAssertEqual(window.accounts.map(\.totals.total), [310, 30])
+        XCTAssertEqual(window.activities.map(\.totals.requests), [1, 1, 1])
+        XCTAssertEqual(window.rows(by: .model).first?.id, "gpt-6-luna")
+        XCTAssertEqual(window.rows(by: .model, metric: .cost).first?.id, "gpt-6.2-sol")
+        XCTAssertNil(UsageWindow.Metric.cost.amount(UsageTotals(unknown)))
+        let api = UsageWindow([first, draft, unknown], period: .week, route: .api)
+        XCTAssertEqual(api.accounts.count, 1)
+        XCTAssertEqual(api.totals.total, 30)
+    }
+
     func testReadsWritesAndReasoningAreNotExtraTokens() throws {
         let sample = TokenUsage(model: "gpt-6.2-sol", input: 100, cached: 30, writes: 20, output: 40, reasoning: 15)
         let rates = try XCTUnwrap(StandardRates(sample.model))
