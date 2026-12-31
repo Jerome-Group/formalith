@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+message: "If Formalith helped with your work, please cite the software and the version you used."
+type: software
+title: Formalith
+authors:
+  - name: Jerome Group
+repository-code: https://github.com/Jerome-Group/formalith
+url: https://jerome-group.github.io/formalith/
+abstract: >-
+  Formalith is a native mathematics workspace for macOS, iPadOS and iOS.
+  It links annotated PDFs to tutoring conversations, notes, computations,
+  Lean proofs and LaTeX manuscripts with revision history.
+keywords:
+  - mathematics
+  - mathematics education
+  - mathematical software
+  - interactive theorem proving
+  - Lean 4
+  - SageMath
+  - LaTeX
+  - computer algebra
+  - research software
+  - reproducible research

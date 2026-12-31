@@ -13,7 +13,7 @@ Ask *“Where did the proof use normality?”* Hover over the definition to read
 - **Test** an idea with the photo calculator, Python, SageMath or a notebook. Check a formal proof in Lean 4 with Mathlib.
 - **Write** a linked [LaTeX paper](Resources/Examples/Orbit.pdf). Return to the notes, sources and calculations behind it.
 
-[Workbench guide](docs/workbench.md) · [Six sample lessons on Balanced · $0.073 API equivalent](docs/usage.md)
+[Product tour](https://jerome-group.github.io/formalith/) · [Workbench guide](docs/workbench.md) · [Six sample lessons on Balanced · $0.073 API equivalent](docs/usage.md)
 
 ## Install on Mac
 
