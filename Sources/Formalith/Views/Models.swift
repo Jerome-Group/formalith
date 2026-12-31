@@ -75,58 +75,79 @@ struct MathProfilePicker: View {
 }
 
 struct ChatModels: View {
+    let compact: Bool
     @EnvironmentObject private var desk: Desk
     @ObservedObject private var account = AccountModels.shared
+    @AppStorage(MathProfile.key) private var profile = MathProfile.balanced
+    @AppStorage("agent.model") private var deviceModel = ""
+    @AppStorage("agent.effort") private var deviceEffort = ""
     @State private var revision = 0
     @State private var details = false
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
-        if let workspace = desk.library?.id {
+        if desk.connectedSpace != nil {
+            let answer = desk.activeChat.flatMap { desk.answering[$0] }
+            let chore = desk.nextContext.chore != nil && answer == nil
+            if let execution = answer?.execution {
+                Text(execution.label).font(.callout).foregroundStyle(Theme.secondary)
+            } else if chore, desk.link.model != nil {
+                Text(MathProfile.routine.label).font(.callout).foregroundStyle(Theme.secondary)
+            } else {
+                HostModelMenu(link: desk.link).font(.callout).menuStyle(.borderlessButton)
+            }
+        } else if let workspace = desk.library?.id {
             let options = AgentOptions.load()
             let settings = ModelSettings(workspace: workspace, route: options.route)
             let resolved = settings.resolve(options, chat: desk.chat?.id, project: desk.modelProject, goal: desk.modelGoal)
             let catalog = options.route == account.route ? account.catalog : nil
             let models = catalog?.models ?? []
-            let pick = resolved.pick.effective(in: models, route: options.route)
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
+            let answer = desk.activeChat.flatMap { desk.answering[$0] }
+            let chore = options.route == .codexChatGPT && answer == nil ? desk.nextContext.chore : nil
+            let selected = answer?.requested ?? (chore == nil ? resolved.pick : MathProfile.routine)
+            let pick = answer?.execution ?? selected.effective(in: models, route: options.route)
+            let preferred = answer?.execution == nil && selected.model == nil && models.isEmpty && options.route == .codexChatGPT
+            let inline = !compact && !models.isEmpty && answer == nil && chore == nil
+            HStack(spacing: 6) {
+                if inline {
                     ModelControls(label: "Chat", choice: pick, models: models) { choice in
                         desk.attempt {
                             try settings.write(choice, for: desk.modelChat())
                             revision += 1
                         }
-                    }.menuStyle(.borderlessButton).fixedSize().id(revision)
-                    Spacer(minLength: 0)
-                    Button { details.toggle() } label: {
-                        Label(resolved.scope.rawValue, systemImage: "slider.horizontal.3")
-                    }.buttonStyle(.plain).help("Model defaults").accessibilityLabel("Model defaults").accessibilityValue(resolved.scope.rawValue)
-                        .popover(isPresented: $details) {
-                            defaults(settings, models: models, options: options).id(revision)
-                        }
-                    Glyph("Usage", "chart.bar") { desk.panel = .usage(desk.activeChat) }
-                }
-                HStack(spacing: 6) {
-                    if options.route == .codexChatGPT {
-                        if let windows = catalog?.limits, !windows.isEmpty {
-                            VStack(alignment: .leading, spacing: 3) {
-                                ForEach(windows.indices, id: \.self) { i in
-                                    Text(windows[i].summary).lineLimit(1).minimumScaleFactor(0.85)
-                                }
-                            }
-                        } else {
-                            Text(account.loading ? "Checking account…" : "Codex quota unavailable")
-                        }
-                    } else {
-                        Text("Paid API · quota unavailable").foregroundStyle(Color.rust)
                     }
-                    Spacer(minLength: 0)
-                    Button { account.refresh(force: true) } label: {
-                        Image(systemName: "arrow.clockwise")
-                    }.disabled(account.loading).buttonStyle(.plain).help("Refresh quota").accessibilityLabel("Refresh quota")
-                }.foregroundStyle(.secondary)
-                ChatCosts()
-            }.font(.caption).controlSize(.small).padding(.horizontal, 14).padding(.bottom, 7)
+                    .menuStyle(.borderlessButton).tint(Theme.ink).id(revision).frame(maxWidth: 242)
+                }
+                Button { details.toggle() } label: {
+                    HStack(spacing: 5) {
+                        if !inline {
+                            if let chore, !compact {
+                                Text(chore == .filing ? "Filing" : "Settings").foregroundStyle(.secondary)
+                            }
+                            Text(pick.model ?? "Select API model")
+                                .lineLimit(2).truncationMode(.middle).fontWeight(.medium).layoutPriority(1)
+                            if let effort = pick.effort {
+                                Text(effort).foregroundStyle(.secondary).fixedSize()
+                            }
+                            if preferred {
+                                Text("preferred").font(.caption).foregroundStyle(.secondary).fixedSize()
+                            }
+                        }
+                        Image(systemName: "slider.horizontal.3").foregroundStyle(.secondary)
+                    }.frame(minHeight: 25).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                    .help(preferred ? "Preferred until Codex confirms available models. Your account default applies if unavailable." : pick.label)
+                    .accessibilityLabel("Model and reasoning effort").accessibilityValue(pick.label)
+                    .reviewControl("composer-model", value: pick.label)
+                    .popover(isPresented: $details) {
+                        defaults(settings, models: models, options: options).id(revision)
+                    }
+                if !compact, let limit = catalog?.limits.first {
+                    Button("\(limit.period) \(limit.remainingPercent)%") { details = true }
+                        .buttonStyle(.plain).foregroundStyle(.secondary).help(limit.summary).fixedSize()
+                }
+            }
+            .font(.callout).controlSize(.small)
                 .onAppear { account.refresh() }
                 .onChange(of: phase) { _, phase in if phase == .active { account.refresh() } }
                 .onReceive(Timer.publish(every: 300, on: .main, in: .common).autoconnect()) { _ in
@@ -137,7 +158,33 @@ struct ChatModels: View {
 
     private func defaults(_ settings: ModelSettings, models: [ProviderModel], options: AgentOptions) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Model defaults").font(.headline)
+            HStack {
+                Text("Model defaults").font(.headline)
+                Spacer()
+                Glyph("Refresh account", "arrow.clockwise") { account.refresh(force: true) }.disabled(account.loading)
+            }
+            if options.route == .codexChatGPT {
+                let pinned = settings.resolve(options, chat: desk.chat?.id, project: desk.modelProject, goal: desk.modelGoal).scope != .device
+                MathProfilePicker(profile: $profile, pinned: pinned || deviceModel.nonempty != nil || deviceEffort.nonempty != nil)
+                Text("This sets the default for math on this Mac. Simple filing and settings requests use Luna low in every profile.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if options.route == .codexChatGPT && models.isEmpty && options.main.model == nil {
+                Text("Your Mac prefers \(ProviderChoice.codexPreference.model) at \(ProviderChoice.codexPreference.effort) effort. If unavailable, Codex uses your account default.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            if let limits = account.catalog?.limits, !limits.isEmpty, options.route == account.route {
+                ForEach(limits.indices, id: \.self) { i in Text(limits[i].summary).font(.caption) }
+            } else {
+                Text(account.loading ? "Checking account…" : "Quota unavailable").font(.caption)
+            }
+            if desk.chat == nil, !models.isEmpty {
+                ModelControls(label: "Next chat", choice: settings.resolve(options, chat: nil, project: desk.modelProject,
+                        goal: desk.modelGoal).pick.effective(in: models, route: options.route), models: models) { pick in
+                    desk.attempt { try settings.write(pick, for: desk.modelChat()); revision += 1 }
+                }
+            }
+            ChatCosts()
             Text("This chat takes priority over the attached project, then its goal and this Mac.")
                 .font(.callout).foregroundStyle(.secondary)
             if let chat = desk.chat { row("Chat", chat, settings, models, options) }
@@ -150,7 +197,7 @@ struct ChatModels: View {
                 Text("Last checked \(date.formatted())").font(.caption).foregroundStyle(.secondary)
             }
             Button("Account settings") { details = false; desk.visit(.settings) }
-        }.padding(16).frame(width: 340)
+        }.padding(16).frame(width: 380)
     }
 
     private func row(_ label: String, _ item: Saved, _ settings: ModelSettings, _ models: [ProviderModel],

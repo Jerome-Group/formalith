@@ -37,9 +37,30 @@ final class WorkspaceList: ObservableObject {
         return folders.first { $0.path == path }
     }
 
+    static func displayName(_ root: URL) -> String {
+        let file = root.appendingPathComponent("name.txt")
+        guard UUID(uuidString: root.lastPathComponent) != nil, root.deletingLastPathComponent().lastPathComponent == "Connected",
+              let facts = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+              facts.isRegularFile == true, facts.isSymbolicLink != true, let size = facts.fileSize, size <= 512,
+              let data = try? FileHandle(forReadingFrom: file) else {
+            return root.lastPathComponent
+        }
+        defer { try? data.close() }
+        guard let name = try? data.read(upToCount: 512), let text = String(data: name, encoding: .utf8)?.nonempty else {
+            return root.lastPathComponent
+        }
+        return text
+    }
+
     func matching(_ query: String) -> [URL] {
         let filter = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return filter.isEmpty ? folders : folders.filter { $0.path.localizedStandardContains(filter) }
+        return filter.isEmpty ? folders : folders.filter { $0.path.localizedStandardContains(filter) || Self.displayName($0).localizedStandardContains(filter) }
+    }
+
+    func register(_ root: URL) {
+        guard !folders.contains(where: { $0.path == root.path }) else { return }
+        folders.append(root)
+        save()
     }
 
     func opened(_ root: URL) {

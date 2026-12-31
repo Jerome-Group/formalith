@@ -82,6 +82,8 @@ private final class ApplicationDelegate: NSObject, NSApplicationDelegate {
             guard alert.runModal() == .alertSecondButtonReturn else { return .terminateCancel }
         }
         desk.stopNearby()
+        desk.host.stop()
+        desk.link.suspend()
         desk.quitting = true
         desk.stopEditors()
         guard !desk.jobs.isEmpty || ProjectSession.hasWorkers else { return .terminateNow }
@@ -92,6 +94,8 @@ private final class ApplicationDelegate: NSObject, NSApplicationDelegate {
             do { try desk.flush(); sender.reply(toApplicationShouldTerminate: true) }
             catch {
                 desk.quitting = false
+                try? desk.host.resume()
+                desk.link.resume()
                 sender.reply(toApplicationShouldTerminate: false)
                 desk.report(error)
             }
@@ -129,8 +133,7 @@ private struct DeskCommands: Commands {
             Button("Show Workspace") { openWindow(id: "desk") }.keyboardShortcut("1")
             Button("Workspaces…") { openWindow(id: "desk"); desk.showWorkspaces() }
                 .keyboardShortcut("2").disabled(desk.panel != nil || desk.loading)
-            Button("Connect iPhone or iPad…") { openWindow(id: "desk"); desk.panel = .nearby }
-                .disabled(desk.library == nil)
+            Button("Connect Devices…") { openWindow(id: "desk"); desk.panel = .nearby }
             Button("New Workspace…") { desk.choose(create: true) }
             Button("Open Workspace…") { desk.choose(create: false) }.keyboardShortcut("o", modifiers: [.command, .shift])
             Divider()
