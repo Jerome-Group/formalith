@@ -179,38 +179,42 @@ private struct Details: View {
 
 struct WorkspaceDetails: View {
     @EnvironmentObject var desk: Desk
+    var embedded = false
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 13) {
-                Text(desk.title).serif(21)
-                if let library = desk.library {
-                    Text(library.root.path).textSelection(.enabled).font(.callout)
-                    Button("Show in Finder") { NSWorkspace.shared.open(library.root) }
-                    Divider()
-                    DisclosureGroup("Storage and backups") {
-                        WorkspaceStorageView(library: library).id(library.root)
-                    }
-                    DisclosureGroup("Technical details") {
-                        Button("Copy workspace ID") { copyString(library.id.uuidString) }.buttonStyle(.link)
-                        if let id = desk.writer?.instance {
-                            Button("Copy writer ID") { copyString(id.uuidString) }.buttonStyle(.link)
-                        }
-                    }
-                    Button("Merge another copy…") {
-                        let panel = NSOpenPanel()
-                        panel.canChooseFiles = false
-                        panel.canChooseDirectories = true
-                        panel.prompt = "Merge"
-                        guard panel.runModal() == .OK, let url = panel.url else { return }
-                        desk.perform("Merge workspace") { lib in
-                            let snapshot = try await Task.detached { try lib.merge(url) }.value
-                            desk.adopt(snapshot)
-                            desk.visit(.inbox)
-                        }
+        if embedded { details } else { ScrollView { details.padding(16) } }
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 13) {
+            Text(mathLabel: desk.title).serif(21)
+            if let library = desk.library {
+                Text(library.root.path).textSelection(.enabled).font(.callout)
+                Button("Show in Finder") { NSWorkspace.shared.open(library.root) }
+                Divider()
+                DisclosureGroup("Storage and backups") {
+                    WorkspaceStorageView(library: library).id(library.root)
+                }
+                DisclosureGroup("Technical details") {
+                    Button("Copy workspace ID") { copyString(library.id.uuidString) }.buttonStyle(.link)
+                    if let id = desk.writer?.instance {
+                        Button("Copy writer ID") { copyString(id.uuidString) }.buttonStyle(.link)
                     }
                 }
-            }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
-        }
+                Button("Merge another copy…") {
+                    let panel = NSOpenPanel()
+                    panel.canChooseFiles = false
+                    panel.canChooseDirectories = true
+                    panel.prompt = "Merge"
+                    guard panel.runModal() == .OK, let url = panel.url else { return }
+                    desk.perform("Merge workspace") { lib in
+                        let snapshot = try await Task.detached { try lib.merge(url) }.value
+                        desk.adopt(snapshot)
+                        desk.visit(.inbox)
+                    }
+                }
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

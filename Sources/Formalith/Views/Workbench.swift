@@ -8,8 +8,10 @@ struct Workbench: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if desk.library == nil {
-                if desk.location.screen == .settings { Preferences() } else { Welcome() }
+            if desk.location.screen == .settings {
+                Preferences()
+            } else if desk.library == nil {
+                Welcome()
             } else {
                 WorkspaceBar()
                 Divider()

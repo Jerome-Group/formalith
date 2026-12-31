@@ -101,8 +101,8 @@ struct LayoutPreferences: View {
     @EnvironmentObject var desk: Desk
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            let band = desk.windowBand
+        let band = desk.windowBand
+        SettingsColumns {
             HStack {
                 SectionTitle(band.rawValue + " window")
                 Spacer()
@@ -117,7 +117,7 @@ struct LayoutPreferences: View {
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if desk.library != nil {
                 VStack(alignment: .leading, spacing: 13) {
-                    Text(desk.state.name(desk.goal)).fontWeight(.medium)
+                    Text(mathLabel: desk.state.name(desk.goal)).fontWeight(.medium)
                     option("Navigator", value: $desk.panelChoices.navigation, off: "Icons")
                     option("Inspector", value: $desk.panelChoices.inspector, off: "Hidden")
                     Text("Drag either divider to resize a panel. Double-click the divider to restore its automatic width.")
@@ -126,6 +126,7 @@ struct LayoutPreferences: View {
                         .disabled(desk.panelChoices == PanelChoices() && !desk.focusMode)
                 }.tableSurface()
             }
+        } secondary: {
             SectionTitle("Automatic layouts")
             ForEach(WindowBand.allCases, id: \.rawValue) { size in
                 HStack(alignment: .firstTextBaseline, spacing: 14) {

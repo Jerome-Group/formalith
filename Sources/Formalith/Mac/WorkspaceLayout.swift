@@ -76,9 +76,8 @@ struct WorkspaceLayout: Codable, Equatable {
             width >= (reference ? 1900 : 1536)
         let automaticInspector: Bool
         switch screen {
-        case .settings: automaticInspector = false
-        case .home, .collection, .discover, .map, .inbox: automaticInspector = width >= 1536
-        default: automaticInspector = !reference || width >= 1250
+        case .home, .settings, .map, .collection, .discover, .inbox, .calculator: automaticInspector = false
+        case .item: automaticInspector = document != .subject && (!reference || width >= 1250)
         }
         navigation = !focus && (choices.navigation ?? automaticNavigation)
         let showInspector = !focus && (choices.inspector ?? automaticInspector)
