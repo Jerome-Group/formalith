@@ -203,6 +203,7 @@ struct RecordDraft: Identifiable {
     var prefill: String?
     var following: UUID?
     var assignment: CourseReading?
+    var practice: Reference?
 }
 
 @main

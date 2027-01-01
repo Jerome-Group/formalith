@@ -223,13 +223,61 @@ final class ReadingTests: XCTestCase {
         XCTAssertTrue(home.staticTexts["This chat has an unsent question. Finish it before starting another."].exists)
     }
 
-    func testCourseOutlineReachesTheStepExerciseWithoutStartingAChat() {
+    private func openPractice() -> XCUIApplication {
         let app = open("course")
         tap("course-outline", in: app)
         tap("course-step-2", in: app)
         let question = app.buttons["Find the stabilizer of a vertex"].firstMatch
         if !question.waitForExistence(timeout: 2) || !question.isHittable { app.swipeUp() }
         tap("Find the stabilizer of a vertex", in: app)
+        return app
+    }
+
+    func testAHintIsAnEditableQuestionInTheSameCourseChat() {
+        let app = openPractice()
+        tap("Ask for a hint", in: app)
+        let question = app.descendants(matching: .any)["chat-prompt"].firstMatch
+        XCTAssertTrue(question.waitForExistence(timeout: 8))
+        XCTAssertTrue((question.value as? String)?.contains("Give me one hint") == true)
+        XCTAssertTrue(app.staticTexts["Construct the coset map"].exists)
+        tap("Save question", in: app)
+        XCTAssertTrue(app.buttons["Open saved question"].waitForExistence(timeout: 8))
+        app.terminate()
+        let home = open("course")
+        tap("Resume chat", in: home)
+        tap("Open saved question", in: home)
+        let restored = home.descendants(matching: .any)["chat-prompt"].firstMatch
+        XCTAssertTrue(restored.waitForExistence(timeout: 6))
+        XCTAssertTrue((restored.value as? String)?.contains("Give me one hint") == true)
+    }
+
+    func testCheckReasoningSelectsASavedAttemptWithoutSendingIt() {
+        let app = openPractice()
+        tap("Write attempt", in: app)
+        let editor = app.textViews["Your argument"].firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 8))
+        editor.tap()
+        editor.typeText("Reflect in a diagonal.")
+        tap("Save attempt", in: app)
+        let check = app.buttons["Check my reasoning"].firstMatch
+        XCTAssertTrue(check.waitForExistence(timeout: 8))
+        if !check.isHittable { app.swipeUp() }
+        check.tap()
+        let question = app.descendants(matching: .any)["chat-prompt"].firstMatch
+        XCTAssertTrue(question.waitForExistence(timeout: 8))
+        XCTAssertTrue((question.value as? String)?.contains("Check my argument") == true)
+        let reading = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Attached passage'")).firstMatch
+        XCTAssertTrue(reading.waitForExistence(timeout: 6))
+        reading.tap()
+        XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["Send"].exists)
+        app.terminate()
+        let home = open("course")
+        XCTAssertTrue(home.buttons["Start chat"].waitForExistence(timeout: 8))
+    }
+
+    func testCourseOutlineReachesTheStepExerciseWithoutStartingAChat() {
+        let app = openPractice()
         XCTAssertTrue(app.buttons["Write attempt"].waitForExistence(timeout: 8))
         app.terminate()
         let home = open("course")
