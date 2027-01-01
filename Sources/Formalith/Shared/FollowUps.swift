@@ -37,6 +37,13 @@ extension Turn {
             .filter { (4...74).contains($0.count) && !$0.contains("[[") && !$0.contains("$") }
         let topic = name ?? headings.last.map { "“\($0)”" } ?? questionTopic ?? "this step"
         if isHint {
+            if let equality = workedEquality {
+                return ReplySuggestions(directions: [
+                    "What tells me to use \(equality) here? Give me just the clue.",
+                    "Which assumption should I check before using this equality?",
+                    "Give me a simpler case where I can try the same step on my own."
+                ], draft: "Starting from \(equality), give me one more hint without revealing the answer.", title: nil)
+            }
             return ReplySuggestions(directions: [
                 "Which definition should I recall for \(topic)? Leave the calculation to me.",
                 "Give me a smaller case of \(topic) to try, without solving it.",

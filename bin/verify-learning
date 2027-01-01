@@ -161,6 +161,10 @@ def audit(command, capture, records, goal, note, chat, source):
     for kind in "math-title subject exercise annotation manuscript notebook python sage lean result".split():
         command("select", records[kind])
         capture(kind)
+        if kind == "exercise":
+            prepared = command("window", "practice-hint")
+            assert prepared["pages"] == "1", prepared
+            capture("practice-hint")
     command("select", goal)
     capture("goal")
     panels("path")

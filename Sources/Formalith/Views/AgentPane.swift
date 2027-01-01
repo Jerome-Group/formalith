@@ -74,10 +74,10 @@ struct AgentPane: View {
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "bubble.left")
-                if !narrow { Text(mathLabel: expanded ? "Chats" : desk.chat?.record.displayTitle ?? "New chat").lineLimit(1) }
+                if !narrow { Text(mathLabel: expanded ? "Chats" : desk.chat?.record.displayTitle ?? desk.pendingCourseChat?.displayTitle ?? "New chat").lineLimit(1) }
             }
         }.menuStyle(.borderlessButton).fixedSize().help("Chats and study record")
-            .accessibilityLabel("Chats").accessibilityValue(desk.chat?.title ?? "New chat")
+            .accessibilityLabel("Chats").accessibilityValue(desk.chat?.title ?? desk.pendingCourseChat?.title ?? "New chat")
     }
 
     private func showContents() {
@@ -112,7 +112,7 @@ struct AgentPane: View {
             if let ref = desk.highlight, ref.record == desk.activeChat {
                 SelectionTools(ref: ref).frame(minHeight: 34).background(Color.chalk)
             }
-            if let origin = desk.chat?.record.content.conversation?.origin, origin != desk.attachment {
+            if let origin = (desk.chat?.record ?? desk.pendingCourseChat)?.content.conversation?.origin, origin != desk.attachment {
                 HStack {
                     Image(systemName: "arrow.triangle.branch")
                     ReferenceButton(ref: origin)
@@ -321,8 +321,12 @@ struct AgentPane: View {
     private var introduction: some View {
         VStack(alignment: .leading, spacing: 13) {
             Brand(size: 33).padding(.top, 25)
-            Text(desk.openMaterial == nil ? "Ask a question" : "Read together").serif(22)
-            if let goal = desk.goal {
+            Text(mathLabel: desk.pendingCourseChat?.displayTitle ?? (desk.openMaterial == nil ? "Ask a question" : "Read together")).serif(22)
+            if let pending = desk.pendingCourseChat {
+                Text("Your first message starts this chat. The other questions in this set share it.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .help(pending.title)
+            } else if let goal = desk.goal {
                 Button(MathLabel.plain(desk.state.name(goal))) { desk.visit(.item(goal)) }.buttonStyle(.link).lineLimit(2)
             }
             if desk.effectiveAccess == .scoped && desk.attachment == nil {
@@ -330,14 +334,25 @@ struct AgentPane: View {
             }
             if desk.composer.isEmpty {
                 Divider()
-                if desk.openMaterial?.page != nil {
+                if let item = desk.selected, let exercise = item.record.content.exercise {
+                    Button { desk.attempt { try desk.preparePractice(item.id) } } label: {
+                        Label("Ask for one hint", systemImage: "lightbulb")
+                    }.buttonStyle(.plain).foregroundStyle(Color.jade)
+                    if let last = exercise.attempts.last {
+                        Button { desk.attempt { try desk.preparePractice(item.id, attempt: last.id) } } label: {
+                            Label("Check my last attempt", systemImage: "checkmark.circle")
+                        }.buttonStyle(.plain).foregroundStyle(Color.jade)
+                    }
+                } else if desk.openMaterial?.page != nil {
                     draft("Study in order", "Make an editable plan from the sections of this text. Teach me in order, starting at the first definition. Cite each passage.")
                     draft("Explain this page", "Explain this page from its definitions. Use a small example and show why each step matters.")
                 } else {
                     draft("Explain the point of this step")
                     draft("Show me with numbers")
                 }
-                draft("Check my attempt", "Check my attempt and tell me where I first need another assumption. Leave the solution to me. ")
+                if desk.selected?.kind != .exercise {
+                    draft("Check my attempt", "Check my attempt and tell me where I first need another assumption. Leave the solution to me. ")
+                }
             }
         }.padding(5)
     }
@@ -564,7 +579,7 @@ struct AgentPane: View {
             } else {
                 if !narrow { Divider().frame(height: 16) }
                 DictationButton(draft: $desk.composer) { desk.focusAgent() }
-                    .id(ComposerKey(goal: desk.goal, chat: desk.activeChat))
+                    .id(desk.composerKey)
                 let canSend = desk.composer.nonempty != nil && desk.drawing == nil
                 Button(action: send) {
                     Image(systemName: "arrow.up").font(.system(size: 14, weight: .semibold))

@@ -337,6 +337,15 @@ final class ComposerTests: XCTestCase {
         }
     }
 
+    func testAFormulaInAHintGivesASpecificFollowUpWithoutAskingForTheSolution() throws {
+        let turn = Turn(mode: .hint, question: "Give one hint.", answer: "Try setting $u=1-x$.", status: .finished)
+        let choices = try XCTUnwrap(turn.nextQuestions)
+        XCTAssertEqual(Set(choices.directions).count, 3)
+        XCTAssertTrue(choices.directions.first?.contains("$u=1-x$") == true)
+        XCTAssertTrue(choices.draft.contains("$u=1-x$"))
+        XCTAssertFalse(choices.directions.contains(choices.draft))
+    }
+
     func testLegacyRepliesProposeTheTopicWithoutRepeatingAnEntireQuestion() throws {
         let turn = Turn(mode: .discuss, question: "Why do we use left cosets here?",
                         answer: "The fiber is the left coset of the stabilizer.", status: .finished)

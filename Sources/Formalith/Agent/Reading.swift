@@ -31,6 +31,7 @@ struct ContextRequest: Hashable, Sendable {
         var material = state
         var selected = selection
         var selectedReply = false
+        var focusedExercise = false
         var passages: [ContextManifest.Excerpt] = []
         if var ref = selection {
             let item = try library.dereference(ref)
@@ -44,6 +45,9 @@ struct ContextRequest: Hashable, Sendable {
                 guard !turn.intersects(excluded) else { throw Problem.message("The selected reply includes excluded material.") }
                 selectedReply = true
                 ref = item.reference(block: block, quote: ref.quote.nonempty ?? turn.discussionExcerpt)
+            }
+            if let exercise = item.record.content.exercise {
+                focusedExercise = ref.block != nil || (!ref.quote.isEmpty && ref.quote == exercise.prompt)
             }
             if let block = ref.block, let exercise = item.record.content.exercise {
                 guard let attempt = exercise.attempts.first(where: { $0.id == block }) else {
@@ -97,7 +101,17 @@ struct ContextRequest: Hashable, Sendable {
         for id in additional {
             if let item = material.current[id] { try checkAttachment(item) }
         }
-        guard companions.count <= 3 else { throw Problem.message("Attach up to three companion readings.") }
+        let original = selected.flatMap { ref -> Reference? in
+            guard let exercise = material.current[ref.record]?.record.content.exercise else { return nil }
+            return exercise.attempts.first { $0.id == ref.block }?.source ?? exercise.source
+        }
+        let questionPages = original.map { source in
+            companions.allSatisfy { $0.record == source.record && $0.revision == source.revision &&
+                $0.unit == source.unit && $0.region?.snapshot != nil }
+        } ?? false
+        guard companions.count <= (questionPages ? ReadingRange.maximum : 3) else {
+            throw Problem.message("Attach up to three companion readings or one complete exercise.")
+        }
         var attached = [Reference]()
         for ref in companions where !excludes(ref.record) {
             let item = try library.dereference(ref)
@@ -139,6 +153,7 @@ struct ContextRequest: Hashable, Sendable {
         var manifest = ContextManifest(workspace: library.id, goal: goal, selection: selected, selectedReply: selectedReply ? true : nil, passages: passages,
                                        companions: attached.isEmpty ? nil : attached, excluded: excluded.isEmpty ? nil : excluded)
         manifest.sketch = sketch
+        manifest.focusedExercise = focusedExercise ? true : nil
         let workspaceChat = chat.flatMap { state.current[$0]?.record.content.conversation?.workspace } == true
         if !linkedWorkspaces.isEmpty {
             let ids = Set(linkedWorkspaces.map(\.id))

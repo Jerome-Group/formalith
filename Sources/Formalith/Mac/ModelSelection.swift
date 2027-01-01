@@ -148,6 +148,17 @@ extension Desk {
 
     func modelChat() throws -> UUID {
         if let chat, chat.record.belongs(to: goal) { return chat.id }
+        if let pending = pendingCourseChat {
+            guard let item = selected,
+                  let target = try CourseDiscussion.practice(item, goal: goal, in: state),
+                  target.record.id == pending.id else {
+                throw Problem.message("The course chat changed. Reopen this exercise before sending.")
+            }
+            let saved = try target.existing ?? add(target.record, navigate: false)
+            activeChat = saved.id
+            pendingCourseChat = nil
+            return saved.id
+        }
         let expand = starting
         let item = try add(Record.make(kind: .conversation, title: "New chat", goal: goal), navigate: false)
         activeChat = item.id

@@ -17,6 +17,19 @@ struct CourseDiscussion {
         try self.init(goal: goal, step: id, in: state, candidates: nil)
     }
 
+    /// Use the same edition and step matching as the course outline. Never guess from a title.
+    static func practice(_ exercise: Saved, goal: UUID?, in state: LibraryState) throws -> CourseDiscussion? {
+        guard let goal, let course = state.current[goal], course.record.content.goal?.kind == .course,
+              exercise.kind == .exercise, exercise.record.goals.contains(goal) else { return nil }
+        guard let guide = CourseGuide(course, in: state), state.current[exercise.id]?.revision == exercise.revision,
+              state.conflicts[exercise.id] == nil, state.waiting[exercise.id] == nil else {
+            throw Problem.message("Reopen the current course and exercise before asking.")
+        }
+        let matches = guide.rows.filter { $0.exercises.contains(where: { $0.id == exercise.id }) }
+        guard matches.count == 1, let row = matches.first else { return nil }
+        return try Self(goal: goal, step: row.id, in: state)
+    }
+
     static func chats(for item: Saved, in state: LibraryState) -> [UUID: Saved] {
         guard let course = item.record.content.goal, course.kind == .course else { return [:] }
         var candidates: [UUID: [Saved]] = [:]
@@ -77,7 +90,7 @@ struct CourseDiscussion {
 
     var passage: Reference? {
         let previous = existing?.record.content.conversation?.turns.last {
-            $0.status == .finished && $0.passage != nil
+            $0.status == .finished && $0.passage?.page != nil
         }
         return previous?.passage ?? step.source
     }
