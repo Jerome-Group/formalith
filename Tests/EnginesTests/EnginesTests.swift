@@ -159,6 +159,26 @@ final class EnginesTests: XCTestCase {
         XCTAssertFalse(rejected.diagnostics.isEmpty)
     }
 
+    func testCalculatorSharesRepeatedTermsWithoutLosingPrecisionOrIncreasingWorkLimit() async throws {
+        let engine = try python()
+        let term = "sqrt(" + Array(repeating: "2+3", count: 20).joined(separator: "+") + ")"
+        let formulas = (1...6).map { "(\(term)) * \($0)" }
+        let precise = ["(1.0000000000000001-1)", "(1.0000000000000002-1)"]
+        let checked = try await engine.calculate("[" + (formulas + precise).joined(separator: ", ") + "]")
+        XCTAssertEqual(checked.value, "[10, 20, 30, 40, 50, 60, 1/10000000000000000, 1/5000000000000000]")
+        let replay = try await engine.runScript(XCTUnwrap(checked.script), language: .python)
+        XCTAssertEqual(replay.run.standardOutput.trimmingCharacters(in: .whitespacesAndNewlines), checked.value)
+
+        let independent = (1...160).map { "\($0)*2" }.joined(separator: ",")
+        let deep = (1...155).map(String.init).joined(separator: "+")
+        for oversized in ["[" + independent + "]", deep, "[" + deep + ", 0]"] {
+            let failed = try await engine.calculate(oversized)
+            XCTAssertFalse(failed.run.succeeded)
+            XCTAssertTrue(failed.run.standardError.contains("too many operations"))
+            XCTAssertNil(failed.value)
+        }
+    }
+
     func testCalculatorReplaysCoefficientsAndFiniteSums() async throws {
         let engine = try python()
         let result = try await engine.calculate("coeff((1+2*x)^6,x,3) + summation(k,(k,1,10))")
