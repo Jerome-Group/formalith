@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Formalith guide · Study, write and connect devices</title>
+  <meta name="description" content="Install the mathematics workspace, follow a linked proof, check a calculation, write LaTeX and pair your iPhone, iPad or another Mac. Search by task.">
+  <link rel="canonical" href="https://jerome-group.github.io/formalith/guide.html">
+  <link rel="icon" type="image/png" href="assets/icon.png">
+  <link rel="apple-touch-icon" href="assets/icon.png">
+  <meta name="robots" content="max-image-preview:large">
+  <link rel="stylesheet" href="site.css">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Formalith guide · Study, write and connect devices">
+  <meta property="og:description" content="Install the mathematics workspace, follow a linked proof, check a calculation, write LaTeX and pair your iPhone, iPad or another Mac. Search by task.">
+  <meta property="og:url" content="https://jerome-group.github.io/formalith/guide.html">
+  <meta property="og:site_name" content="Formalith">
+  <meta property="og:image" content="https://jerome-group.github.io/formalith/assets/social.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Formalith, a mathematics workspace for Mac, iPad and iPhone">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="guide.css">
+  <script defer src="guide.js"></script>
+</head>
+<body>
+<a href="#main" class="skip">Skip to content</a>
+<header>
+  <a class="brand" href="./"><img alt="" width="34" height="34" src="assets/icon.png">Formalith</a>
+  <nav aria-label="Main">
+    <a href="./#tour">Tour</a>
+    <a href="guide.html" aria-current="page">Guide</a>
+    <a href="usage.html">Usage</a>
+    <a href="https://github.com/Jerome-Group/formalith">GitHub ↗</a>
+  </nav>
+</header>
+<div class="handbook">
+  <aside class="contents" aria-label="Guide navigation">
+    <div class="tools">
+      <button id="chapters" aria-expanded="false" aria-controls="topics" hidden><span>Contents</span></button>
+      <button id="find" aria-haspopup="dialog" aria-keyshortcuts="Meta+k Control+k /" hidden>
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8.1" cy="8.1" r="6.1"/><path d="m13 13 5.25 5.25" stroke-linecap="round"/></svg>
+        Search<span> the guide</span><kbd>/</kbd>
+      </button>
+    </div>
+    <nav aria-label="Guide chapters" id="topics">
+        <div class="group">
+          <p>Start here</p>
+          <a href="#install">Install on Mac</a>
+          <a href="#lesson">First lesson</a>
+        </div>
+        <div class="group">
+          <p>Study</p>
+          <a href="#workspace">Subjects and goals</a>
+          <a href="#reader">Sources and references</a>
+          <a href="#chat">Tutor and workspace chat</a>
+          <a href="#input">Drawing and voice</a>
+          <a href="#review">Review a proof</a>
+        </div>
+        <div class="group">
+          <p>Make and check</p>
+          <a href="#tools">Calculator, code and Lean</a>
+          <a href="#latex">LaTeX and PDF handouts</a>
+          <a href="#usage">Models and usage</a>
+        </div>
+        <div class="group">
+          <p>Work across devices</p>
+          <a href="#mobile">iPhone and iPad</a>
+          <a href="#pair">Connect to a Mac</a>
+          <a href="#offline">Offline work and sync</a>
+        </div>
+        <div class="group">
+          <p>Reference</p>
+          <a href="#shortcuts">Shortcuts and Terminal</a>
+          <a href="#help">Troubleshooting</a>
+        </div>
+    </nav>
+  </aside>
+  <main id="main">
+    <div class="cover">
+      <p class="eyebrow">Formalith · User guide</p>
+      <h1>From paper <span>to proof</span></h1>
+    </div>
+    <div class="quick">
+      <a href="#lesson">Try a lesson</a>
+      <a href="#mobile">iPad &amp; iPhone</a>
+      <a href="#pair">Pair devices</a>
+    </div>
+    <section class="chapter" id="install" data-label="Install on Mac" data-keywords="setup git download prerequisites xcode rust swift install codex cli subscription account">
+      <h2>Set up your Mac</h2>
+      <p>Build Formalith from source. You’ll need macOS 14 or later, Xcode 26 or later, Git, Python 3, Node.js with npm, and stable Rust with Cargo. We test on Apple silicon.</p>
+      <div class="snippet">
+        <div><span>Terminal</span><button type="button" hidden>Copy</button></div>
+        <pre tabindex="0"><code>git clone https://github.com/Jerome-Group/formalith.git
+cd formalith
+bin/install
+open "$HOME/Applications/Formalith.app"</code></pre>
+      </div>
+      <p>The installer puts a locally signed copy in <code>~/Applications</code> and links <code>formalith</code> in <code>~/.local/bin</code>. For a trial build, use <code>bin/build release</code> and open <code>dist/Formalith.app</code>.</p>
+      <ol class="steps">
+        <li><strong>Create a workspace.</strong> Choose an empty folder outside the code checkout. Formalith saves the papers, notes, conversations and their earlier versions together.</li>
+        <li><strong>Try the reader offline.</strong> On the dashboard, choose <strong>Try a worked example</strong>. You can follow the <a href="#lesson">first lesson</a> without signing in.</li>
+        <li><strong>Connect a tutor when you need one.</strong> Install the <a href="https://developers.openai.com/codex/cli/">Codex CLI</a>, run <code>codex</code> and sign in with ChatGPT. Check the account and model in <strong>Settings → Chat &amp; models</strong>.</li>
+      </ol>
+      <aside class="tip">For a calculation, proof check or manuscript, open <strong>Settings → Local tools</strong>. Choose existing tools or install the ones you need. The complete set takes about 16 GB plus download space.</aside>
+    </section>
+
+    <section class="chapter" id="lesson" data-label="First lesson" data-keywords="example beginner getting started algebra cosets normality sample exercise">
+      <h2>Find the step that needs a proof</h2>
+      <p>The built-in example asks <em>When can we multiply cosets?</em> Open that goal and follow the first reading in <strong>Multiplying cosets</strong>. Can we replace either representative without changing the product?</p>
+      <div class="worked">
+        <p class="eyebrow">Change both representatives</p>
+        <p class="formula" aria-label="a h times b k equals a b times b inverse h b times k">(<i>ah</i>)(<i>bk</i>) = <i>ab</i> <mark>(<i>b</i><sup>−1</sup><i>hb</i>)</mark> <i>k</i></p>
+        <p>The inserted <i>bb</i><sup>−1</sup> equals the identity. The real work is showing that the highlighted factor still belongs to <i>H</i>.</p>
+        <details>
+          <summary>Which hypothesis puts it back in <i>H</i>?</summary>
+          <p>Normality in <i>G</i> means <i>b</i><sup>−1</sup><i>Hb</i> = <i>H</i> for every <i>b</i> in <i>G</i>. Since <i>h</i> and <i>k</i> belong to <i>H</i>, the last two factors multiply to another element of <i>H</i>. The product still lies in <i>abH</i>.</p>
+        </details>
+      </div>
+      <p>In the proof note, follow the reference on the conjugation step. Compare its assumption with the latest version of <em>Which group normalizes H?</em> Then <a href="#review">review the changed premise</a>.</p>
+      <p>With a tutor connected, select the equation and choose <strong>Ask here</strong>. Try a question that leaves the next step to you.</p>
+      <blockquote>Show where the identity was inserted. Give me a hint for the remaining membership claim.</blockquote>
+    </section>
+
+    <section class="chapter" id="workspace" data-label="Subjects and goals" data-keywords="dashboard home navigation organize subfield steps attention map graph next recent archive tabs search">
+      <h2>Give each project a home</h2>
+      <p>A <strong>subject</strong> groups related material. A <strong>goal</strong> tracks something you want to understand or finish. A goal can stand alone or belong to several subjects. A paper keeps one history even when two goals use it.</p>
+      <ol class="trail" aria-label="Example organization">
+        <li><small>Subject</small>Algebra</li>
+        <li><small>Subfield</small>Group theory</li>
+        <li><small>Goal</small>Multiply cosets</li>
+      </ol>
+      <p>On the dashboard, resume a step, expand a subject to inspect the work filed there or pick up a recent document. Create a goal for a question with several stages. Use <strong>New chat</strong> for a quick question.</p>
+      <h3>Trace the reading order</h3>
+      <p>Open <strong>Roadmap</strong> for the goal, its steps and supporting work. Choose <strong>All links</strong> to explore wider connections. Press <kbd>⌥⌘M</kbd> on an open item to see nearby ideas. Inspect a link to learn why those two things are connected.</p>
+      <figure class="manual-shot">
+        <a href="assets/roadmap.webp"><img loading="lazy" width="1728" height="1117" src="assets/roadmap.webp" alt="A four-step reading path with Track the conjugate selected and the supporting notes on the right."></a>
+        <figcaption>A reading path with the current step and its supporting work. Open the image for detail.</figcaption>
+      </figure>
+    </section>
+
+    <section class="chapter" id="reader" data-label="Sources and references" data-keywords="pdf import article page scan ocr link proof reference preview citation hover note side by side symbols definition lemma">
+      <h2>Read the original beside the answer</h2>
+      <p>Import a paper with <kbd>⌘O</kbd>. Check its edition and page numbering. Select a passage or draw around a diagram. Choose <strong>Why?</strong> for an explanation, <strong>Linked chat</strong> for a branch or an existing chat to prepare a question.</p>
+      <figure class="manual-shot closeup">
+        <a href="assets/definition.webp"><img loading="lazy" width="988" height="250" src="assets/definition.webp" alt="The printed definition of a normal subgroup in its original type, with the paper and page number."></a>
+        <figcaption>The preview uses the saved source. A scan can preserve symbols that text extraction loses.</figcaption>
+      </figure>
+      <p>Hover a linked result to see the statement. If the reply already quotes it, choose <strong>Compare original</strong>. Click the reference to open it beside your work. When several passages match, choose the intended one. If the source changed, you can still read the version cited.</p>
+      <p>PDFs stay one page across. Use the zoom menu to return to <strong>Automatic</strong> and <strong>Back in PDF</strong> to return after a jump. With a note open, pin the source, stack the two panes or swap their order. Drag a divider to adjust the space.</p>
+    </section>
+
+    <section class="chapter" id="chat" data-label="Tutor and workspace chat" data-keywords="assistant agent prompt suggestion completion tab teach hint follow-up rename bulk settings scoped global exclusions public access permission history">
+      <h2>Ask a question or organize a workspace</h2>
+      <p>Choose <strong>Teach</strong> to follow the author’s order, or <strong>Hint</strong> to leave a step open. Check the model, effort and <strong>Context</strong> near the draft. After a reply, pick a follow-up or press <kbd>Tab</kbd> to insert the suggested prompt. Edit it before you send.</p>
+      <p><strong>Ask workspace</strong> on the dashboard returns to an ongoing conversation about the whole collection. Try this with a folder of unfiled lecture notes.</p>
+      <blockquote>File my notes under Algebra and its subfields. Give each reading step a short label and keep the full note titles.</blockquote>
+      <p><strong>Full access</strong> starts enabled for the open workspace. The agent can look up records in batches. Your exclusions still apply. Choose <strong>Scoped</strong> for a request, or change the default and edit review preferences in <strong>Settings → Chat &amp; models</strong>.</p>
+      <p><strong>Link workspace</strong> lets you inspect and include up to 40 active subject and goal titles from each of three other workspaces. The selected outlines stay in the saved request. Only the open workspace can be edited.</p>
+      <aside class="tip">Ask the agent to change a preference such as “Turn off the sketch grid.” Review the values before approving. Device preferences apply across workspaces on this Mac. You manage credentials, access and billing yourself.</aside>
+    </section>
+
+    <section class="chapter" id="input" data-label="Drawing and voice" data-keywords="sketch microphone dictation audio transcribe original cleaned handwriting pen pencil pro stylus erase dark ink screenshot">
+      <h2>Send a handwritten or spoken question</h2>
+      <h3>Keep a sketch editable</h3>
+      <p>Choose the pen by the draft or tap <strong>Draw</strong>. Use a pen, highlighter or eraser. The first ink switches between black and white with the page. On a compatible Apple Pencil, squeeze and hold to erase, then release to return to the previous tool.</p>
+      <p>Choose <strong>Attach</strong> or <strong>Save &amp; attach</strong>. The tutor sees the attached image when you send. The editable page stays in <strong>Notes</strong> with its history. Reopen it there to correct a line or make a small edit on another device.</p>
+      <h3>Check the words before sending</h3>
+      <p>Use the microphone to dictate or choose <strong>Transcribe audio file</strong>. Speech recognition runs on your device and may need a language download. Compare <strong>Original</strong> with <strong>Cleaned</strong>. Cleanup handles spacing, paragraph breaks and a few fillers. On supported devices Apple’s model can suggest sentence breaks in English.</p>
+      <p>Check names, signs and symbols. Edit the text and choose <strong>Insert</strong> to add it to the draft. The audio stays on the device. Look in <strong>Settings → Learning</strong> on Mac or <strong>Workspace</strong> on mobile to adjust cleanup and the sketch grid.</p>
+    </section>
+
+    <section class="chapter" id="review" data-label="Review a proof" data-keywords="history premise changed assumptions record gap accept evidence version source edition dependency">
+      <h2>Catch a change in the assumptions</h2>
+      <p>In the <a href="#lesson">worked example</a>, an earlier draft assumed normality in the entire group. The corrected note establishes it only in a subgroup <i>K</i>.</p>
+      <dl class="contrast">
+        <div><dt>What the argument needs</dt><dd><i>b</i><sup>−1</sup><i>hb</i> ∈ <i>H</i> for every <i>b</i> in <i>G</i>.</dd></div>
+        <div><dt>What the correction gives</dt><dd>The conclusion for <i>b</i> in <i>K</i>. The remaining case needs a reason.</dd></div>
+      </dl>
+      <ol class="steps">
+        <li>Open <strong>Review → Needs review</strong>. Compare the cited premise and the current revision side by side.</li>
+        <li>Choose <strong>Record gap</strong> and identify the missing case. Use <strong>Accept with evidence</strong> only if you can supply the argument.</li>
+        <li>Return to the dependent steps. If the paper changed editions, review the page separately. Locating a new passage still leaves the mathematics to check.</li>
+      </ol>
+    </section>
+
+    <section class="chapter" id="tools" data-label="Calculator, code and Lean" data-keywords="photo ocr image arithmetic python sympy sage sagemath notebook jupyter editor complete prediction mathlib formal proof theorem engine run">
+      <h2>Check a calculation or a formal claim</h2>
+      <h3>From a photo to a formula</h3>
+      <p>Open <strong>Calculator</strong> with <kbd>⌥⌘=</kbd>. Try “52 choose 5” for local arithmetic or “integrate x squared from 0 to 1” for a symbolic calculation. Check the bounds and variable, then choose <strong>Calculate</strong>. The integral should give exactly ⅓.</p>
+      <p>For a photo, sketch or unrecognized question, <strong>Interpret</strong> sends the input to the model shown. Inspect its proposed expression before running it. SymPy runs on the Mac. Save a useful result alongside the original problem.</p>
+      <h3>Run a reproducible example</h3>
+      <p>Choose a Python, SageMath or notebook starter. In a source editor, <kbd>Tab</kbd> accepts a visible local completion and <kbd>Esc</kbd> dismisses it. In a notebook, suggestions belong to the current cell. Keep the inputs and compare saved outputs, plots and engine versions in <strong>Results</strong>.</p>
+      <p>On Mac, <kbd>⌥⌘Return</kbd> can send nearby text to your selected provider when local matching falls short. Automatic model completion requires a trusted document and the option in <strong>Settings → Text &amp; editor</strong>. Mobile suggestions run locally.</p>
+      <h3>Check the intended Lean statement</h3>
+      <p>Start with the induction example. Select the declaration and supply the type you intended. Inspect cursor goals, diagnostics, assumptions and the comparison with that type. A successful check of a weaker statement leaves the stronger claim open.</p>
+      <aside class="tip"><strong>Run code you trust.</strong> Programs can use your Mac account’s files and network. A paired device can request a run. You approve it on the host.</aside>
+    </section>
+
+    <section class="chapter" id="latex" data-label="LaTeX and PDF handouts" data-keywords="paper manuscript write typeset auto compile tex ams journal elsevier ieee overleaf synctex bibliography label theorem references">
+      <h2>Write a paper with working links</h2>
+      <p>Start a manuscript with <strong>Formalith research paper</strong> for the same A4 layout as generated papers. Other starters include AMS article, Elsevier preprint and IEEE journal. <strong>Blank</strong> includes title, author and body.</p>
+      <p>Edit the abstract and introduction under <code>sections/</code>. Label the result where you state it. Refer to that label by name elsewhere in the text. Try this inside a section of the Formalith template.</p>
+      <div class="snippet">
+        <div><span>LaTeX</span><button type="button" hidden>Copy</button></div>
+        <pre tabindex="0"><code>\begin{lemma}\label{lem:inverse}
+If $x$ lies in a subgroup $H$, then $x^{-1}\in H$.
+\end{lemma}
+
+Apply \namedref{Lemma}{lem:inverse} to the last factor.</code></pre>
+      </div>
+      <p><strong>Auto-compile LaTeX</strong> starts on for the active manuscript on Mac. Switch it off in the editor or in <strong>Settings → Text &amp; editor</strong>. Use SyncTeX to go between the source and PDF. A failed build leaves the last successful PDF attached to its earlier inputs.</p>
+      <p>Insert library citations for a references section. For a study handout, use <strong>Note actions → Build PDF handout</strong>. Choose <strong>Source</strong> to reopen the saved note.</p>
+      <a class="more" href="https://github.com/Jerome-Group/formalith/blob/main/Resources/Examples/Orbit.pdf">See the linked example paper ↗</a>
+    </section>
+
+    <section class="chapter" id="usage" data-label="Models and usage" data-keywords="limits price api cost token plan allowance five hours usage profile light balanced deep luna sol astra review billing">
+      <h2>Choose a tutor and check usage</h2>
+      <dl class="profile-list">
+        <div><dt>Light <small>Luna · Max</small></dt><dd>Drill familiar exercises with a solution to compare against.</dd></div>
+        <div><dt>Balanced <small>Sol · Medium</small></dt><dd>Start here for new lectures, worked examples and feedback on an attempt.</dd></div>
+        <div><dt>Deep <small>Astra · Medium</small></dt><dd>Work through an unfamiliar argument or inspect a subtle hypothesis.</dd></div>
+      </dl>
+      <p>Check the actual model and effort by the composer. A chat choice takes priority over project, goal and device defaults, in that order. Simple tasks like filing can use Luna at low effort on any profile.</p>
+      <p>Click a token count or open <strong>Usage</strong>. Choose a time range and compare models or days. <strong>Cost</strong> prices reported tokens at standard API rates. <strong>Limits</strong> shows the account’s remaining allowance when available. An API key uses separate billing.</p>
+      <p>Under a reply, inspect <strong>Run</strong>, <strong>Context</strong>, <strong>Actions</strong> and <strong>Requests</strong>. Keep these records private. Excerpts, drafts and images can be included. Optional Luna follow-up refinement uses a separate request.</p>
+      <a class="more" href="usage.html">Estimate a study week on Plus or Pro →</a>
+    </section>
+
+    <section class="chapter" id="mobile" data-label="iPhone and iPad" data-keywords="build sign signing xcode phone ipad tablet device developer mode sample workspace home">
+      <h2>Set up an iPhone or iPad</h2>
+      <p>Build the app with Xcode 26 or later on your Mac. You’ll need the iOS SDK, Node.js and npm. The app supports iOS and iPadOS 17 or later. From the cloned repository, prepare the device build.</p>
+      <div class="snippet">
+        <div><span>Terminal · inside formalith</span><button type="button" hidden>Copy</button></div>
+        <pre tabindex="0"><code>npm ci
+bin/mobile build device
+open Mobile/Formalith.xcodeproj</code></pre>
+      </div>
+      <p>The command checks an unsigned build. To install, add your Apple Account to Xcode. Select <strong>FormalithMobile → Signing &amp; Capabilities</strong>, enable automatic signing, choose a team and give the app a unique bundle identifier. Choose the paired device, enable Developer Mode if prompted and press Run. See <a href="https://developer.apple.com/documentation/xcode/running-your-app-on-simulated-or-physical-devices">Apple’s signing guide</a>.</p>
+      <div class="phone-text">
+        <div>
+          <h3>Find your place</h3>
+          <p>Choose <strong>Explore the sample workspace</strong> on the welcome screen. Open a goal from Home, follow its reading and tap a linked result.</p>
+          <p><strong>On iPhone</strong>, use <strong>Go to</strong> to find an item and Back to return. Swipe across a wide formula. Tap a PDF page number for page previews.</p>
+          <p><strong>On iPad</strong>, use the workspace name to navigate. Wide layouts open a reference beside the text. Tap <strong>Contents</strong> to make more room for reading or handwriting.</p>
+        </div>
+        <figure class="manual-shot">
+          <a href="assets/phone-home.webp"><img loading="lazy" width="828" height="1800" src="assets/phone-home.webp" alt="iPhone Home with the current step, its reading and an exercise about a stabilizer."></a>
+        </figure>
+      </div>
+      <a class="more" href="https://github.com/Jerome-Group/formalith/blob/main/Mobile/README.md#build-and-run">Simulator and device build instructions ↗</a>
+    </section>
+
+    <section class="chapter" id="pair" data-label="Connect to a Mac" data-keywords="host pairing paired QR scanning code LAN local network another second macbook computer shared workspaces iPad iPhone">
+      <h2>Keep one Mac in charge</h2>
+      <p>Choose the Mac that holds your workspace and local tools. Keep Formalith open there. Another Mac, an iPhone or an iPad can use that workspace over the same local network without a shared drive or a GitHub account.</p>
+      <ol class="steps">
+        <li><strong>On the host,</strong> choose <strong>File → Connect Devices → Host on this Mac</strong>. Select <strong>Share this workspace and pair</strong>. If you already host other workspaces, add this one to <strong>Shared workspaces</strong> and choose <strong>Pair a device</strong>.</li>
+        <li><strong>On another Mac,</strong> choose <strong>Connect to a Mac</strong> and paste the invitation. <strong>On mobile,</strong> choose <strong>Connect to Mac</strong> on Home. Scan the QR code or paste the invitation. Allow Local Network access.</li>
+        <li><strong>Choose a workspace.</strong> Open it to keep a copy available offline, or choose <strong>Create workspace</strong> to make one on the host. <strong>Combine</strong> on a matching mobile copy shares its history and attachments with the host.</li>
+      </ol>
+      <aside class="tip"><strong>Pair only trusted devices.</strong> A paired device can read every shared workspace, including chats and older versions. Invitations expire after one use, five minutes or closing the panel. Removing a device stops access and leaves downloaded copies intact.</aside>
+      <p>Enable <strong>Use this Mac’s Codex and math tools</strong> to allow lesson requests, compilation and runs. Requests can spend the host’s allowance. Approve code on the host. For questions and calculations on a matching copy, use <strong>Guest access</strong> and <strong>Pair to send</strong>.</p>
+    </section>
+
+    <section class="chapter" id="offline" data-label="Offline work and sync" data-keywords="conflicts sign in ChatGPT plan host asleep direct login internet disconnected sync merge folder transfer copies changes permissions">
+      <h2>Keep working while the host sleeps</h2>
+      <p>Open a workspace once while connected. You can then read and edit the local copy. A saved question waits for you to send it. Changes move both ways after you reconnect.</p>
+      <h3>Ask directly from a mobile device</h3>
+      <p>With internet and an eligible account, choose <strong>Workspace → ChatGPT plan → Continue with ChatGPT</strong>. This is an optional <a href="https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations">OpenAI preview for self-built apps</a>. A distributed app would require <a href="https://developers.openai.com/siwc/native-mobile">separate mobile sign-in setup</a>.</p>
+      <p>Choose <strong>ChatGPT plan</strong> in a conversation or passage question. Check the account and model. The request includes your question, any attached passage or sketch, and up to six recent exchanges. The completed reply and usage sync as saved work. The Mac does not send the question a second time.</p>
+      <dl class="profile-list">
+        <div><dt>Offline</dt><dd>Read downloaded files, annotate a PDF, draw, write, edit project files and do simple arithmetic.</dd></div>
+        <div><dt>Direct sign-in</dt><dd>Add explanations and drafts over the internet with an eligible ChatGPT plan.</dd></div>
+        <div><dt>Connected host</dt><dd>Add workspace-wide agent edits, symbolic calculations, paper builds, code runs and Lean checks when enabled.</dd></div>
+      </dl>
+      <h3>When both copies changed</h3>
+      <p>With <strong>Full access</strong>, compatible edits combine. For an overlap, the host version stays active and both versions remain available to compare. With <strong>Scoped</strong> access or edit review, choose a resolution in <strong>Review</strong>. If two devices answered a saved question, follow <strong>Another answer</strong> in Chats.</p>
+      <p>Prefer a folder? Keep the entire workspace available offline on both devices. On mobile, link a matching copy in Files with <strong>Workspace → Link a sync folder</strong>. See <a href="https://github.com/Jerome-Group/formalith/blob/main/Mobile/README.md#move-work-between-devices">folder exchange and backups</a>.</p>
+    </section>
+
+    <section class="chapter" id="shortcuts" data-label="Shortcuts and Terminal" data-keywords="command keyboard keys shortcuts cli shell console agent tools scripting">
+      <h2>Navigate from the keyboard</h2>
+      <dl class="key-list">
+        <div><dt><kbd>⌘K</kbd> / <kbd>⌘L</kbd></dt><dd>Search the workspace or jump within the document</dd></div>
+        <div><dt><kbd>⇧⌘P</kbd></dt><dd>Find a command</dd></div>
+        <div><dt><kbd>⌘0</kbd> / <kbd>⌥⌘0</kbd></dt><dd>Toggle the navigator or inspector</dd></div>
+        <div><dt><kbd>⌘[</kbd> / <kbd>⌘]</kbd></dt><dd>Go back or forward</dd></div>
+        <div><dt><kbd>⌘J</kbd> / <kbd>⇧⌘N</kbd></dt><dd>Focus the agent or start a fresh chat</dd></div>
+        <div><dt><kbd>⇧⌘R</kbd></dt><dd>Review changes</dd></div>
+      </dl>
+      <h3>Try a separate workspace in Terminal</h3>
+      <p>With <code>~/.local/bin</code> on your path, create a fresh folder and inspect its records. The same workspace opens in the app.</p>
+      <div class="snippet">
+        <div><span>Terminal</span><button type="button" hidden>Copy</button></div>
+        <pre tabindex="0"><code>desk="$(mktemp -d)/Algebra"
+formalith --workspace "$desk" init
+formalith --workspace "$desk" new goal "When do cosets form a group?"
+formalith --workspace "$desk" list
+formalith --gui "$desk"</code></pre>
+      </div>
+      <a class="more" href="https://github.com/Jerome-Group/formalith/blob/main/docs/workbench.md#inspect-a-workspace-from-terminal">Inspect revisions and use the CLI ↗</a>
+    </section>
+
+    <section class="chapter" id="help" data-label="Troubleshooting" data-keywords="troubleshoot errors problems stuck issues repair missing unavailable failed empty connection build reset account">
+      <h2>When something goes wrong</h2>
+      <details>
+        <summary>I can’t see the host Mac</summary>
+        <p>Check that both devices are on the same local network and have Local Network access. Keep the host awake with Formalith open. Confirm the workspace is shared. Open the pairing panel again for a fresh code and keep it open while connecting.</p>
+      </details>
+      <details>
+        <summary>The connection dropped during a run</summary>
+        <p>Reconnect and check <strong>Results</strong> before starting another run. The same request can retrieve its saved result. A question saved as a draft still needs you to choose Send.</p>
+      </details>
+      <details>
+        <summary>The tutor or a model is unavailable</summary>
+        <p>Check the route, account, access and <strong>Usage → Limits</strong>. On Mac, run <code>codex</code> to check sign-in and refresh the model list in settings. Formalith keeps billing routes separate. For direct mobile sign-in, check preview eligibility or use your paired host.</p>
+      </details>
+      <details>
+        <summary>The PDF still shows my old text</summary>
+        <p>Check the entry file and latest compile log. Confirm <strong>Auto-compile LaTeX</strong> is enabled and TeX is available in <strong>Settings → Local tools</strong>. On mobile, reconnect to the host for a new build. A failed compile preserves the earlier PDF.</p>
+      </details>
+      <details>
+        <summary>I lost a pane or citation</summary>
+        <p>Choose <strong>Use Automatic Layout</strong> to restore the current width’s defaults. Use <kbd>⌘[</kbd> to return to an earlier item or <strong>Back in PDF</strong> for an internal jump. A changed edition can leave a link pointing to its original page.</p>
+      </details>
+      <details>
+        <summary>My folder looks incomplete</summary>
+        <p>Wait for files to finish downloading. Open <strong>Review → Check folder</strong> on the Mac to locate missing material or overlapping changes. Keep a private backup before reconciling copies. Workspace folders can contain earlier conversations and attachments.</p>
+      </details>
+      <p>For build issues, see the <a href="https://github.com/Jerome-Group/formalith/blob/main/docs/engineering.md">engineering guide</a>. Remove private documents, receipts, invitation codes and account details before sharing a report.</p>
+    </section>
+    <div class="end"><a href="#main">Back to the top ↑</a><a href="./">Visit the tour →</a></div>
+  </main>
+</div>
+<dialog id="lookup" aria-label="Search the guide">
+  <div class="search-bar">
+    <input id="query" type="search" placeholder="Search by task or keyword" aria-label="Search by task or keyword" autocomplete="off" spellcheck="false" autofocus>
+    <button type="button" aria-label="Close search">×</button>
+  </div>
+  <p role="status" id="result-count"></p>
+  <div id="hits"></div>
+</dialog>
+<footer>
+  <span>Formalith</span>
+  <a href="guide.html">User guide</a>
+  <a href="guide.html#pair">Pair devices</a>
+  <a href="usage.html">Study planner</a>
+  <a href="https://github.com/Jerome-Group/formalith">Source ↗</a>
+</footer>
+</body>
+</html>

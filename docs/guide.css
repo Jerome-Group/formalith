@@ -1,0 +1,163 @@
+:root {scroll-padding-top:24px}
+.handbook {display:grid; grid-template-columns:clamp(214px,20%,246px) minmax(0,810px); justify-content:center; gap:clamp(40px,7vw,108px); padding:42px 0 60px}
+.contents {align-self:start; position:sticky; top:20px; max-height:calc(100svh - 40px); overflow:auto; scrollbar-width:thin; padding:4px 6px 6px 4px}
+.tools button, .search-bar button {cursor:pointer; background:none; border:0}
+#find {display:flex; align-items:center; text-align:left; width:100%; padding:9px 12px; border:var(--line); border-radius:9px; background:var(--card); font-size:.92rem; color:var(--quiet)}
+#find:hover {border-color:var(--teal); color:var(--teal)}
+#find span {white-space:pre}
+#find svg {margin-right:9px}
+#find kbd {margin-left:auto; font-size:.78rem; min-width:19px; text-align:center}
+#chapters {display:none}
+.group {margin-top:23px}
+.group p {font-size:.75rem; color:var(--quiet); font-weight:650; margin:0 0 6px 13px}
+.group a {display:block; color:var(--ink); font-size:.925rem; text-decoration:none; line-height:1.4; padding:6px 13px; border-radius:7px}
+.group a:hover {text-decoration:underline; color:var(--teal)}
+.group a[aria-current] {background:var(--tint); color:var(--teal); font-weight:600}
+.cover {
+  color:#fff2d6; background:#001e21; position:relative; isolation:isolate; overflow:hidden;
+  padding:clamp(28px,4vw,52px) 5%; border-radius:18px
+}
+.cover::after {
+  content:""; position:absolute; inset:0 0 0 40%; z-index:-1; background:url("assets/formalith.webp") right center / 194% auto no-repeat;
+  mask-image:linear-gradient(to right,transparent,#000 38%)
+}
+#main h1 span {display:block}
+.cover .eyebrow {color:#b1e5d1; margin-bottom:18px; font-size:.76rem}
+h1 {font-size:clamp(2.5rem,4.5vw,3.95rem); margin:0; line-height:1.04; letter-spacing:-.035em}
+.quick,.end {display:flex; flex-wrap:wrap; align-items:center; gap:8px 26px; margin-top:20px; font-size:.92rem; font-weight:570}
+.quick a::after {content:" ↓"; font-weight:400}
+.end {border-top:var(--line); padding-top:24px; justify-content:space-between}
+.chapter {padding:46px 0 52px; line-height:1.66}
+.chapter + .chapter {border-top:var(--line)}
+.chapter > :last-child {margin-bottom:0}
+.chapter > :where(p,ol,aside,dl,blockquote,h3,details,.worked) {max-width:72ch}
+.chapter h2 {font-size:clamp(1.95rem,3vw,2.75rem); margin:0 0 23px; line-height:1.1}
+.chapter h3 {font-size:1.1rem; margin:30px 0 0; line-height:1.4; letter-spacing:-.012em}
+.chapter p {margin:14px 0; color:var(--ink)}
+.chapter h3 + p {margin-top:8px}
+.chapter a {overflow-wrap:anywhere}
+.chapter strong,.chapter dt {font-weight:610}
+.more {display:inline-block; margin-top:6px; font-weight:560}
+.steps {margin:20px 0; padding:0; list-style:none; counter-reset:step}
+.steps li {padding:0 0 0 42px; position:relative; margin:0 0 16px}
+.steps li::before {
+  counter-increment:step; content:counter(step); width:27px; height:27px; border-radius:50%;
+  position:absolute; left:0; top:0; font-size:.9rem; font-weight:600; color:var(--teal); background:var(--tint);
+  display:grid; place-content:center; font-variant-numeric:tabular-nums
+}
+code,kbd {font-family:ui-monospace,"SFMono-Regular",Consolas,monospace; font-size:.89em; line-height:1.5}
+kbd, :not(pre) > code {background:var(--card); padding:.09em .28em; border:var(--line); border-radius:5px}
+kbd {white-space:nowrap; box-shadow:0 1px var(--rule)}
+:not(pre) > code {overflow-wrap:anywhere}
+.snippet {
+  margin:24px 0; padding:0 21px; background:#102d2d; color:#e8f1e6; border:1px solid #244340;
+  border-radius:12px; line-height:1.55; font-size:.98rem
+}
+.snippet > div {display:flex; align-items:center; justify-content:space-between; min-height:44px; font-size:.8rem; color:#b9d4cb; border-bottom:1px solid #32504c}
+.snippet button {border:0; color:#a2edd6; padding:8px 4px 8px 12px; background:none; outline-color:#a2edd6}
+.snippet button:hover {text-decoration:underline}
+pre {overflow:auto; tab-size:2; margin:0 -1px; padding:17px 1px 21px; outline-color:#a2edd6}
+.tip {margin:24px 0; padding:17px 20px; background:var(--tint); color:var(--ink); border-radius:10px; font-size:.98rem}
+blockquote {margin:22px 0; border-left:3px solid var(--teal); padding:6px 24px; font:1.24rem/1.5 var(--serif); text-wrap:pretty}
+.worked {background:var(--card); padding:22px 28px 8px; border:var(--line); border-radius:12px; margin:24px 0}
+.worked .eyebrow {color:var(--teal); margin:0}
+.chapter .formula {font:1.9rem/1.5 var(--serif); margin:21px 0 17px; text-align:center}
+mark {color:var(--teal); background:var(--tint); padding:2px 4px; border-radius:6px}
+sup {line-height:0}
+details {border-top:var(--line)}
+details:last-of-type {border-bottom:var(--line)}
+.worked details {margin-top:20px; border-bottom:0}
+summary {cursor:pointer; padding:14px 0; color:var(--teal); font-weight:560}
+summary::marker {font-size:.8rem}
+summary:hover {text-decoration:underline}
+details[open] p {margin:0 0 19px}
+.trail {list-style:none; padding:0; display:grid; grid-template-columns:repeat(3,1fr); margin:25px 0; border-block:var(--line)}
+.trail li {font:1.25rem/1.3 var(--serif); padding:19px 20px 19px 0; position:relative}
+.trail li + li {padding-left:20px}
+.trail li + li::before {content:"→"; font:1.3rem sans-serif; color:var(--teal); position:absolute; top:50%; left:-1em}
+.trail small {display:block; color:var(--quiet); font:500 .77rem/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; margin:0 0 5px}
+.manual-shot {margin:27px 0 0}
+.manual-shot a {display:block; cursor:zoom-in}
+.manual-shot img {display:block; width:100%; height:auto; border-radius:12px}
+.manual-shot figcaption {margin:13px auto 0; max-width:68ch}
+.closeup {margin:25px 0; max-width:650px}
+dl {margin:24px 0; border-block:var(--line)}
+dl div {display:grid; grid-template-columns:28% 1fr; gap:24px; padding:14px 0}
+dl div + div {border-top:var(--line)}
+dt small {color:var(--quiet); display:block; font-weight:450}
+dd {margin:0; color:var(--quiet)}
+.contrast div {grid-template-columns:40% 1fr}
+.phone-text {display:grid; grid-template-columns:1fr minmax(160px,26%); gap:42px; margin:24px 0 13px; align-items:center; max-width:720px}
+.phone-text h3,.phone-text .manual-shot {margin:0}
+.phone-text img {border-radius:15px; box-shadow:0 11px 24px #0527281f}
+#lookup {
+  position:fixed; padding:0; width:min(610px,92vw); margin:12svh auto auto; max-height:76svh;
+  color:var(--ink); background:var(--card); border:var(--line); border-radius:17px; box-shadow:0 20px 90px #001d2244
+}
+#lookup::backdrop {background:#00181985; backdrop-filter:blur(3px)}
+html:has(dialog[open]) {overflow:hidden}
+.search-bar {display:flex; align-items:center; gap:8px; padding:12px 18px; border-bottom:var(--line)}
+.search-bar input {border:none; outline:0; min-width:0; flex:1; background:transparent; padding:5px 0; font-size:1.08rem}
+.search-bar button {font-size:1.6rem; padding:0; width:40px; height:40px; line-height:1; color:var(--quiet); border-radius:7px}
+.search-bar button:hover {background:var(--tint)}
+#result-count {font-size:.85rem; padding:11px 18px}
+#hits {overflow:auto; max-height:calc(76svh - 130px); padding:0 10px 10px}
+#hits a {display:block; padding:10px; border-radius:8px; text-decoration:none; overflow-wrap:anywhere; line-height:1.44}
+#hits a:focus-visible,#hits a:hover {background:var(--tint)}
+#hits a:focus-visible {outline-offset:-2px}
+#hits a span {display:block; color:var(--quiet); font-size:.86rem; margin-top:3px}
+@media (min-width:901px) and (max-height:830px) {
+  .group {margin-top:15px}
+  .group a {padding:5px 13px}
+}
+@media (max-width:900px) {
+  :root {scroll-padding-top:80px}
+  .handbook {display:block; max-width:720px; margin:0 auto; padding:0 0 34px}
+  .contents {position:static; max-height:none; padding:0; margin-bottom:20px; background:var(--paper)}
+  .contents.ready {position:sticky; z-index:1; top:0; max-height:85svh; margin-bottom:20px; overflow:auto; border-bottom:var(--line)}
+  .tools {position:sticky; top:0; z-index:1; display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 0; background:var(--paper)}
+  #chapters, #find {display:flex; align-items:center; justify-content:center; font-size:.91rem; min-height:44px; width:auto; color:var(--teal)}
+  #chapters {font-weight:560; gap:12px; padding:6px 4px; text-align:left; line-height:1.35}
+  #chapters::before {content:""; width:8px; height:8px; flex-shrink:0; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:translateY(-2px) rotate(45deg)}
+  #chapters[aria-expanded=true]::before {transform:translateY(2px) rotate(225deg)}
+  #find {background:none; border:none; padding:6px 3px 6px 10px}
+  #find span,#find kbd {display:none}
+  #topics {columns:2; padding:4px 0 25px}
+  .group {margin:0 0 18px; break-inside:avoid}
+  .group a {padding-block:10px}
+  .group p {margin-top:0}
+  .cover {padding:32px 5%}
+  h1 {font-size:clamp(2.25rem,7.5vw,3.5rem)}
+  .chapter {padding:36px 0 40px}
+}
+@media (max-width:580px) {
+  #topics {columns:1}
+  .cover {padding:26px 5%; border-radius:12px}
+  .cover::after {inset:0 0 0 38%; background-size:200% auto; background-color:#001e21; mask-image:linear-gradient(to right,transparent,#000 68%)}
+  .cover .eyebrow {font-size:.61rem; letter-spacing:.08em; margin:0 0 13px}
+  h1 {font-size:clamp(1.68rem,8.42vw,2.9rem)}
+  .quick {font-size:.86rem; gap:6px 12px; justify-content:space-between; margin-top:15px}
+  .quick a::after {content:none}
+  .quick a {padding:6px 0}
+  .chapter {padding:32px 0; line-height:1.61}
+  .chapter h2 {font-size:1.92rem; margin:0 0 14px}
+  .snippet {padding:0 13px; font-size:.9rem}
+  .snippet pre {white-space:pre-wrap; overflow-wrap:anywhere}
+  .steps li {padding-left:35px}
+  .worked {padding:18px 16px 4px}
+  .chapter .formula {font-size:clamp(1.2rem,5.75vw,1.75rem); margin:18px -6px}
+  .phone-text {display:block}
+  .phone-text figure {max-width:210px; margin:24px auto}
+  .trail {display:block; padding:8px 0}
+  .trail li,.trail li + li {padding:9px 0; font-size:1.16rem}
+  .trail small {display:inline-block; min-width:32%}
+  .trail li + li::before {display:none}
+  dl div,.contrast div {grid-template-columns:1fr; gap:3px}
+  dt small {display:inline; padding-left:7px}
+  .key-list div {grid-template-columns:40% 1fr; gap:8px}
+  #lookup {margin-top:3svh; max-height:86svh}
+  #hits {max-height:calc(86svh - 135px)}
+}
+@media (max-width:460px) {
+  .cover::after {background-size:auto 100%; background-position:right -5vw center}
+}
