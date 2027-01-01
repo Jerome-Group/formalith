@@ -337,7 +337,7 @@ struct ReaderPage: View {
                   reader.page > 0, reader.page <= source.pages else {
                 throw Problem.message("Reopen the page before attaching it.")
             }
-            let text = source.transcription(reader.page)?.passage ?? reader.document?.page(at: reader.page - 1)?.string ?? ""
+            let text = source.transcription(reader.page)?.passage ?? reader.document?.page(at: reader.page - 1)?.string?.pdfReadingText ?? ""
             let clip = saved.reference(page: reader.page, unit: source.uniqueUnit(on: reader.page)?.id, quote: text.clipped(9000))
             desk.clip = clip
             if ask { desk.askAbout(clip) }

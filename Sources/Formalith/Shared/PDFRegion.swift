@@ -2,11 +2,20 @@ import ImageIO
 import PDFKit
 import UniformTypeIdentifiers
 
+extension String {
+    // PDFKit represents embedded images as object replacement characters. Keep UTF-16
+    // offsets stable for PDF selections that contain both a formula and an image.
+    var pdfReadingText: String? {
+        guard contains(where: { !$0.isWhitespace && $0 != "\u{fffc}" }) else { return nil }
+        return contains("\u{fffc}") ? replacingOccurrences(of: "\u{fffc}", with: " ") : self
+    }
+}
+
 extension PDFSelection {
     func quote(on page: PDFPage) -> String? {
-        guard pages.count > 1 else { return string?.nonempty }
+        guard pages.count > 1 else { return string?.pdfReadingText?.nonempty }
         return selectionsByLine().filter { $0.pages.first === page }
-            .compactMap { $0.string?.nonempty }.joined(separator: "\n").nonempty
+            .compactMap { $0.string?.pdfReadingText?.nonempty }.joined(separator: "\n").nonempty
     }
 }
 

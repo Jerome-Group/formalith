@@ -213,7 +213,7 @@ struct SourceReader {
         if let plain, page == 1 { return plain }
         if let saved = source.transcription(page) { return saved.passage }
         guard let document, page > 0, page <= document.pageCount,
-              let text = document.page(at: page - 1)?.string?.nonempty else {
+              let text = document.page(at: page - 1)?.string?.pdfReadingText?.nonempty else {
             throw Problem.message("Page text unavailable. Select an image region in the reader.")
         }
         return text

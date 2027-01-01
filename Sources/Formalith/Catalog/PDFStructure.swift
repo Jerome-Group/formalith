@@ -10,7 +10,7 @@ struct PDFStructure {
         var labels: [String: String] = [:]
         for index in 0..<min(document.pageCount, 240) {
             let page = document.page(at: index)
-            let body = (page?.string ?? "").prefix(48_000).split(whereSeparator: \.isNewline).compactMap { String($0).nonempty }
+            let body = (page?.string?.pdfReadingText ?? "").prefix(48_000).split(whereSeparator: \.isNewline).compactMap { String($0).nonempty }
             pages.append(body)
             if let label = page?.label?.nonempty, label != String(index + 1) { labels[String(index + 1)] = label }
         }

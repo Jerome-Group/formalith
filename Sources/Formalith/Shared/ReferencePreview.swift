@@ -67,15 +67,17 @@ struct ReferencePreview: Sendable {
             let document = source.isPDF ? PDFDocument(data: data) : nil
             let pdf = document?.page(at: page - 1)
             defer { withExtendedLifetime(document) {} }
-            let transcription = source.transcription(page)
-            let text = pdf?.string ?? transcription?.passage ?? (source.isPDF ? nil : String(data: data, encoding: .utf8))
+            let anchor = saved.readingAnchor(ref)
+            let native = pdf?.string?.pdfReadingText
+            let nativeMatch = native.flatMap { NamedStatement.passage(anchor.quote, in: $0) }
+            let transcription = nativeMatch == nil ? source.transcription(page) : nil
+            let text = transcription?.passage ?? native ?? (source.isPDF ? nil : String(data: data, encoding: .utf8))
             if let region = ref.region, let pdf {
                 image = try region.png(from: pdf)
                 excerpt = ref.quote
             } else if let text {
-                let anchor = saved.readingAnchor(ref)
                 let range: Range<String.Index>
-                if let exact = NamedStatement.passage(anchor.quote, in: text) {
+                if let exact = nativeMatch ?? NamedStatement.passage(anchor.quote, in: text) {
                     range = exact
                 } else if anchor.quote.isEmpty {
                     range = text.startIndex..<text.endIndex
@@ -83,8 +85,8 @@ struct ReferencePreview: Sendable {
                     throw Problem.message("Open the cited page to check the exact wording.")
                 }
                 excerpt = String(text[range])
-                if pdf == nil, transcription != nil { origin += " · Transcription" }
-                if let pdf, !anchor.quote.isEmpty, excerpt.count <= 1200,
+                if let transcription { origin += " · " + transcription.label }
+                if transcription == nil, let pdf, !anchor.quote.isEmpty, excerpt.count <= 1200,
                    let selection = pdf.selection(for: NSRange(range, in: text)) {
                     image = selection.preview(on: pdf)
                 }

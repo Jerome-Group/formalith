@@ -40,7 +40,7 @@ extension Library {
             if let transcript = source.transcription(page) { passage = transcript.text }
             else if let digest = source.original, let data = try? vault.data(digest),
                     let pdf = PDFDocument(data: data), page >= 1, page <= pdf.pageCount {
-                passage = pdf.page(at: page - 1)?.string
+                passage = pdf.page(at: page - 1)?.string?.pdfReadingText
             }
         }
         index.add(item, at: ref, passage: passage)

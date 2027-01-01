@@ -53,6 +53,8 @@ For teaching, keep the same source, question, mode, model and effort across buil
 
 For handouts, run the Handouts journey and HandoutTests. Inspect the actual PDF for page breaks, repeated labels and correct math. Compare a body supplied by the agent with a complete document in AgentProjectTests. Keep build output and a link back to the source revision.
 
+For scanned readings, run `swift test --filter CatalogTests` and the Scanned readings journey. Confirm that image-only pages are recognized in a batch and a saved transcript stays labelled separately from the page image.
+
 For changes to PDF reading, follow the Reader row on Mac, phone and tablet. Use a page with text, a diagram and a working internal link. Compare the actual paper in both appearances with the same document in original colors. A correct page number alone cannot establish what is visible.
 
 Run `bin/mobile verify "$SIMULATOR_UDID"` on both device classes. Check the linked PDF, rendered question, three next questions, local keyboard insertions, saved ink, revision conflict and linked folder merge. Run `bin/mobile shared "$IPAD_UDID" "$IPHONE_UDID"` for a Mac sketch edited by two mobile copies. Exercise `bin/mobile paired "$SIMULATOR_UDID"` with SymPy for the two-step calculation. Use `bin/mobile review "$SIMULATOR_UDID" "$evidence/mobile" --all` for the complete surface inventory. Judge Pencil pressure, squeeze and microphone input on hardware. A simulator image alone cannot establish these.
