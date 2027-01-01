@@ -2,7 +2,47 @@
 
 Open **Usage** on the Mac to inspect a specific lesson, goal or workspace. **Limits** shows the allowance your account reports. **Cost** estimates the standard API price of the recorded tokens. A subscription request can show a cost here even when it adds nothing to your bill.
 
-[Estimate your own study week](https://jerome-group.github.io/formalith/usage.html) · [How to choose a model](workbench.md#models-suggestions-and-cost)
+[Study planner](https://jerome-group.github.io/formalith/usage.html) · [How to choose a model](workbench.md#models-suggestions-and-cost)
+
+## Plan a term
+
+Start with two six-turn sessions per module per week. Across five modules that’s 60 requests a week. This example holds the pace steady for 13 weeks. [Change the workload](https://jerome-group.github.io/formalith/usage.html) to try a single module, exam practice or a proof seminar with longer sources.
+
+| Profile | Week, five modules | Term, one module | Term, five modules | Estimated Plus week | Estimated Plus 5h¹ |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Light | $0.05 | $0.13 | $0.67 | 0.13% | 0.16% |
+| **Balanced** | **$0.57** | **$1.48** | **$7.38** | **1.2%** | **1.5%** |
+| Deep | $3.03 | $7.89 | $39.45 | 2.8% | 3.4% |
+
+¹ Two sessions within the busiest five hours. The same activity counts against both Plus windows. All dollar amounts are US API equivalents. These measurements were made on the subscription route and incurred no separate API charge.
+
+### What we measured
+
+We ran the [two study sessions](../Verification/StudySessions.json) on each profile with [this app revision](https://github.com/Jerome-Group/formalith/commit/0d0bd52993bd33c39b5225d555ece7db131f9419) on 1 January 2027. Each started from a short, selected text. We kept the conversation open for an explanation, an example, a follow-up, a hint, a correction and a request to save a note. Each chat produced one revision note. We included the tool rounds and used local suggestions.
+
+| Two sessions | Input | Of which cached | Output | Model rounds | API equivalent |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Light | 46,589 | 6,652 | 12,617 | 14 | $0.010369 |
+| Balanced | 45,453 | 6,597 | 3,521 | 14 | $0.113582 |
+| Deep | 53,920 | 7,657 | 5,842 | 14 | $0.606847 |
+
+The planner averages the two session costs before multiplying. A week contains ten sessions and a term has 26 sessions per module. For each extra reading option, we price the chosen number of new input tokens on **every** question, keeping output and cache reuse unchanged. Selecting 4,000 extra tokens on Balanced takes the example from $0.57 to $1.05 a week. The app may retrieve less than a full page or revisit the same source several times.
+
+To repeat, build the app and run `bin/verify-routing "$app" --live --sessions --profiles light balanced deep --evidence "$folder"` with the executable and a new evidence directory. This uses your Codex allowance for 36 requests. Keep the saved conversations private. The six independent questions below test mathematical quality separately.
+
+### How we estimate the plan share
+
+OpenAI reports allowance remaining and reset times. A percentage has no fixed exchange rate to tokens or dollars. We use a [community comparison by model](https://www.reddit.com/r/codex/comments/1xhhrxs/allowance_table_update_for_gpt_competitors_and/) as an approximate size for each Plus window at standard speed. These **illustrative workloads priced at API rates** carry no promise of a specific OpenAI allowance.
+
+| Plus workload assumption | Five hours | Week |
+| --- | ---: | ---: |
+| Luna | $6.50 | $39.00 |
+| Sol | $7.80 | $46.80 |
+| Astra | $17.80 | $106.80 |
+
+On Balanced, dividing $0.568 by $46.80 gives about **1.2% of a Plus week**. Our Pro scenarios divide that share by [reported multiples](https://planyield.dev/best/is-chatgpt-pro-worth-it/) of **10, 20 and 50**. For Pro 100, Pro 200 and Pro 500 respectively, that gives about **0.12%, 0.061% and 0.024%**. The five-hour calculation uses the peak workload only.
+
+The examples cover two short conversations. A long proof, lengthy chat history, large files, images, additional tools, retries, service speed or another app sharing the plan can substantially change the result. [Observed allowance use can vary even for similar token counts](https://github.com/openai/codex/issues/70375). If your own readings differ, use the meter in the planner. Check current limits in your account before choosing a plan.
 
 ## Six undergraduate questions
 
@@ -37,6 +77,6 @@ For **Plus**, OpenAI estimates **350–3,000** local Luna messages, **17–180**
 
 **Pro 100, Pro 200 and Pro 500** use a shared weekly allowance with no general five-hour cap. The amount rises by tier. Some models and features can have their own limits. See [Pro tiers](https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers) and [how usage windows work](https://help.openai.com/en/articles/20001516-managing-usage-with-gpt-6-astra-in-chatgpt-and-codex).
 
-For a personal estimate, note how much remains before and after a batch of similar questions on one profile. Avoid other account activity or a reset during the sample. If 12 comparable questions used 4 percentage points, a whole window would support roughly 300 at that pace. With 60% left, that would leave about 180. This example is illustrative. Repeat for each window and profile. The [estimator](https://jerome-group.github.io/formalith/usage.html) runs entirely in your browser.
+For a personal estimate, note how much remains before and after a batch of similar sessions on one profile. Avoid other account activity or a reset during the sample. If 12 comparable sessions used 4 percentage points, a whole window would support roughly 300 at that pace. With 60% left, that would leave about 180. This example is illustrative. Repeat for each window and profile. The [study planner](https://jerome-group.github.io/formalith/usage.html) runs entirely in your browser.
 
 [Reproduce a synthetic routing check](../Verification/Journeys.md) · [Return to Formalith](../README.md)

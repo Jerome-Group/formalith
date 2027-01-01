@@ -3,16 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Lesson costs and Codex usage · Formalith</title>
-  <meta name="description" content="Compare three lesson profiles on six undergraduate questions and estimate how far your Codex allowance will go using your own usage meter.">
+  <title>Study planner and Codex usage · Formalith</title>
+  <meta name="description" content="Plan a term of mathematics study across five modules. Compare estimated weekly Plus and Pro usage and measured API costs for Light, Balanced and Deep.">
   <link rel="canonical" href="https://jerome-group.github.io/formalith/usage.html">
   <link rel="icon" type="image/png" href="assets/icon.png">
   <link rel="apple-touch-icon" href="assets/icon.png">
   <meta name="robots" content="max-image-preview:large">
   <link rel="stylesheet" href="site.css">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Lesson costs and Codex usage · Formalith">
-  <meta property="og:description" content="Compare three lesson profiles on six undergraduate questions and estimate how far your Codex allowance will go using your own usage meter.">
+  <meta property="og:title" content="Study planner and Codex usage · Formalith">
+  <meta property="og:description" content="Plan a term of mathematics study across five modules. Compare estimated weekly Plus and Pro usage and measured API costs for Light, Balanced and Deep.">
   <meta property="og:url" content="https://jerome-group.github.io/formalith/usage.html">
   <meta property="og:site_name" content="Formalith">
   <meta property="og:image" content="https://jerome-group.github.io/formalith/assets/social.png">
@@ -20,6 +20,8 @@
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Formalith, a mathematics workspace for Mac, iPad and iPhone">
   <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="planner.css">
+  <script defer src="study-model.js"></script>
   <script defer src="usage.js"></script>
 </head>
 <body>
@@ -32,50 +34,117 @@
     <a href="https://github.com/Jerome-Group/formalith">GitHub ↗</a>
   </nav>
 </header>
-<main id="main">
-  <div class="usage">
-    <p class="eyebrow">Usage guide · 31 December 2026</p>
-    <h1>What does a lesson cost?</h1>
-    <p class="lead">We tried the same six undergraduate questions on three profiles. Here’s what each set of six would cost at standard API rates. Subscription usage is measured separately.</p>
-    <div class="chart" aria-label="API equivalent in US dollars for six questions">
-      <div><strong>Light</strong> Luna, max <span>$0.01090</span><i style="--pct:3.64%"></i></div>
-      <div><strong>Balanced</strong> Sol, medium <span>$0.07291</span><i style="--pct:24.36%"></i></div>
-      <div><strong>Deep</strong> Astra, medium <span>$0.29931</span><i style="--pct:100%"></i></div>
-    </div>
-    <p>In this small test, Light met all four mathematical checks on four questions, Balanced on five and Deep on six. These examples helped tune the prompts. <a href="https://github.com/Jerome-Group/formalith/blob/main/docs/usage.md">See the method and limitations ↗</a></p>
-    <section class="estimator" aria-labelledby="estimator-heading" hidden>
-      <h2 id="estimator-heading">Estimate your allowance</h2>
-      <p>Use a batch of similar questions from one profile. This calculator runs on your device. Your entries stay here.</p>
-      <div class="fields">
-        <label>Plan<select id="plan">
-          <option>Plus</option><option>Pro 100</option><option>Pro 200</option><option>Pro 500</option>
-        </select></label>
-        <label>Profile<select id="profile">
-          <option>Light</option><option selected>Balanced</option><option>Deep</option>
-        </select></label>
-        <label>Questions<input id="questions" type="number" min="1" max="1000000" inputmode="numeric" value="6"></label>
-      </div>
-      <p id="equivalent" aria-live="polite"></p>
-      <p id="guide"></p>
-      <h3>How many more questions?</h3>
-      <p>Check remaining percentages in Usage → Limits before and after the batch. Leave a row blank if your plan doesn’t show it. Other activity or a reset will distort the estimate.</p>
-      <div class="meters">
-        <span></span><span>Before</span><span>After</span>
-        <strong>Week</strong>
-        <input aria-label="Week remaining before, percent" id="week-start" type="number" min="0" max="100" step="any" placeholder="%" inputmode="decimal">
-        <input aria-label="Week remaining after, percent" id="week-end" type="number" min="0" max="100" step="any" placeholder="%" inputmode="decimal">
-        <output id="week"></output>
-        <strong data-plus>5 hours</strong>
-        <input data-plus aria-label="Five hours remaining before, percent" id="hours-start" type="number" min="0" max="100" step="any" placeholder="%" inputmode="decimal">
-        <input data-plus aria-label="Five hours remaining after, percent" id="hours-end" type="number" min="0" max="100" step="any" placeholder="%" inputmode="decimal">
-        <output data-plus id="hours"></output>
-      </div>
-      <p class="fine">We multiply the number of questions by the remaining percentage, then divide by the percentage points used. Rounded meters make small samples noisy. If two windows apply, the smaller estimate binds first.</p>
-    </section>
-    <noscript>Enable JavaScript to use the optional allowance calculator.</noscript>
-    <p>Plus can have both weekly and five-hour limits. Pro 100, 200 and 500 have different weekly allowances. Specific features may have additional limits. Check your account for actual availability.</p>
-    <p class="links"><a href="https://developers.openai.com/codex/pricing/">Codex ranges ↗</a> · <a href="https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers">Pro plans ↗</a> · <a href="https://developers.openai.com/api/docs/pricing/">API rates ↗</a></p>
+<main id="main" class="planner">
+  <div class="planner-intro">
+    <p class="eyebrow">Study planner · January 2027</p>
+    <h1>What does a <em>study week</em> cost?</h1>
+    <p class="lead">Compare the same workload across ChatGPT plans and API pricing. Each session covers six questions, from the first explanation to a saved revision note.</p>
   </div>
+  <noscript><p>On Balanced, ten sessions a week across five modules come to about US$0.57 per week at API rates. Estimated weekly shares are 1.2% on Plus, 0.12% on Pro 100, 0.061% on Pro 200 and 0.024% on Pro 500. Enable JavaScript to adjust the example.</p></noscript>
+  <div id="calculator" hidden>
+    <div class="presets" role="group" aria-label="Study scenarios">
+      <button data-scenario="term" aria-pressed="true">Five modules</button>
+      <button data-scenario="module" aria-pressed="false">One module</button>
+      <button data-scenario="revision" aria-pressed="false">Exam practice</button>
+      <button data-scenario="seminar" aria-pressed="false">Proof seminar</button>
+    </div>
+    <div class="planning-desk" id="estimate">
+      <form id="workload">
+        <div class="desk-heading"><h2>Your schedule</h2><button type="reset">Reset</button></div>
+        <div class="quantities">
+          <label>Modules<input name="modules" id="modules" type="number" min="1" max="20" value="5" required></label>
+          <label>Study weeks<input name="weeks" id="weeks" type="number" min="1" max="52" value="13" required></label>
+          <label>Weekly sessions per module<input name="sessions" id="sessions" type="number" min="1" max="50" value="2" required></label>
+          <label>Sessions in your busiest 5 hours<input name="peak" id="peak" type="number" min="1" max="10" value="2" required></label>
+        </div>
+        <label class="select-field">Source material per question
+          <select id="reading" name="reading">
+            <option value="0">Selected exercise</option>
+            <option value="4000">Extra reading · 4,000 tokens</option>
+            <option value="12000">Long notes · 12,000 tokens</option>
+          </select>
+        </label>
+        <fieldset>
+          <legend>Teaching profile</legend>
+          <div class="profiles">
+            <label><input name="profile" type="radio" value="Light"><span>Light</span></label>
+            <label><input name="profile" type="radio" value="Balanced" checked><span>Balanced</span></label>
+            <label><input name="profile" type="radio" value="Deep"><span>Deep</span></label>
+          </div>
+        </fieldset>
+        <p class="fit"><strong id="model"></strong> <span id="advice"></span></p>
+        <p id="recommended"></p>
+        <p id="invalid" role="alert" hidden></p>
+        <a class="jump" href="#estimate">See estimate ↑</a>
+      </form>
+      <div class="forecast-slot">
+        <section class="forecast" aria-label="Study estimate" id="forecast">
+          <div class="totals">
+            <p class="eyebrow"><span id="active-profile"></span> · API equivalent in USD</p>
+            <div class="numbers">
+              <div><span>Per week</span><b id="weekly"></b></div>
+              <div><span id="module-label">One module</span><b id="per-module"></b></div>
+              <div><span id="term-label">All modules</span><b id="term-cost"></b></div>
+            </div>
+            <p id="volume"></p>
+            <output id="calculation" class="visually-hidden" aria-live="polite" aria-atomic="true"></output>
+          </div>
+          <div class="allowance">
+            <h2>Estimated plan usage</h2>
+            <p id="peak-label"></p>
+            <table class="plan-table">
+              <thead><tr><th scope="col">Plan</th><th scope="col">Weekly share <span id="scale"></span></th><th scope="col">Peak 5h</th></tr></thead>
+              <tbody id="shares"></tbody>
+            </table>
+            <p class="fine">Pro has a weekly limit. A dash means there’s no general five-hour cap. These estimates use <a href="#method">community measurements</a>. Other ChatGPT and Codex use shares your allowance.</p>
+            <p id="capacity" hidden></p>
+            <a class="jump" href="#workload">Adjust schedule ↓</a>
+          </div>
+        </section>
+        <p id="pending" hidden>Check your schedule below to see an estimate.</p>
+      </div>
+    </div>
+    <section class="compare" id="comparison" aria-labelledby="compare-title">
+      <div>
+        <h2 id="compare-title">Which profile fits?</h2>
+        <p id="why-profile"></p>
+        <p class="fine">Select a profile to update your schedule. Check important arguments against the original text in every mode.</p>
+      </div>
+      <table>
+        <thead><tr><th scope="col">Profile</th><th scope="col">Session</th><th scope="col">Week</th><th scope="col">Term</th></tr></thead>
+        <tbody id="alternatives"></tbody>
+      </table>
+    </section>
+    <details class="calibrate">
+      <summary>Check against your own weekly meter</summary>
+      <p>Use the percentage remaining in Usage → Limits before and after several comparable sessions on the same profile. Avoid other activity or a reset during the sample. The calculation stays on this device.</p>
+      <form id="meter">
+        <label>Sessions measured<input type="number" id="count" min="1" max="10000" value="5" required></label>
+        <label>Before (%)<input type="number" min="0" max="100" step="0.01" id="before" placeholder="95" required></label>
+        <label>After (%)<input type="number" min="0" max="100" step="0.01" id="after" placeholder="90" required></label>
+      </form>
+      <p id="personal" aria-live="polite"></p>
+    </details>
+  </div>
+  <section class="method" id="method">
+    <p class="eyebrow">How to read these numbers</p>
+    <h2>Measured sessions, estimated allowances</h2>
+    <div class="method-columns">
+      <div>
+        <h3>Two conversations per profile</h3>
+        <p>We ran the same <a href="https://github.com/Jerome-Group/formalith/blob/main/Verification/StudySessions.json">two undergraduate examples</a> on each profile. One covered cosets and the other projections. A session included a lesson, an example, a follow-up, a hint, a proof check and a request to save a note.</p>
+        <p>We priced the recorded input, cached reads, output and tool rounds at <a href="https://developers.openai.com/api/docs/pricing/">standard API rates</a> and averaged the two sessions. Extra reading adds uncached input six times per session. Long conversations, images, harder questions and retries can change the result.</p>
+        <p>With a subscription, the dollar figures are for comparison. You do not pay that amount on top of the plan for included use.</p>
+      </div>
+      <div>
+        <h3>A planning estimate for the meter</h3>
+        <p>OpenAI describes <a href="https://help.openai.com/en/articles/20001516-managing-usage-with-gpt-6-astra-in-chatgpt-and-codex">shared usage windows</a> without fixed weekly token budgets. We divide the projected workload by <a href="https://www.reddit.com/r/codex/comments/1xhhrxs/allowance_table_update_for_gpt_competitors_and/">community estimates for each model</a> on Plus, then scale by the <a href="https://planyield.dev/best/is-chatgpt-pro-worth-it/">reported Pro multiples</a> of 10, 20 and 50.</p>
+        <p id="assumption"></p>
+        <p>These ratios can change. A different cache mix or service speed can move the meter much faster. Check your own meter before choosing a subscription.</p>
+        <p><a href="https://github.com/Jerome-Group/formalith/blob/main/docs/usage.md">Trials, calculations and limitations ↗</a></p>
+      </div>
+    </div>
+  </section>
 </main>
 <footer>
   <span>Formalith</span>
