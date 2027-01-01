@@ -4,7 +4,7 @@ import CryptoKit
 import Foundation
 
 extension ProviderClient {
-    func withCodex<T>(_ run: @escaping @Sendable (CodexWire) async throws -> T) async throws -> T {
+    func withCodex<T>(timeout: Duration = .seconds(600), _ run: @escaping @Sendable (CodexWire) async throws -> T) async throws -> T {
         let wire = try CodexWire(executable: codexExecutable, authFile: codexAuthFile)
         defer { wire.close() }
         return try await withTaskCancellationHandler {
@@ -14,7 +14,7 @@ extension ProviderClient {
                     return try await run(wire)
                 }
                 group.addTask {
-                    try await Task.sleep(for: .seconds(600))
+                    try await Task.sleep(for: timeout)
                     wire.interrupt()
                     throw ProviderError.timedOut
                 }

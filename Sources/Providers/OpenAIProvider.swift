@@ -10,12 +10,12 @@ private final class NoRedirects: NSObject, URLSessionTaskDelegate {
     }
 }
 
-private func apiSession() -> URLSession {
+private func apiSession(seconds: Int = 600) -> URLSession {
     let config = URLSessionConfiguration.ephemeral
     config.httpShouldSetCookies = false
     config.urlCredentialStorage = nil
     config.timeoutIntervalForRequest = 120
-    config.timeoutIntervalForResource = 600
+    config.timeoutIntervalForResource = TimeInterval(seconds)
     return URLSession(configuration: config, delegate: NoRedirects(), delegateQueue: nil)
 }
 
@@ -66,7 +66,7 @@ extension ProviderClient {
             throw ProviderError.invalidRequest("Select an API model.")
         }
         let (transportRequest, label) = try makeAPIRequest(endpoint, path: ["chat", "completions"])
-        let session = apiSession()
+        let session = apiSession(seconds: request.answerSeconds)
         defer { session.invalidateAndCancel() }
         try await withTaskCancellationHandler {
             try await runAPIExchange(request, model: model, accountLabel: label, transportRequest: transportRequest, session: session,

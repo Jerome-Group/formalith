@@ -127,7 +127,12 @@ final class Desk: ObservableObject {
         return readAlong.filter { !request.excludes($0.record) }
     }
     @Published var composer = "" {
-        didSet { if composer.isEmpty, preparedQuestion != nil { preparedQuestion = nil } }
+        didSet {
+            if composer.isEmpty {
+                if preparedQuestion != nil { preparedQuestion = nil }
+                retryOf = nil
+            }
+        }
     }
     weak var transcript: ChatScroll.Probe?
     var chatPositions: [UUID: ChatPosition] = [:]

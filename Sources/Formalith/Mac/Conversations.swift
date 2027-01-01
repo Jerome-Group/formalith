@@ -296,9 +296,7 @@ extension Desk {
     func inspectTrace(_ turn: Turn) {
         attempt {
             guard let digest = turn.request else { throw Problem.message("No transport receipt is available for this turn.") }
-            let data = try store().vault.data(digest)
-            let trace = try Codec.decode(AgentTrace.self, data)
-            guard trace.turn == turn.id else { throw Problem.message("The request belongs to a different turn.") }
+            let trace = try store().agentTrace(digest, for: turn.id)
             panel = .request(turn, trace)
         }
     }
@@ -316,34 +314,12 @@ private actor StreamBuffer {
     }
 }
 
-extension LibraryState {
-    func retryReference(_ ref: Reference) -> Reference? {
-        guard let latest = current[ref.record], !latest.record.archived,
-              conflicts[ref.record] == nil, waiting[ref.record] == nil else { return nil }
-        if ref.revision == latest.revision { return ref }
-        if let block = ref.block {
-            if let section = latest.record.content.note?.blocks.first(where: { $0.id == block }) {
-                return latest.reference(block: block, quote: section.text)
-            }
-            if latest.record.content.conversation?.turns.contains(where: { $0.id == block }) == true {
-                return latest.reference(block: block)
-            }
-            if let attempt = latest.record.content.exercise?.attempts.first(where: { $0.id == block }) {
-                return latest.reference(block: block, quote: attempt.summary)
-            }
-            return nil
+extension Library {
+    func agentTrace(_ digest: String, for id: UUID) throws -> AgentTrace {
+        let trace = try Codec.decode(AgentTrace.self, vault.data(digest))
+        guard trace.turn == id, trace.manifest.workspace == self.id else {
+            throw Problem.message("The request belongs to a different exchange or workspace.")
         }
-        if let source = latest.record.content.source, let digest = ref.sourceDigest, source.original == digest {
-            let unit = source.units.contains { $0.id == ref.unit } ? ref.unit : nil
-            let quote = ref.region == nil && ref.page != nil ? "" : ref.quote
-            return latest.reference(page: ref.page, unit: unit, quote: quote, region: ref.region)
-        }
-        if ref.page != nil || ref.region != nil { return nil }
-        if let file = ref.file {
-            guard let text = latest.record.content.project?.files[file]?.text, let quote = ref.quote.nonempty,
-                  text.components(separatedBy: quote).count == 2 else { return nil }
-            return latest.reference(file: file, quote: quote)
-        }
-        return ref.quote.isEmpty ? latest.ref : nil
+        return trace
     }
 }

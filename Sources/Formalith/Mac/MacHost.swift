@@ -352,9 +352,7 @@ private final class DeviceListener {
                             try await connection.readFrame(limit: 4_000_000)
                         }
                         try Task.checkCancellation()
-                        let deadline: Duration
-                        if case .follow = request { deadline = .seconds(86_400) } else { deadline = .seconds(600) }
-                        try await connection.withDeadline(deadline) {
+                        try await connection.withDeadline(request.deadline) {
                             do { try await respond(request, connection) }
                             catch {
                                 try Task.checkCancellation()

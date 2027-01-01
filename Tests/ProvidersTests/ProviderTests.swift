@@ -2,6 +2,15 @@ import XCTest
 @testable import Providers
 
 final class ProviderTests: XCTestCase {
+    func testOnlyMultiImageAnswersGetTheExtendedDeadline() {
+        let image = ProviderInput.image(ProviderImage(data: Data([1]), format: .png))
+        for count in 0...4 {
+            let input = [.text("Compare these pages.")] + Array(repeating: image, count: count)
+            let request = ProviderRequest(route: .codexChatGPT, input: input)
+            XCTAssertEqual(request.answerSeconds, count < 2 ? 600 : 1200)
+        }
+    }
+
     func testRejectsInvalidEndpointBeforeCredentialLookup() async throws {
         let client = ProviderClient()
         for string in ["http://example.com/v1", "https://user:secret@example.com", "https://example.com?key=secret"] {
