@@ -391,6 +391,28 @@ final class CourseDiscussionTests: XCTestCase {
         XCTAssertEqual(try discussion(0).step.assignments, [reading])
     }
 
+    func testAssignedReadingFindsTheFirstGapWithoutCountingDraftsOrSelections() throws {
+        let reading = CourseReading(title: "Lines", start: paper.reference(page: 1), through: 6)
+        let chat = try discussion(0).record.id
+        var selected = discussionTurn(3...3, chat: chat)
+        selected.passage?.region?.height = 0.4
+        var draft = discussionTurn(3...6, chat: chat)
+        draft.answer = ""
+        var failed = discussionTurn(3...4, chat: chat)
+        failed.status = .failed
+        let early = discussionTurn(1...2, chat: chat)
+        let late = discussionTurn(5...6, chat: chat)
+        let turns = [early, selected, draft, failed, late, early]
+        let state = try library.read()
+        let gap = try XCTUnwrap(reading.part(after: turns, in: state))
+        XCTAssertEqual(gap.range?.pages, 3...4)
+        XCTAssertEqual(gap.discussed, 4)
+        let review = try XCTUnwrap(reading.part(after: turns + [discussionTurn(3...4, chat: chat)], in: state))
+        XCTAssertEqual(review.range?.pages, 1...4)
+        XCTAssertEqual(review.discussed, 6)
+        XCTAssertTrue(review.review)
+    }
+
     func testRequiresCurrentCourseStep() throws {
         let ordinary = try library.save(Record(title: "Study", content: .goal(Goal(path: steps))))
         XCTAssertThrowsError(try CourseDiscussion(goal: ordinary.id, step: steps[0].id, in: library.read()))

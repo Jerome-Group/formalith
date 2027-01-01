@@ -102,7 +102,10 @@ struct CourseGuide {
 
 struct CourseRows<Chat: View, Link: View, Work: View>: View {
     let guide: CourseGuide
+    let state: LibraryState
     var focus: UUID?
+    let open: (Reference) -> Void
+    let study: (Milestone, CourseReading) -> Void
     @ViewBuilder var chat: (Milestone) -> Chat
     @ViewBuilder var reading: (Reference) -> Link
     @ViewBuilder var work: (Saved) -> Work
@@ -134,6 +137,9 @@ struct CourseRows<Chat: View, Link: View, Work: View>: View {
                             chat(row.step)
                             if let primary = row.step.source { reading(primary) }
                             if let note = row.note { work(note) }
+                            if let list = row.step.assignments, !list.isEmpty {
+                                assignedReadings(list, row: row)
+                            }
                             if let list = row.step.companions, !list.isEmpty {
                                 Text("Read alongside").font(.callout.weight(.semibold))
                                 ForEach(list, id: \.self) { ref in reading(ref) }
@@ -152,6 +158,61 @@ struct CourseRows<Chat: View, Link: View, Work: View>: View {
                 }
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func assignedReadings(_ list: [CourseReading], row: CourseGuide.Row) -> some View {
+        DisclosureGroup {
+            VStack(spacing: 8) {
+                ForEach(Array(list.enumerated()), id: \.element) { index, entry in
+                    let turns = row.chat?.record.content.conversation?.turns ?? []
+                    let part = entry.part(after: turns, in: state)
+                    if index > 0 { Divider() }
+                    HStack(alignment: .center, spacing: 10) {
+                        Button { open(entry.start) } label: {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(mathLabel: entry.title).foregroundStyle(Theme.accent)
+                                    .font(.callout.weight(.medium))
+                                Text(detail(entry, part: part))
+                                    .font(.caption).foregroundStyle(part == nil ? Theme.warning : Theme.secondary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .multilineTextAlignment(.leading)
+                            #if !os(macOS)
+                            .frame(minHeight: 44)
+                            #endif
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(entry.start.sourceTitle ?? entry.title)
+                        if let part {
+                            Button(part.action) { study(row.step, entry) }
+                                .font(.callout).buttonStyle(ActionStyle()).fixedSize(horizontal: true, vertical: true)
+                                .accessibilityHint("Prepare an editable question in this step’s chat")
+                                #if os(macOS)
+                                .reviewControl("study-reading-\(row.number)-\(index + 1)")
+                                #else
+                                .accessibilityIdentifier("study-reading-\(row.number)-\(index + 1)")
+                                #endif
+                        }
+                    }
+                }
+            }
+        } label: {
+            Text("Reading list · \(list.count)")
+        }
+        .disclosureGroupStyle(SourceDisclosureStyle(control: "reading-list-\(row.number)"))
+    }
+
+    private func detail(_ entry: CourseReading, part: CourseReading.Part?) -> String {
+        var details = [entry.location]
+        if let heading = entry.stopBefore { details.append("Stop before “\(heading)”") }
+        if let part {
+            if let pages = entry.pages, part.discussed > 0 {
+                details.append("\(part.discussed) of \(pages.count) discussed")
+            }
+        } else { details.append("Check this edition") }
+        return details.joined(separator: " · ")
     }
 
     private func heading(_ row: CourseGuide.Row, open: Bool) -> some View {

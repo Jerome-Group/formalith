@@ -59,6 +59,63 @@ struct CourseReading: Codable, Hashable, Sendable {
     }
 }
 
+extension CourseReading {
+    struct Part: Sendable {
+        let entry: CourseReading
+        let range: ReadingRange?
+        let discussed: Int
+        var review: Bool { discussed == (entry.pages?.count ?? 1) }
+
+        var action: String {
+            let verb = review ? "Review" : "Study"
+            guard let pages = range?.pages else { return verb }
+            return verb + (pages.count == 1 ? " p. \(pages.lowerBound)" : " pp. \(pages.lowerBound)–\(pages.upperBound)")
+        }
+
+        var question: String {
+            range?.question ?? "Explain “\(entry.title)” in order. Work through the definitions and examples and link them to the reading."
+        }
+    }
+
+    /// Count page images in answered lessons. A saved draft, an excerpt or a retry cannot fill a gap.
+    func part(after turns: [Turn], in state: LibraryState) -> Part? {
+        guard let item = source(in: state) else { return nil }
+        var seen = Set<Int>()
+        for turn in turns where turn.status == .finished && !turn.answer.isEmpty && turn.mode == .teach {
+            guard let passage = turn.passage, passage.record == start.record, passage.revision == start.revision else { continue }
+            guard let pages else {
+                if contains(passage), passage.quote.isEmpty, passage.region == nil { seen.insert(1) }
+                continue
+            }
+            guard turn.submittedExcerpt?.nonempty == nil, let range = ReadingRange(images: turn.readings) else { continue }
+            for page in range.pages where pages.contains(page) { seen.insert(page) }
+        }
+        guard let pages else { return Part(entry: self, range: nil, discussed: seen.count) }
+        let first = pages.first(where: { !seen.contains($0) }) ?? pages.lowerBound
+        let choices = ReadingRange.choices(from: item.reference(page: first, unit: start.unit), in: item, within: .section(self))
+        guard let range = choices.last(where: { seen.count == pages.count || seen.isDisjoint(with: $0.pages) }) else { return nil }
+        return Part(entry: self, range: range, discussed: seen.count)
+    }
+}
+
+extension Library {
+    func assignedReading(_ part: CourseReading.Part) throws -> ChatReading {
+        let ref = part.entry.start
+        let item = try get(ref.record)
+        guard !item.record.archived, item.revision == ref.revision else {
+            throw Problem.message("Check the edition in the course reading list before continuing.")
+        }
+        if let range = part.range {
+            let images = try pageImages(range.first, through: range.pages.upperBound)
+            return ChatReading(passage: images.first, companions: images.rest)
+        }
+        guard let excerpt = try courseExcerpt(ref)?.nonempty else {
+            throw Problem.message("Open the original reading to check its contents.")
+        }
+        return ChatReading(passage: ref, excerpt: excerpt)
+    }
+}
+
 enum ReadingLimit {
     case book
     case section(CourseReading)

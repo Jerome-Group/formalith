@@ -265,6 +265,10 @@ actor MobileDisk {
         return ChatReading(passage: pages.first, companions: pages.rest)
     }
 
+    func assignedReading(_ part: CourseReading.Part) throws -> ChatReading {
+        try requireLibrary().assignedReading(part)
+    }
+
     func courseExcerpt(_ reference: Reference) throws -> String? {
         try requireLibrary().courseExcerpt(reference)
     }

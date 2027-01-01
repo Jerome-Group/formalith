@@ -33,8 +33,17 @@ extension MobileDisk {
         let reference = paper.reference(page: 2, unit: units[1].id, quote: "An orbit has one point for each left coset of the stabilizer.")
         var reading = reference
         var kind = Goal.Kind.study
+        var assignments: [CourseReading]?
         #if DEBUG
         let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("--formalith-course-assigned") {
+            let supplement = try store.save(Record(title: "More on cosets", content: .source(Source(
+                filename: "Example.md", original: try store.vault.put("A coset is a translate of a subgroup.".utf8Data)))))
+            kind = .course
+            reading = paper.reference(page: 1)
+            assignments = [CourseReading(title: "Group actions", start: reading, through: 2, stopBefore: "Exercises"),
+                           CourseReading(title: "More on cosets", start: supplement.ref, through: nil)]
+        }
         if arguments.contains("--formalith-course") || arguments.contains("--formalith-course-pages") ||
             arguments.contains("--formalith-course-start") || arguments.contains("--formalith-course-next") {
             kind = .course
@@ -48,7 +57,7 @@ extension MobileDisk {
             progress: "Identified the fibers of the orbit map.",
             path: [
                 Milestone(title: "Define an action and identify an orbit", stage: .done),
-                Milestone(title: "Construct the coset map", reason: "The fibers identify precisely which group elements move x to the same point.", source: reading, stage: .reading),
+                Milestone(title: "Construct the coset map", reason: "The fibers identify precisely which group elements move x to the same point.", source: reading, assignments: assignments, stage: .reading),
                 Milestone(title: "Read Burnside’s lemma after the counting proof")
             ], primarySource: paper.id
         )), subjects: [groups.id]))
@@ -126,7 +135,7 @@ extension MobileDisk {
             try store.save(Record(title: "An example to check", content: .proposal(Proposal(target: goal.ref,
                 title: "An example to check", change: "Try the symmetries of a triangle.", explanation: "Compare stabilizers.")), goals: [goal.id]))
         }
-        if arguments.contains("--formalith-course-next"), let step = goal.record.content.goal?.path[1] {
+        if arguments.contains("--formalith-course-next") || assignments != nil, let step = goal.record.content.goal?.path[1] {
             var chat = try CourseDiscussion(goal: goal.id, step: step.id, in: store.read()).record
             let first = try store.pageImages(paper.reference(page: 1)).first
             chat.content.conversation?.turns = [

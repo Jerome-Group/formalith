@@ -91,6 +91,7 @@ struct ActionStyle: ButtonStyle {
 }
 
 struct SourceDisclosureStyle: DisclosureGroupStyle {
+    var control = "source-disclosure"
     #if os(macOS)
     private let height: CGFloat = 28
     #else
@@ -116,7 +117,9 @@ struct SourceDisclosureStyle: DisclosureGroupStyle {
             .buttonStyle(.plain)
             .accessibilityValue(configuration.isExpanded ? "Expanded" : "Collapsed")
             #if os(macOS)
-            .reviewControl("source-disclosure")
+            .reviewControl(control)
+            #else
+            .accessibilityIdentifier(control)
             #endif
             if configuration.isExpanded { configuration.content }
         }

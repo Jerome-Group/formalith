@@ -86,6 +86,35 @@ extension Desk {
         return try store().practiceQuestion(item, attempt: material.block).images
     }
 
+    func prepareAssignment(_ entry: CourseReading, goal: UUID, step: UUID) throws {
+        try flush()
+        let discussion = try CourseDiscussion(goal: goal, step: step, in: state)
+        let turns = discussion.record.content.conversation?.turns ?? []
+        guard discussion.step.assignments?.contains(entry) == true, let part = entry.part(after: turns, in: state) else {
+            throw Problem.message("Check the reading list and its edition before starting this section.")
+        }
+        let saved = try discussion.existing ?? add(discussion.record, navigate: false)
+        panel = nil
+        visit(.item(saved.id), goal: goal)
+        focusAgent()
+        let restored = discussion.reading
+        let empty = composer.trimmed.isEmpty && attachment == nil && readAlong.isEmpty
+        let opening = attachment == restored.passage && readAlong == restored.companions &&
+            (composer.isEmpty || composer == discussion.opening)
+        guard empty || opening, turns.last?.isSavedQuestion != true, preparedQuestion == nil, retryOf == nil,
+              replyingTo == nil, extraContext.isEmpty, drawing == nil, sketch == nil, activity[saved.id] == nil else {
+            throw Problem.message("Finish or clear the current question before choosing a reading.")
+        }
+        guard !excludedContext.contains(entry.start.record) else {
+            throw Problem.message("This reading is excluded. Check Context before attaching it.")
+        }
+        let material = try store().assignedReading(part)
+        guard let first = material.passage else { throw Problem.message("Choose an available reading.") }
+        askAbout(first, part.question, mode: .teach)
+        readAlong = material.companions
+        openReference(first)
+    }
+
     func openCourseChat(_ goal: UUID, step: UUID) {
         attempt {
             try flush()

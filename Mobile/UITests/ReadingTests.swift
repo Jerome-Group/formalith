@@ -199,6 +199,30 @@ final class ReadingTests: XCTestCase {
         XCTAssertTrue(app.buttons["Save attempt"].waitForExistence(timeout: 5))
     }
 
+    func testCourseReadingListStagesOnlyTheUndiscussedPageAndProtectsTheDraft() {
+        let app = open("course-assigned")
+        tap("course-outline", in: app)
+        tap("course-step-2", in: app)
+        tap("reading-list-2", in: app)
+        let study = app.buttons["study-reading-2-1"].firstMatch
+        XCTAssertTrue(study.waitForExistence(timeout: 6))
+        XCTAssertTrue(study.label.contains("Study p. 2"))
+        study.tap()
+        XCTAssertTrue(app.buttons["PDF page 2"].waitForExistence(timeout: 8))
+        let prompt = app.descendants(matching: .any)["chat-prompt"].firstMatch
+        XCTAssertTrue((prompt.value as? String)?.contains("stop before the heading “Exercises”") == true)
+        tap("Save question", in: app)
+        XCTAssertTrue(app.buttons["Open saved question"].waitForExistence(timeout: 8))
+        app.terminate()
+        let home = open("course-assigned")
+        tap("course-outline", in: home)
+        tap("course-step-2", in: home)
+        tap("reading-list-2", in: home)
+        tap("study-reading-2-2", in: home)
+        XCTAssertTrue(home.buttons["PDF page 2"].waitForExistence(timeout: 8))
+        XCTAssertTrue(home.staticTexts["This chat has an unsent question. Finish it before starting another."].exists)
+    }
+
     func testCourseOutlineReachesTheStepExerciseWithoutStartingAChat() {
         let app = open("course")
         tap("course-outline", in: app)

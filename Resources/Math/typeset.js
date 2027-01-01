@@ -99,6 +99,23 @@ function escaped(source, position) {
     return count % 2 === 1;
 }
 
+// Some course handouts use literal sup/sub tags for indices inside Markdown emphasis.
+markdown.inline.ruler.before("escape", "formalith_index", function (state, silent) {
+    const start = state.pos;
+    if (state.src[start] !== "<" && state.src[start] !== "_") return false;
+    const input = state.src.slice(start, Math.min(start + 80, state.posMax));
+    const match = /^(_?)<(su[bp])>([^<>\r\n]{1,64})<\/\2>\1/.exec(input);
+    if (!match) return false;
+    if (!silent) {
+        const [, , tag, value] = match;
+        state.push(tag + "_open", tag, 1);
+        state.push("text", "", 0).content = value;
+        state.push(tag + "_close", tag, -1);
+    }
+    state.pos += match[0].length;
+    return true;
+});
+
 markdown.inline.ruler.before("escape", "formalith_math", function (state, silent) {
     const start = state.pos;
     const delimit = delimiters.find(([open]) => state.src.startsWith(open, start));
@@ -109,6 +126,9 @@ markdown.inline.ruler.before("escape", "formalith_math", function (state, silent
     while (end >= 0 && escaped(state.src, end)) end = state.src.indexOf(close, end + close.length);
     if (end < 0 || end + close.length > state.posMax) return false;
     const source = state.src.slice(contentStart, end);
+    // In a Markdown function signature, \[a,b\] → uses escaped brackets for a closed domain.
+    if (open === "\\[" && /^\s*[-−+]?(?:\d+(?:\.\d+)?|[a-z])\s*,\s*[-−+]?(?:\d+(?:\.\d+)?|[a-z])\s*$/iu.test(source) &&
+        /^\s*(?:→|↦|->)/u.test(state.src.slice(end + close.length))) return false;
     if (!source.trim() || (open === "$" && (/^\s|\s$|\n/.test(source) || /\d/.test(state.src[end + 1] || "")))) return false;
     if (!silent) {
         const token = state.push("formalith_math", "", 0);

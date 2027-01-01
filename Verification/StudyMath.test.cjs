@@ -17,6 +17,25 @@ function render(text) {
     return html;
 }
 
+test("a reading keeps simple superscripts and subscripts without enabling source HTML", () => {
+    const text = render("A vector in ℝ_<sup>n</sup>_ has coordinates **v**<sub>i</sub>. $a_i^2$");
+    assert.match(text, /ℝ<sup>n<\/sup>/);
+    assert.match(text, /<strong>v<\/strong><sub>i<\/sub>/);
+    assert.match(text, /class="katex"/);
+    const literal = render("\x60a<sup>2</sup>\x60 <sub class='other'>19</sub> <sup><b>2</b></sup> <sub>x & y</sub>");
+    assert.match(literal, /<code>a&lt;sup&gt;2&lt;\/sup&gt;<\/code>/);
+    assert.doesNotMatch(literal, /<sub class|<sup>|<b>/);
+    assert.match(literal, /<sub>x &amp; y<\/sub>/);
+});
+
+test("escaped interval endpoints in a function domain keep both brackets", () => {
+    const domain = render(String.raw`Consider f: \[0,1\] → ℝ.`);
+    assert.match(domain, /f: \[0,1\] → ℝ/);
+    assert.doesNotMatch(domain, /katex-display/);
+    assert.match(render(String.raw`\[0,1\]`), /katex-display/);
+    assert.match(render(String.raw`Then \[f(x)=x^2\] follows.`), /katex-display/);
+});
+
 test("a mismatched display ending cannot consume the next paragraph or equation", () => {
     for (const [open, close] of [["$$", "\\]"], ["\\[", "$$"], ["$$", "$$"], ["\\[", "\\]"]]) {
         const html = render([open, "x^2+y^2", close, "Set $x=0$. [[R1]]", "", "$$", "y^2", "$$"].join("\n"));

@@ -75,8 +75,10 @@ private struct PlainSource: View {
     @State private var text: String?
     var body: some View {
         Group {
-            if let text { Text(verbatim: text).font(.system(size: size, design: .serif)).textSelection(.enabled) }
-            else { ProgressView() }
+            if let text {
+                if source.isReadingText { MathPaper(text, size: size, reading: true) }
+                else { Text(verbatim: text).font(.system(size: size, design: .serif)).textSelection(.enabled) }
+            } else { ProgressView() }
         }.task {
             do {
                 let body = try await Task.detached { try library.text(from: source, page: ref.page ?? 1) }.value
