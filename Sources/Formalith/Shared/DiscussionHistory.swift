@@ -19,9 +19,14 @@ struct DiscussionHistory {
         }
 
         var found = [Int]()
+        for match in prompt.matches(of: #/\b(?:reply|exchange)\s*#?(\d{1,5})\b(?!\.\d)/#) {
+            guard found.count < 6, let n = Int(match.1), turns.indices.contains(n - 1),
+                  !found.contains(n - 1), eligible(turns[n - 1]) else { continue }
+            found.append(n - 1)
+        }
         if prompt.contains(#/\bfirst (?:question|reply|answer|exchange|message|example)\b/#),
            let first = turns.firstIndex(where: { $0.status == .finished && !$0.answer.isEmpty }), eligible(turns[first]) {
-            found.append(first)
+            if found.count < 6 && !found.contains(first) { found.append(first) }
             pages.removeAll()
         }
         for i in turns.indices.reversed() {
@@ -70,9 +75,80 @@ struct DiscussionHistory {
 }
 
 extension Turn {
+    func replyLead(in turns: [Turn]) -> String {
+        guard let position = turns.firstIndex(where: { $0.id == id }), position + 1 < turns.count else { return "" }
+        return "About reply \(position + 1) in this chat, “\(question.clipped(120))”\n"
+    }
+
     var problemNumber: Int? {
         let prompt = question.prefix(600).lowercased()
         guard let match = prompt.firstMatch(of: #/\b(?:problem|question|exercise|q)\s*#?\s*(\d{1,4})\b(?!\.\d)/#) else { return nil }
         return Int(match.1)
+    }
+}
+
+/// Display only. Keep the original prompt, answer and reference keys intact.
+struct DiscussionEntry: Identifiable, Equatable {
+    let id: UUID
+    let number: Int
+    let title: String
+    let caption: String
+    private let question: String
+    private let answer: String
+    private let pages: [Int]
+    private let problem: Int?
+
+    init(_ turn: Turn, at index: Int) {
+        id = turn.id
+        number = index + 1
+        question = turn.question
+        answer = turn.status == .finished ? turn.answer : ""
+        problem = turn.problemNumber
+        let refs = [turn.passage].compactMap { $0 } + (turn.companions ?? [])
+        pages = refs.flatMap { [$0.page, $0.printedPage.flatMap(Int.init)].compactMap { $0 } }
+        var labels = [String]()
+        if let problem { labels.append("Q\(problem)") }
+        if let range = ReadingRange(images: refs), range.pages.count > 1 {
+            labels.append("pp. \(range.pages.lowerBound)–\(range.pages.upperBound)")
+        } else if let locator = turn.passage?.locator.nonempty {
+            labels.append(locator)
+        }
+        if let name = turn.passage?.sourceTitle?.nonempty {
+            labels.append(StudyLabel.make(name, limit: 48))
+        }
+        if turn.status != .finished { labels.insert(turn.isSavedQuestion ? "Saved question" : turn.status.rawValue.capitalized, at: 0) }
+        caption = labels.joined(separator: " · ")
+        let topic = Self.topic(answer)
+        let fallback = String(turn.question.prefix(500)).nonempty ?? turn.mode.rawValue
+        title = MathLabel.plain(topic ?? turn.suggestions?.title?.nonempty ?? fallback).clipped(140)
+    }
+
+    private static func topic(_ answer: String) -> String? {
+        let text = String(answer.prefix(5000))
+        for m in text.matches(of: #/(?m)^#{1,5}[ \t]+([^\n]+)/#).prefix(8) {
+            let line = String(m.1)
+                .replacing(#/\[\[[RHT]\d+(?::[psb]\d+(?:\.\d+)*)*\]\]/#, with: "")
+                .replacing(#/(?i)^(?:(?:lecture|pdf)\s+)?(?:pages?|pp?\.|slides?|questions?|problems?)\s*\d+(?![.\d]\d)(?:\s*[-–]\s*\d+)?\s*(?:\(printed [^)]+\))?\s*[-:—–·]?\s*/#, with: "")
+                .replacingOccurrences(of: "**", with: "")
+                .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "#")))
+            guard line.count >= 4,
+                  !line.contains(#/(?i)^(?:part\s+)?\(?(?:[a-z]|\d+|[ivx]+)(?:\.[a-z]|\([a-z\d]+\))*\)?[.:]?$|^(?:solution|proof|answer|overview|connection and scope|step \d+|worked example|setup|example \d+|given|the idea|approach)$/#) else { continue }
+            return line
+        }
+        return nil
+    }
+
+    func matches(_ query: String) -> Bool {
+        if query.isEmpty { return true }
+        if let page = query.firstMatch(of: #/^(?i)(?:pp?\.|pages?|pdf)\s*(\d+)$/#), let n = Int(page.1) {
+            return pages.contains(n)
+        }
+        if let question = query.firstMatch(of: #/^(?i)(?:q|question|problem)\s*#?(\d+)$/#) {
+            return problem == Int(question.1)
+        }
+        if let n = Int(query) {
+            return n == number || n == problem || pages.contains(n)
+        }
+        return [title, caption, question, answer].contains { $0.localizedStandardContains(query) }
     }
 }

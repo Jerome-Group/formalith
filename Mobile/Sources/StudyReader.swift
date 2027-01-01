@@ -37,6 +37,26 @@ final class ReadingOutline {
         }
     }
 
+    func rows(_ entries: [String: DiscussionEntry], matching query: String) -> [Item] {
+        let filter = query.trimmed
+        let group = items.prefix { $0.id != active }.last { !$0.nested }?.id
+        let current = items.first { $0.id == active }?.nested == true ? group : active
+        let focused = !entries.isEmpty && items.count > 20
+        var parent: String?
+        return items.compactMap { item in
+            if !item.nested { parent = item.id }
+            if let entry = entries[item.id] {
+                guard entry.matches(filter) else { return nil }
+                let caption = [item.caption, entry.caption.nonempty].compactMap { $0 }.joined(separator: " · ")
+                return Item(id: item.id, title: entry.title, caption: caption.nonempty, nested: false)
+            }
+            if !filter.isEmpty {
+                return item.title.localizedStandardContains(filter) || item.caption?.localizedStandardContains(filter) == true ? item : nil
+            }
+            return focused && item.nested && parent != current ? nil : item
+        }
+    }
+
     func excerpt() async -> String {
         let text = try? await web?.callAsyncJavaScript("return visibleExcerpt()", contentWorld: .page)
         return text as? String ?? ""
@@ -131,8 +151,7 @@ struct StudyReader: View {
                     guard let turn = saved.record.content.conversation?.turns.first(where: { $0.id == id }),
                           turn.nextQuestions?.directions.contains(prompt) == true else { return }
                     if !isHistory, workspace.services?.model != nil {
-                        let lead = saved.record.content.conversation?.turns.last?.id == id
-                            ? "" : "About my earlier question “\(turn.question.clipped(120))”\n"
+                        let lead = turn.replyLead(in: saved.record.content.conversation?.turns ?? [])
                         path.newConversation = RecordDraft(record: saved.record, base: saved.revision, prefill: lead + prompt)
                     } else {
                         path.excerpt = ReadingExcerpt(saved, text: turn.answer, origin: saved.reference(block: id), prompt: prompt)
@@ -193,22 +212,75 @@ struct StudyReader: View {
     }
 
     private func sections(showTitle: Bool) -> some View {
+        ReaderContents(outline: outline, saved: saved, showTitle: showTitle) { showSheet = false }
+    }
+}
+
+private struct ReaderContents: View {
+    let outline: ReadingOutline
+    let saved: Saved
+    let showTitle: Bool
+    let close: () -> Void
+    @State private var entries = [String: DiscussionEntry]()
+    @State private var filter = ""
+
+    var body: some View {
+        let rows = outline.rows(entries, matching: filter)
+        VStack(alignment: .leading, spacing: 4) {
+            if showTitle {
+                Text("Contents").font(.system(.title2, design: .serif, weight: .semibold))
+                    .padding(.horizontal, 20).padding(.top, 12)
+            }
+            if outline.items.count > 3 {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(Theme.secondary)
+                    TextField(entries.isEmpty ? "Find a section" : "Topic, question or page", text: $filter)
+                        .autocorrectionDisabled().textInputAutocapitalization(.never)
+                        .submitLabel(.go)
+                        .onSubmit { if let first = rows.first { select(first) } }
+                    if !filter.isEmpty {
+                        Button("Clear", systemImage: "xmark.circle.fill") { filter = "" }
+                            .labelStyle(.iconOnly).foregroundStyle(Theme.secondary)
+                    }
+                }.padding(.horizontal, 12).frame(minHeight: 44)
+                    .background(Theme.control, in: RoundedRectangle(cornerRadius: 12))
+                    .padding(.horizontal, 14).padding(.vertical, 6)
+            }
+            if rows.isEmpty && !filter.isEmpty {
+                ContentUnavailableView.search(text: filter)
+            } else {
+                list(rows)
+            }
+        }
+        .task(id: saved.revision) {
+            let turns = saved.record.content.conversation?.turns ?? []
+            var map = [String: DiscussionEntry]()
+            for (number, turn) in turns.enumerated() {
+                if Task.isCancelled { return }
+                map[turn.id.uuidString] = DiscussionEntry(turn, at: number)
+            }
+            entries = map
+        }
+    }
+
+    private func select(_ item: ReadingOutline.Item) {
+        outline.jump(item)
+        filter = ""
+        close()
+    }
+
+    private func list(_ rows: [ReadingOutline.Item]) -> some View {
         ScrollViewReader { scroll in
             ScrollView {
-                VStack(alignment: .leading, spacing: 3) {
-                    if showTitle {
-                        Text("Contents").font(.system(.title2, design: .serif, weight: .semibold))
-                            .padding(.horizontal, 12).padding(.bottom, 12)
-                    }
-                    ForEach(outline.items) { item in
+                LazyVStack(alignment: .leading, spacing: 3) {
+                    ForEach(rows) { item in
                         let active = item.id == outline.active
                         Button {
-                            outline.jump(item)
-                            showSheet = false
+                            select(item)
                         } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 if let caption = item.caption {
-                                    Text(caption).font(.caption.weight(.semibold)).foregroundStyle(Theme.accent)
+                                    Text(mathLabel: caption).font(.caption.weight(.semibold)).foregroundStyle(Theme.accent)
                                 }
                                 Text(mathLabel: item.title)
                                     .font(item.nested ? .footnote : .subheadline.weight(.medium))
@@ -231,7 +303,11 @@ struct StudyReader: View {
             }
             .foregroundStyle(Theme.ink)
             .onAppear { scroll.scrollTo(outline.active, anchor: .center) }
-            .onChange(of: outline.active) { _, id in scroll.scrollTo(id) }
+            .onChange(of: outline.active) { _, id in if filter.isEmpty { scroll.scrollTo(id) } }
+            .onChange(of: filter) { _, value in
+                if value.isEmpty { scroll.scrollTo(outline.active, anchor: .center) }
+                else if let id = rows.first?.id { scroll.scrollTo(id, anchor: .top) }
+            }
         }
     }
 }

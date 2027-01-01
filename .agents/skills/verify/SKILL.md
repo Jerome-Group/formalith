@@ -61,6 +61,8 @@ For text readings, run `swift test --filter CatalogTests` and `bin/mobile verify
 
 For course conversations, run `swift test --filter CourseDiscussionTests`, `bin/verify` and `bin/mobile interact "$SIMULATOR_UDID"`. Check that two steps with the same name retain separate questions after a relaunch. Opening one must not send a message. Retain two guided answers and check that the drafts are separate unless the goal specifies a notebook.
 
+For chat contents, use `bin/verify-learning` and check the second exchange out of 16. Compare the turn ID in `observe` and the visible topic against the selected row. Check an older prediction, an unsent draft and an excluded source in ComposerTests. On iPad and iPhone search for a page in Contents and confirm that the active reply’s headings open.
+
 For a long discussion, run `swift test --filter 'DiscussionHistoryTests|PlanAnswerTests'`. Compare problem numbers and a companion page against old replies. Check that an omitted middle is visible and the correct final result survives. Excluded, cancelled and unsent answers must stay out.
 
 For study context, run `swift test --filter 'GuidanceTests|RoutingTests'`. Compare a late selected page with a whole-plan request. Verify the nearby step, explicitly attached material, study preferences, exclusions and tool choices.

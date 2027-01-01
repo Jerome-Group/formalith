@@ -7,6 +7,7 @@ struct TranscriptState: Codable, Equatable {
     let following: Bool
     let paused: Bool
     let readingPosition: CGFloat?
+    let readingTurn: UUID?
 }
 
 struct ChatPosition {
@@ -89,7 +90,7 @@ struct ChatScroll: NSViewRepresentable {
 
         var snapshot: TranscriptState {
             TranscriptState(chat: owner.chat, offset: offset, range: range, following: position.following,
-                            paused: position.paused, readingPosition: position.offset)
+                            paused: position.paused, readingPosition: position.offset, readingTurn: position.turn)
         }
 
         func pause() {

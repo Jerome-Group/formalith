@@ -65,11 +65,19 @@ struct ComposerGuide: Hashable, Sendable {
         self.workspace = workspace
         self.request = request
         self.mode = mode
-        let latest = request.chat.flatMap { state.current[$0] }?.record.content.conversation?.turns.last
-        if request.question.isEmpty, request.selection == nil, request.additional.isEmpty,
-           let latest, !latest.intersects(request.excluded), !request.excludes(request.chat ?? latest.id),
-           mode != .hint || latest.mode == .hint {
-            emptyDraft = latest.nextQuestions?.draft
+        let chat = request.chat.flatMap { state.current[$0] }
+        let turns = chat?.record.content.conversation?.turns
+        let focus: Turn?
+        if let selection = request.selection {
+            if selection.record == chat?.id, selection.revision == chat?.revision, selection.quote.isEmpty,
+               let block = selection.block {
+                focus = turns?.first { $0.id == block }
+            } else { focus = nil }
+        } else { focus = turns?.last }
+        if request.question.isEmpty, request.additional.isEmpty, let chat, let focus,
+           !focus.intersects(request.excluded), !request.excludes(chat.id),
+           mode != .hint || focus.mode == .hint {
+            emptyDraft = focus.nextQuestions?.draft
         } else { emptyDraft = nil }
         let text = request.question.lowercased().replacingOccurrences(of: "’", with: "'")
         hint = mode == .hint || text.asksForHint || text.contains(#/\b(?:hints?|nudge|spoilers?|without (?:the )?(?:answer|solution|solving)|(?:don't|do not|no) (?:give|show|tell|answer|solve|reveal|solution|proof))\b/#)

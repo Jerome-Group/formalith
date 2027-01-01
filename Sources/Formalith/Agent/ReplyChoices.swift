@@ -24,6 +24,21 @@ extension Desk {
         focusAgent()
     }
 
+    /// Only an explicit jump from Contents can change the focus of an empty composer.
+    func focusReply(_ id: UUID?, replacing previous: Reference? = nil) -> Reference? {
+        guard let chat, let turns = chat.record.content.conversation?.turns, composer.isEmpty,
+              preparedQuestion == nil, retryOf == nil, replyingTo == nil, extraContext.isEmpty,
+              sketch == nil, drawing == nil, readAlong.isEmpty, activity[chat.id] == nil,
+              attachment == nil || attachment == previous else { return nil }
+        if previous != nil, attachment == previous { attachment = nil }
+        guard let id, id != turns.last?.id, let turn = turns.first(where: { $0.id == id }),
+              turn.status == .finished, !turn.answer.isEmpty, !excludedContext.contains(chat.id),
+              !turn.intersects(excludedContext) else { return nil }
+        let target = chat.reference(block: id)
+        attachment = target
+        return target
+    }
+
     func prepareDirection(_ prompt: String, from turn: Turn) {
         guard let chat, let turns = chat.record.content.conversation?.turns,
               turns.contains(where: { $0 == turn }), !turn.intersects(excludedContext),
@@ -31,7 +46,8 @@ extension Desk {
             tell("This reply changed or its context is excluded.")
             return
         }
-        let topic = turns.last?.id == turn.id ? "" : "About my earlier question “\(turn.question.clipped(120))”\n"
+        let attached = attachment?.record == chat.id && attachment?.block == turn.id
+        let topic = attached || turns.last?.id == turn.id ? "" : turn.replyLead(in: turns)
         composer += (composer.isEmpty ? "" : "\n") + topic + prompt
         focusAgent()
     }

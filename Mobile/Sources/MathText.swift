@@ -253,6 +253,24 @@ private struct MathWeb: UIViewRepresentable {
             throw Problem.message("Local math HTML did not render safe Markdown and bundled KaTeX fonts: \(String(describing: result)).")
         }
         let reader = ReadingOutline()
+        let turn = Turn(mode: .teach, question: "Keep reading.", answer: "## Orbits and stabilizers\nUse the orbit map.",
+                        passage: Reference(record: UUID(), revision: "one", page: 18), status: .finished)
+        let second = Turn(mode: .teach, question: "Keep reading.", answer: "## Fixed points\nLet the set be finite.", status: .finished)
+        let entries = [turn.id.uuidString: DiscussionEntry(turn, at: 0), second.id.uuidString: DiscussionEntry(second, at: 1)]
+        reader.items = [.init(id: turn.id.uuidString, title: turn.question, caption: "Question 1", nested: false)]
+        reader.items += (1...20).map { .init(id: "step-\($0)", title: "Step \($0)", caption: nil, nested: true) }
+        reader.items.append(.init(id: second.id.uuidString, title: second.question, caption: "Question 2", nested: false))
+        reader.active = second.id.uuidString
+        guard reader.rows(entries, matching: "").count == 2,
+              reader.rows(entries, matching: "page 18").first?.title == "Orbits and stabilizers",
+              reader.rows(entries, matching: "orbit map").first?.id == turn.id.uuidString,
+              reader.rows(entries, matching: "fixed").first?.id == second.id.uuidString else {
+            throw Problem.message("A long chat must distinguish repeated prompts and find topics and pages.")
+        }
+        reader.active = "step-2"
+        guard reader.rows(entries, matching: "").count == 22 else {
+            throw Problem.message("The current explanation lost its headings.")
+        }
         reader.web = web
         let excerpt = await reader.excerpt()
         guard excerpt.contains("stabilizer"), excerpt.contains("$G_x$"), excerpt.contains(#"\frac{|G|}{|G_x|}"#) else {

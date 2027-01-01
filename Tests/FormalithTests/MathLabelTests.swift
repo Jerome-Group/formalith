@@ -13,6 +13,13 @@ final class MathLabelTests: XCTestCase {
         XCTAssertEqual(label, "How many lines in 3^4-1?")
     }
 
+    func testCompactNotationInProposedQuestions() {
+        XCTAssertEqual(MathLabel.plain(#"$\mathbf x_2 = \frac12 \mathbf y$"#), "x₂ = 1⁄2 y")
+        XCTAssertEqual(MathLabel.plain(#"Does $\mathbf \theta$ belong to $\mathbb R^2$?"#), "Does θ belong to ℝ²?")
+        XCTAssertEqual(MathLabel.plain(#"$\mathrm d t$ and $\tfrac1{n+1}$"#), "d t and 1⁄(n+1)")
+        XCTAssertEqual(MathLabel.plain(#"\mathbffoo \fraction \textbook"#), #"\mathbffoo \fraction \textbook"#)
+    }
+
     func testFallbackForScriptsWithoutUnicodeAndMultiPart() {
         let result = MathLabel.styled(#"$\mathbb{F}_q$ and $T_{s_1}$"#)
         XCTAssertTrue(String(result.characters).hasPrefix("𝔽q and "))

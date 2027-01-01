@@ -8,6 +8,7 @@ enum WindowReviewAction: String, CaseIterable {
     case display, capture, preview, usage, settings, dismiss, outside, escape, tab, sketch, audit
     case workspaceChat = "workspace-chat"
     case compose, submit, manuscript, completion, calculator, latest, direction
+    case outline, openExchange = "open-exchange"
     case sources, openSource = "open-source"
     case hoverPDF = "hover-pdf", model, attachDrawing = "attach-drawing"
     case hoverCitation = "hover-citation", followCitation = "follow-citation"
@@ -174,6 +175,11 @@ extension Desk {
                 inspected.append("\(count ?? 0)")
             }
             throw Problem.message("No named citation in \(surfaces.count) web views, with \(inspected) citation counts.")
+        case .outline:
+            try await window.pressReviewButton("chat-contents")
+        case .openExchange:
+            guard let route, let id = UUID(uuidString: route) else { throw Problem.message("Choose a saved question.") }
+            try await window.pressReviewButton("chat-entry-" + id.uuidString)
         case .latest:
             guard let transcript else { throw Problem.message("Open a conversation.") }
             if !transcript.snapshot.following { try await window.pressReviewButton("follow-chat") }

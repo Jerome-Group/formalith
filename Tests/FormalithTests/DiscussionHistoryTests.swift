@@ -31,6 +31,39 @@ final class DiscussionHistoryTests: XCTestCase {
         return body
     }
 
+    func testFindAPageOrProblemInAFullLecture() {
+        var turns = numbered(30)
+        let whole = SelectionRegion(x: 0, y: 0, width: 1, height: 1, snapshot: "page")
+        func page(_ n: Int) -> Reference {
+            Reference(record: paper, revision: "original", page: n, region: whole, sourceTitle: "Symmetry")
+        }
+        turns[0].passage = page(13)
+        turns[0].companions = [page(14), page(15)]
+        turns[0].question = "Teach this reading, including the vector example."
+        turns[0].answer = "The first point.\n### PDF p. 13 (printed p. 86) — Orbits in $GL_2$ [[R1:p13]]\nExample."
+        turns[1].answer = "## (a)\nSteps\n## 2(b)(ii)\n## ii.b(1)"
+        let items = turns.enumerated().map { DiscussionEntry($0.element, at: $0.offset) }
+        XCTAssertEqual(items.first?.caption, "pp. 13–15 · Symmetry")
+        XCTAssertEqual(items.first?.title, "Orbits in GL₂")
+        XCTAssertEqual(items.last?.caption, "Q30 · p. 30")
+        XCTAssertEqual(items[1].title, turns[1].question)
+        XCTAssertEqual(items.map(\.number), Array(1...30))
+        for query in ["orbits", "13–15", "Vector example", "symmetry"] {
+            XCTAssertEqual(items.filter { $0.matches(query) }.map(\.id), [turns[0].id])
+        }
+        for query in ["14", "page 14", "p. 14"] {
+            XCTAssertEqual(items.filter { $0.matches(query) }.map(\.id), [turns[0].id, turns[13].id])
+        }
+        XCTAssertEqual(items.filter { $0.matches("The first point") }.map(\.id), [turns[0].id])
+        XCTAssertEqual(items.filter { $0.matches("Q29") }.map(\.id), [turns[28].id])
+        XCTAssertEqual(items.filter { $0.matches("") }.count, 30)
+        turns[0].companions = [page(17)]
+        turns[0].status = .failed
+        let interrupted = DiscussionEntry(turns[0], at: 0)
+        XCTAssertEqual(interrupted.caption, "Failed · p. 13 · Symmetry")
+        XCTAssertEqual(interrupted.title, turns[0].question)
+    }
+
     func testComparesEarlyProblemsWithoutLosingTheirResultsOrTheLatestWork() throws {
         let turns = numbered(24)
         for prompt in ["Check the solutions for problems 1, 2, 3. Compare with our earlier work.",
@@ -46,6 +79,21 @@ final class DiscussionHistoryTests: XCTestCase {
         let latest = try history(turns, "Go on.")
         XCTAssertTrue(latest.contains("Result 24."))
         XCTAssertFalse(latest.contains("Method 1."))
+    }
+
+    func testEarlierDirectionPointsToItsOwnExchangeEvenWhenTheWorksheetNumbersRepeat() throws {
+        var turns = numbered(30)
+        turns[1].question = "Problem 8 is unclear."
+        turns[22].question = turns[1].question
+        let prompt = turns[1].replyLead(in: turns) + "Why?"
+        XCTAssertTrue(prompt.hasPrefix("About reply 2 in this chat"))
+        let history = DiscussionHistory(turns, question: prompt) { _ in true }
+        XCTAssertEqual(history.focused.first, 1)
+        let plan = PlanPrompt(question: prompt, mode: .teach, history: turns)
+        XCTAssertTrue(plan.recent.contains { $0.id == turns[1].id })
+        XCTAssertTrue(turns[29].replyLead(in: turns).isEmpty)
+        let excluded = DiscussionHistory(turns, question: prompt) { $0.id != turns[1].id }
+        XCTAssertFalse(excluded.focused.contains(1))
     }
 
     func testPageIncludesTheCompanionAndFirstQuestionHasPriorityOverLaterPageNumbers() throws {

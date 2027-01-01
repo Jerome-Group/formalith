@@ -83,8 +83,10 @@ def seed(command, root, bundle):
         return dict(id=tid, date=date, mode="Teach", question=question, answer=answer, trace="", provider="Example",
                     status="finished", context=[], tools=[], usage=usage)
 
-    change(history, turns=[turn(i, "How does changing a representative affect this product?", "Compare both left cosets.")
-                           for i in range(16, 0, -1)])
+    examples = [turn(i, "How does changing a representative affect this product?",
+                     f"## Example {17-i} — Choosing representatives\n\nCompare both left cosets.")
+                for i in range(16, 0, -1)]
+    change(history, turns=examples)
     quoted = create("conversation", "Statement of the normality lemma", *group)
     claim = turn(1, "What does Lemma 2.1 say?", statement.replace("Lemma 2.1.", "**Lemma 2.1.**"))
     claim.update(inlineLinks=[dict(text="Lemma 2.1", label="Lemma 2.1", targets=[ref])])
@@ -114,7 +116,7 @@ Multiplying by $k\in H$ still leaves an element of $H$. Hence $(ah)(bk)H=abH$.
                                                "Prove the converse by starting with a well-defined product."],
                                    draft=TAB_QUESTION))
     change(chat, turns=[lesson])
-    return goal["id"], note["id"], chat["id"], source["id"], quoted["id"]
+    return goal["id"], note["id"], chat["id"], source["id"], quoted["id"], history["id"], examples[1]["id"]
 
 
 def seed_audit(command, goal, source):
@@ -392,7 +394,7 @@ def main():
 
         command("init")
         if not args.empty and not args.compile and not args.editor and not args.calculator:
-            goal, note, chat, source, quoted = seed(command, root, exe.parents[1])
+            goal, note, chat, source, quoted, discussion, earlier = seed(command, root, exe.parents[1])
             if args.audit:
                 records = seed_audit(command, goal, source)
             if args.paper:
@@ -491,6 +493,17 @@ def main():
                         witness = command("observe")
                         assert witness["reference"]["record"] == note and witness["selection"] == quoted
                         command("select", "--back")
+                    if label == "1728":
+                        command("select", discussion)
+                        command("window", "outline")
+                        capture("contents")
+                        command("window", "open-exchange", earlier)
+                        capture("earlier")
+                        place = command("observe")["transcript"]
+                        assert place.get("readingTurn") == earlier and place["offset"] < place["range"] / 2, place
+                        command("window", "latest")
+                        time.sleep(0.45)
+                        assert command("observe")["transcript"]["following"]
                     command("select", chat)
                     capture("lesson-" + label)
                     check_model()
