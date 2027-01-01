@@ -8,7 +8,7 @@ enum WindowReviewAction: String, CaseIterable {
     case display, capture, preview, usage, settings, dismiss, outside, escape, tab, sketch, audit
     case workspaceChat = "workspace-chat"
     case compose, submit, manuscript, completion, calculator, latest, direction
-    case outline, openExchange = "open-exchange", practiceHint = "practice-hint"
+    case outline, openExchange = "open-exchange", practiceHint = "practice-hint", prepareRetry = "prepare-retry"
     case sources, openSource = "open-source"
     case hoverPDF = "hover-pdf", model, attachDrawing = "attach-drawing"
     case hoverCitation = "hover-citation", followCitation = "follow-citation", followPage = "follow-page"
@@ -176,6 +176,18 @@ extension Desk {
                 inspected.append("\(count ?? 0)")
             }
             throw Problem.message("No named citation in \(surfaces.count) web views, with \(inspected) citation counts.")
+        case .prepareRetry:
+            guard let route, let id = UUID(uuidString: route), let chat,
+                  let turn = chat.record.content.conversation?.turns.first(where: { $0.id == id }) else {
+                throw Problem.message("Open an interrupted exchange.")
+            }
+            try await window.pressReviewButton("prepare-retry-" + id.uuidString)
+            let limit = ContinuousClock.now + .seconds(2)
+            while retryOf != id, .now < limit { try await Task.sleep(for: .milliseconds(50)) }
+            guard retryOf == id, composer == turn.question, mode == turn.mode, attachment == turn.passage,
+                  visibleReadings == turn.companions ?? [], sketch == turn.sketch, self.chat == chat,
+                  activity[chat.id] == nil else { throw Problem.message("The exact retry draft was not restored.") }
+            return try .success(["turn": id.uuidString, "companions": String(visibleReadings.count)])
         case .practiceHint:
             guard let item = selected, item.kind == .exercise, composer.isEmpty else {
                 throw Problem.message("Open an exercise with an empty composer.")

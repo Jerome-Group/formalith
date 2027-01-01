@@ -1,6 +1,63 @@
 import Foundation
 
 extension Desk {
+    func prepareRetry(_ turn: Turn) throws {
+        guard let chat, turn.chatID == nil || turn.chatID == chat.id, activity[chat.id] == nil,
+              !turn.isSavedQuestion, chat.record.content.conversation?.turns.contains(turn) == true else {
+            throw Problem.message("Reopen this exchange when the conversation is idle.")
+        }
+        guard composer.isEmpty, preparedQuestion == nil, retryOf == nil, drawing == nil,
+              sketch == nil, replyingTo == nil, extraContext.isEmpty, linkedWorkspaces.isEmpty,
+              attachment == nil || attachment == turn.passage,
+              readAlong.isEmpty || readAlong == turn.companions else {
+            throw Problem.message("Finish or clear this draft before preparing another question.")
+        }
+        let library = try store()
+        let trace = try turn.request.map { try library.agentTrace($0, for: turn.id) }
+        let excluded = excludedContext.union(trace?.manifest.excluded ?? [])
+        var additional = Set(trace?.attachedRecords ?? [])
+        if let annotation = turn.annotation { additional.insert(annotation.record) }
+        guard !turn.intersects(excluded), additional.isDisjoint(with: excluded),
+              trace?.manifest.linkedWorkspaces?.isEmpty != false else {
+            throw Problem.message("Check exclusions and linked workspaces before reusing this question.")
+        }
+        let missing = Problem.message("An attachment changed or is unavailable. Reopen it before asking again.")
+        for id in additional {
+            guard let current = state.current[id], !current.record.archived,
+                  state.waiting[id] == nil, state.conflicts[id] == nil,
+                  !current.record.refers(to: excluded),
+                  trace?.manifest.revisions[id].map({ $0 == current.revision }) ?? true else { throw missing }
+        }
+        let readings = [turn.passage, turn.sketch, turn.annotation].compactMap { $0 } + (turn.companions ?? [])
+        for ref in readings {
+            guard let current = state.current[ref.record], !current.record.archived, state.available(ref),
+                  state.waiting[ref.record] == nil, state.conflicts[ref.record] == nil else { throw missing }
+            let item = try current.revision == ref.revision ? current : library.dereference(ref)
+            guard item.contains(ref), item.kind == .conversation || !item.record.refers(to: excluded) else { throw missing }
+            if let image = ref.region?.snapshot {
+                guard let data = try? library.vault.data(image), !data.isEmpty else { throw missing }
+            }
+            if ref == turn.sketch {
+                guard current.revision == ref.revision, let sketch = item.record.content.note?.sketch,
+                      let data = try? library.vault.data(sketch.preview), Sketch.isPreview(data) else { throw missing }
+            }
+            if ref == turn.annotation {
+                guard current.revision == ref.revision, item.record.content.annotation?.passage == turn.passage else { throw missing }
+            }
+        }
+        if trace?.access != AgentOptions.Access.full.rawValue { access = .scoped }
+        excludedContext = excluded
+        extraContext = additional
+        mode = turn.mode
+        attachment = turn.passage
+        readAlong = turn.companions ?? []
+        sketch = turn.sketch
+        replyingTo = turn.annotation
+        retryOf = turn.id
+        composer = turn.question
+        focusAgent()
+    }
+
     func prepareQuestion(_ turn: Turn) {
         guard let chat, turn.chatID == nil || turn.chatID == chat.id,
               chat.record.content.conversation?.turns.contains(where: { $0.matchesDraft(turn) }) == true,

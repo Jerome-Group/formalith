@@ -87,6 +87,7 @@ struct Session: Sendable {
                                reviewChanges: options.reviewChanges, reviewDrafts: options.reviewDrafts,
                                profile: options.profile.rawValue, chore: question.chore?.rawValue,
                                requested: .init(options.route, model: pick.model, effort: pick.effort))
+        trace.attachedRecords = question.additional.isEmpty ? nil : question.additional.sorted { $0.uuidString < $1.uuidString }
         var turn = Turn(id: question.id, mode: question.mode, question: prompt, passage: question.selection, annotation: question.replyingTo,
                         companions: companions.isEmpty ? nil : companions,
                         context: ((manifest.passages ?? []) + manifest.excerpts).map(\.reference))
@@ -100,6 +101,11 @@ struct Session: Sendable {
                 throw Problem.message("The saved question changed. Reopen it before sending.")
             }
             turn.submittedExcerpt = saved.submittedExcerpt
+        } else if let id = question.retryOf,
+                  let prior = dialogue.turns.first(where: { $0.id == id }),
+                  prior.question == prompt, prior.passage == question.selection, prior.sketch == question.sketch,
+                  (prior.companions ?? []) == companions, !prior.intersects(question.excluded) {
+            turn.submittedExcerpt = prior.submittedExcerpt
         } else {
             turn.submittedExcerpt = dialogue.turns.first { $0.id == question.id }?.submittedExcerpt
         }

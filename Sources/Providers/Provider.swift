@@ -150,6 +150,17 @@ public struct ProviderToolResult: Codable, Equatable, Sendable {
 public typealias ProviderToolHandler = @Sendable (ProviderToolCall) async throws -> ProviderToolResult
 
 public struct ProviderRequest: Codable, Equatable, Sendable {
+    public static let longestAnswerSeconds = 1_200
+
+    var answerSeconds: Int {
+        var sawImage = false
+        for case .image in input {
+            if sawImage { return Self.longestAnswerSeconds }
+            sawImage = true
+        }
+        return 600
+    }
+
     public let id: UUID
     public let route: ProviderRoute
     public let model: String?
@@ -306,7 +317,7 @@ public struct ProviderClient: Sendable {
                     switch request.route {
                     case .codexChatGPT:
                         #if os(macOS)
-                        let result = try await withCodex { wire in
+                        let result = try await withCodex(timeout: .seconds(request.answerSeconds)) { wire in
                             try await wire.run(request, continuation, handleTool: handleTool)
                         }
                         try Task.checkCancellation()

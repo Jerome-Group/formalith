@@ -51,6 +51,10 @@ struct HostWork: Codable, Sendable {
     let workspace: UUID
     let action: Action
 
+    // Leave time for final bookkeeping on the host, then for the client to receive the revision.
+    static let answerSeconds = 1_320
+    var replyDeadline: Duration { HostRequest.work(self).deadline + .seconds(30) }
+
     var chat: UUID? {
         if case .ask(let question) = action { return question.chat }
         return nil
@@ -63,6 +67,16 @@ enum HostEvent: Codable, Sendable {
     case delta(String)
 }
 
+extension HostRequest {
+    var deadline: Duration {
+        switch self {
+        case .follow: .seconds(86_400)
+        case .work(let work) where work.chat != nil: .seconds(HostWork.answerSeconds)
+        default: .seconds(600)
+        }
+    }
+}
+
 enum HostResult: Codable, Sendable {
     case nearby(NearbyResponse)
     case saved(UUID, String)
@@ -73,7 +87,7 @@ extension HostClient {
                  observe: @escaping @Sendable (HostEvent) async -> Void = { _ in }) async throws -> HostResult {
         try Task.checkCancellation()
         return try await withTaskCancellationHandler {
-            try await request(.work(work), timeout: .seconds(630)) { connection in
+            try await request(.work(work), timeout: work.replyDeadline) { connection in
                 while true {
                     switch try await connection.hostReply() {
                     case .event(let event): await observe(event)

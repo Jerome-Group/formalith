@@ -187,6 +187,7 @@ struct AgentTrace: Codable, Sendable {
     var requested: Provider?
     var execution: Provider?
     var requests: [Transport] = []
+    var attachedRecords: [UUID]?
 
     struct Provider: Codable, Sendable {
         var route: String

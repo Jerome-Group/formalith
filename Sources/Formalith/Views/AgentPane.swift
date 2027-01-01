@@ -375,7 +375,7 @@ struct AgentPane: View {
                     Spacer()
                     Glyph("Detach pages", "xmark") { desk.attachment = nil }
                 }
-                Toggle("Keep the answer on the first page", isOn: $annotate).font(.caption)
+                Toggle("Save the reply as an annotation on PDF page \(range.pages.lowerBound)", isOn: $annotate).font(.caption)
             } else if let ref = desk.attachment {
                 HStack {
                     ReferenceButton(ref: ref)
@@ -393,7 +393,7 @@ struct AgentPane: View {
                 if let saved = desk.preparedQuestion, saved.passage == ref, let excerpt = saved.submittedExcerpt {
                     DisclosureGroup("Attached passage") { MathPaper(excerpt, size: chatSize) }.font(.callout)
                 } else if !ref.quote.isEmpty { Text(mathLabel: String(ref.quote.prefix(700))).lineLimit(3).font(.caption).foregroundStyle(.secondary) }
-                if original { Toggle(desk.replyingTo == nil ? "Keep the answer on this passage" : "Update this annotation with the reply", isOn: $annotate).font(.caption) }
+                if original { Toggle(desk.replyingTo == nil ? "Save the reply as a passage annotation" : "Update this annotation with the reply", isOn: $annotate).font(.caption) }
             }
             ForEach(range == nil ? desk.visibleReadings : [], id: \.self) { link in
                 HStack {
@@ -474,7 +474,7 @@ struct AgentPane: View {
                 }.frame(minHeight: 24).contentShape(Rectangle())
             }.buttonStyle(.plain).help("Review context").accessibilityLabel("Review context")
             if wide, let id = desk.activeChat, let totals = desk.usage?.group(id)?.totals {
-                Button(totals.tokenLabel) { desk.panel = .usage(id) }
+                Button("Chat · " + totals.tokenLabel) { desk.panel = .usage(id) }
                     .buttonStyle(.plain).fixedSize().help(totals.summary)
             }
             Glyph("Usage", "chart.bar") { desk.panel = .usage(desk.activeChat) }
@@ -737,6 +737,10 @@ private struct TurnView: View {
                 }
                 if turn.status != .finished {
                     Text(detail).font(.callout).foregroundStyle(Color.rust).textSelection(.enabled)
+                    if turn.status != .stale {
+                        Button("Prepare retry", systemImage: "arrow.clockwise") { desk.attempt { try desk.prepareRetry(turn) } }
+                            .buttonStyle(ActionStyle()).reviewControl("prepare-retry-" + turn.id.uuidString)
+                    }
                 }
                 if let changes = turn.changes {
                     let groups = changes.readingGroups(in: desk.state)
@@ -757,34 +761,14 @@ private struct TurnView: View {
                         var copy = ReadingCopy(in: desk.state)
                         let text = copy.answer(turn)
                         copyString(text + copy.endnotes)
-                    }
+                    }.disabled(turn.answer.isEmpty)
                     Glyph("Inspect request", "list.bullet.rectangle") { desk.inspectTrace(turn) }
                     Glyph("Save note", "note.text.badge.plus") { saveNote() }.disabled(turn.answer.isEmpty)
                     if turn.status == .finished || turn.status == .stale, !turn.answer.isEmpty {
                         Glyph("Branch chat", "arrow.triangle.branch") { desk.continueDiscussion(turn) }
                     }
-                    Glyph("Prepare retry", "arrow.clockwise") {
-                        desk.composer = turn.question
-                        desk.retryOf = turn.id
-                        desk.sketch = turn.sketch
-                        desk.mode = turn.mode
-                        desk.attachment = nil
-                        if let ref = turn.passage {
-                            if let latest = desk.state.retryReference(ref) {
-                                desk.attachment = latest
-                                desk.readAlong = (turn.companions ?? []).compactMap(desk.state.retryReference)
-                                if let id = turn.annotation?.record, let note = desk.state.current[id],
-                                   note.record.content.annotation?.passage == latest, !note.record.archived {
-                                    desk.extraContext.insert(id)
-                                    desk.replyingTo = note.ref
-                                }
-                                if latest.revision != ref.revision || desk.readAlong != (turn.companions ?? []) {
-                                    desk.tell("Readings changed. Check the current attachments before sending.")
-                                }
-                            } else {
-                                desk.tell("The passage is no longer available in this version. Reselect it before sending.")
-                            }
-                        }
+                    if turn.status == .finished || turn.status == .stale {
+                        Glyph("Prepare retry", "arrow.clockwise") { desk.attempt { try desk.prepareRetry(turn) } }
                     }
                     Spacer()
                     if let receipt = turn.recordedUsage {
@@ -792,7 +776,7 @@ private struct TurnView: View {
                         let detail = [totals.receipt, totals.splitLabel, turn.usage?.timing, turn.suggestionUsage.map { "Next questions · " + $0.timing }].compactMap { $0 }.joined(separator: " · ")
                         Button { desk.panel = .usage(receipt.chat ?? desk.activeChat, request: receipt.id) } label: {
                             ViewThatFits {
-                                Text(totals.tokenLabel).fixedSize()
+                                Text(receipt.samples.isEmpty && turn.reportedTokens == nil ? "Usage unknown" : totals.tokenLabel).fixedSize()
                                 Image(systemName: "chart.bar")
                             }
                         }

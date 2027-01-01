@@ -10,6 +10,7 @@ struct Invocation: Codable, Sendable {
     var cwd: String
     var instance: UUID?
     var command: String { arguments.first ?? "help" }
+    var replySeconds: Int { command == "ask" ? HostWork.answerSeconds + 60 : 660 }
 
     init(library: Library, operation: UUID = UUID(), arguments: [String], instance: UUID? = nil) {
         workspace = library.id
@@ -177,7 +178,7 @@ final class Writer: @unchecked Sendable {
         do { try connection.address(path + ".sock", listen: false) }
         catch { throw Problem.message("The workspace writer is busy or opening. Retry when it is ready.") }
         try connection.send(request)
-        connection.timeout(660)
+        connection.timeout(request.replySeconds)
         do { return try connection.receive(Reply.self, limit: 64 << 20) }
         catch { throw Problem.message("Writer reply unavailable. Check operation \(request.operation) before retrying.") }
     }

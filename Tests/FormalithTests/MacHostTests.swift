@@ -1,4 +1,5 @@
 import CoreImage
+import Providers
 import Foundation
 import XCTest
 @testable import Formalith
@@ -434,6 +435,21 @@ final class MacHostTests: XCTestCase {
         try await guest.link.sync(created.id)
         XCTAssertEqual(try Library(remote.root).get(remoteNote.id).revision, remoteNote.revision)
         XCTAssertNil(main.state.current[remoteNote.id])
+    }
+
+    func testAnswerDeadlineAllowsTimeToSaveAndReturnTheFinalRevision() throws {
+        let prompt = HostQuestion(chat: UUID(), base: "base", text: "Explain", mode: .teach)
+        let request = HostWork(workspace: UUID(), action: .ask(prompt))
+        XCTAssertGreaterThan(HostRequest.work(request).deadline, .seconds(ProviderRequest.longestAnswerSeconds))
+        XCTAssertGreaterThan(request.replyDeadline, HostRequest.work(request).deadline)
+        let library = try Library(directory.appendingPathComponent("Owner"), create: true)
+        XCTAssertGreaterThan(Duration.seconds(Invocation(library: library, arguments: ["ask"]).replySeconds), request.replyDeadline)
+        XCTAssertEqual(Invocation(library: library, arguments: ["list"]).replySeconds, 660)
+        let run = HostWork(workspace: library.id, action: .execute(HostProject(item: UUID(), revision: "current")))
+        XCTAssertEqual(HostRequest.work(run).deadline, .seconds(600))
+        XCTAssertEqual(run.replyDeadline, .seconds(630))
+        XCTAssertEqual(HostRequest.follow.deadline, .seconds(86_400))
+        XCTAssertEqual(HostRequest.list.deadline, .seconds(600))
     }
 
     func testStagedImageQuestionKeepsOneIdentityAndRejectsChangedImages() throws {
