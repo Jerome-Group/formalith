@@ -1,0 +1,98 @@
+import Foundation
+import XCTest
+@testable import Formalith
+
+final class DiscussionHistoryTests: XCTestCase {
+    private let paper = UUID()
+    private let padding = String(repeating: "A long calculation. ", count: 360)
+
+    private func numbered(_ count: Int) -> [Turn] {
+        (1...count).map { n in
+            Turn(mode: .teach, question: "Tutorial 7, problem \(n). Find the gradient.",
+                 answer: "Method \(n).\n\(padding)\nResult \(n).",
+                 passage: Reference(record: paper, revision: "original", page: n), status: .finished)
+        }
+    }
+
+    private func history(_ turns: [Turn], _ prompt: String, excluding: Set<UUID> = []) throws -> String {
+        let chat = Saved(record: Record(title: "Tutorial", content: .conversation(Dialogue(turns: turns))),
+                         revision: "recorded", date: .now, author: "You")
+        var index = CitationIndex()
+        let manifest = ContextManifest(workspace: UUID(), goal: nil, excluded: excluding)
+        let body = manifest.discussion(chat, index: &index, question: prompt)
+        XCTAssertLessThanOrEqual(body.count, 10_000)
+        for section in body.matches(of: #/(\[\[H\d+\]\]) Learner: (.+)/#) {
+            let target = try index.exact(String(section.1))
+            XCTAssertEqual(target.record, chat.id)
+            XCTAssertEqual(target.revision, "recorded")
+            XCTAssertEqual(turns.first { $0.id == target.block }?.question, String(section.2))
+        }
+        XCTAssertTrue(body.isEmpty || body.contains("[[H"))
+        return body
+    }
+
+    func testComparesEarlyProblemsWithoutLosingTheirResultsOrTheLatestWork() throws {
+        let turns = numbered(24)
+        for prompt in ["Check the solutions for problems 1, 2, 3. Compare with our earlier work.",
+                       "Can you compare Q1–3 with the solutions?", "Review questions 1, 2 and 3."] {
+            let text = try history(turns, prompt)
+            for i in [1, 2, 3, 24] {
+                XCTAssertTrue(text.contains("Method \(i)."), "\(prompt) · \(i)")
+                XCTAssertTrue(text.contains("Result \(i)."), "\(prompt) · \(i)")
+            }
+            XCTAssertFalse(text.contains("Method 11."))
+            XCTAssertTrue(text.contains("omitted"))
+        }
+        let latest = try history(turns, "Go on.")
+        XCTAssertTrue(latest.contains("Result 24."))
+        XCTAssertFalse(latest.contains("Method 1."))
+    }
+
+    func testPageIncludesTheCompanionAndFirstQuestionHasPriorityOverLaterPageNumbers() throws {
+        var turns = numbered(30)
+        turns[0].companions = [Reference(record: paper, revision: "original", page: 91)]
+        for q in ["Go back to page 91.", "How did you do the first question on pages 1–2?"] {
+            let text = try history(turns, q)
+            XCTAssertTrue(text.contains("Result 1."))
+        }
+        XCTAssertFalse(try history(turns, "Differentiate the function at x = 1.").contains("Method 1."))
+    }
+
+    func testASelectedReadingDoesNotRecallTheSamePageFromAnotherBook() {
+        let turns = numbered(20)
+        let prompt = "Revisit PDF pp. 2–4."
+        let book = DiscussionHistory(turns, question: prompt, source: paper) { _ in true }
+        XCTAssertEqual(Set(book.focused), [1, 2, 3])
+        let unrelated = DiscussionHistory(turns, question: prompt, source: UUID()) { _ in true }
+        XCTAssertTrue(unrelated.focused.isEmpty)
+        XCTAssertTrue(DiscussionHistory(turns, question: "Review Exercise 2.3.") { _ in true }.focused.isEmpty)
+    }
+
+    func testExplicitRecallCannotSelectExcludedInterruptedOrUnsentWork() throws {
+        var turns = numbered(22)
+        let secret = UUID()
+        turns[0].consultedRecords = [secret]
+        turns[1].status = .cancelled
+        turns[2].answer = ""
+        turns[3].status = .failed
+        turns[4].status = .started
+        let text = try history(turns, "Compare problems 1 to 6.", excluding: [secret])
+        XCTAssertTrue(text.contains("Result 6."))
+        for n in 1...5 { XCTAssertFalse(text.contains("problem \(n).")) }
+        XCTAssertFalse(try history(turns, "Return to the first question.", excluding: [secret]).contains("Result 1."))
+    }
+
+    func testPhoneRetainsTheEndOfARepeatedlyLongAnswerAndAnEarlierProblem() throws {
+        var turns = numbered(21)
+        turns[20].answer = "Start here. " + String(repeating: "∇𝑥", count: 8_000) + " End here."
+        let prompt = PlanPrompt(question: "Compare Q2 with our last answer.", mode: .discuss, history: turns)
+        let slice = prompt.recent
+        XCTAssertTrue(slice.contains { $0.answer.contains("Result 2.") })
+        XCTAssertEqual(slice.last?.id, turns.last?.id)
+        XCTAssertTrue(slice.last?.answer.hasPrefix("Start here.") == true)
+        XCTAssertTrue(slice.last?.answer.hasSuffix("End here.") == true)
+        XCTAssertLessThanOrEqual(slice.count, 6)
+        XCTAssertLessThanOrEqual(slice.reduce(0) { $0 + $1.answer.utf8.count + $1.question.utf8.count }, 28_000)
+        XCTAssertFalse(slice.contains { $0.answer.contains("�") })
+    }
+}

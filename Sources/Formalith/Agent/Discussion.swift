@@ -12,32 +12,42 @@ extension Turn {
 }
 
 extension ContextManifest {
-    func discussion(_ previous: Saved?, index: inout CitationIndex) -> String {
+    func discussion(_ previous: Saved?, index: inout CitationIndex, question: String = "") -> String {
         guard let previous, let chat = previous.record.content.conversation else { return "" }
+        let turns = chat.turns
+        let history = DiscussionHistory(turns, question: question, source: selection?.record) {
+            ($0.status == .finished || $0.status == .stale) && !$0.answer.isEmpty && !$0.intersects(excluded ?? [])
+        }
         var remaining = 10_000
-        var rows: [String] = []
+        var rows: [(Int, String)] = []
         var seen = Set<String>()
         let material = text
-        for (offset, turn) in chat.turns.suffix(12).reversed().enumerated() {
-            guard remaining > 180, !turn.isSavedQuestion, turn.status == .finished || turn.status == .stale,
-                  !turn.intersects(excluded ?? []) else { continue }
-            let key = "H\(offset + 1)"
-            let prompt = turn.question.clipped(min(1200, remaining / 3))
-            let length = min(offset < 2 ? 4_000 : 980, remaining - prompt.count - 80)
-            var reply = turn.answer.clipped(length)
-            if reply.count > 100 && material.contains(reply) { reply = "Already included in the study record." }
+        let positions = history.focused + history.recent
+        let keys = Dictionary(uniqueKeysWithValues: positions.sorted(by: >).enumerated().map { ($1, "H\($0 + 1)") })
+        for (offset, position) in positions.enumerated() {
+            guard remaining > 180, let key = keys[position] else { break }
+            let turn = turns[position]
+            let focused = offset < history.focused.count
+            let allowance = focused ? 8_000 / history.focused.count : (offset < history.focused.count + 2 ? 5_280 : 1_440)
+            let room = min(remaining, allowance) - 80
+            let prompt = DiscussionHistory.excerpt(turn.question, bytes: min(1_200, room / 3))
+            let space = room - prompt.utf8.count
+            let length = focused ? space : min(4_000, space)
+            var reply = DiscussionHistory.excerpt(turn.answer, bytes: length)
+            if !focused && reply.count > 100 && material.contains(reply) { reply = "Already included in the study record." }
             else {
                 for link in turn.inlineLinks ?? [] where link.text.hasPrefix("[[") {
                     reply = reply.replacingOccurrences(of: link.text, with: link.label)
                 }
             }
-            let exchange = "Learner: \(prompt)\nPrior response (\(turn.status.rawValue)): \(reply.clipped(length))"
+            let exchange = "Learner: \(prompt)\nPrior response (\(turn.status.rawValue)): \(DiscussionHistory.excerpt(reply, bytes: length))"
             guard seen.insert(exchange).inserted else { continue }
-            rows.append("[[\(key)]] " + exchange)
+            let row = "[[\(key)]] " + exchange
+            rows.append((position, row))
             index.add(previous, at: previous.reference(block: turn.id), key: key)
-            remaining -= exchange.count + key.count + 8
+            remaining -= row.utf8.count + 2
         }
-        return rows.reversed().joined(separator: "\n\n")
+        return rows.sorted { $0.0 < $1.0 }.map(\.1).joined(separator: "\n\n")
     }
 }
 
