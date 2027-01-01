@@ -67,7 +67,7 @@ For page images, use `swift test --filter CatalogTests` and a disposable PDF. Ch
 
 For text readings, run `swift test --filter CatalogTests` and `bin/mobile verify "$SIMULATOR_UDID"`. Verify a Markdown link on the other side of a sync. A saved text file has one reading location.
 
-For the course outline, use `window audit course-step-2` and the mobile course fixture. Match questions to the original PDF and edition. Check that opening a question leaves attempts empty and the course chat untouched.
+For the course outline, use `window audit course-step-2` and the mobile course fixture. Match questions to the original PDF and edition. Check that opening a question leaves attempts empty and the course chat untouched. In `CatalogTests` cover course reopening, end of section and changed edition. In an isolated Mac course with a completed range use `window audit course-step-1`, `window resume-course STEP_ID` and `window next-pages`. Verify the same chat, edition and unsent draft. In `ReadingTests` choose the whole range, stage the next page and check the saved question after relaunch.
 
 For course conversations, run `swift test --filter CourseDiscussionTests`, `bin/verify` and `bin/mobile interact "$SIMULATOR_UDID"`. Check that two steps with the same name retain separate questions after a relaunch. Opening one must not send a message. Retain two guided answers and check that the drafts are separate unless the goal specifies a notebook.
 

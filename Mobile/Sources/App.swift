@@ -201,6 +201,7 @@ struct RecordDraft: Identifiable {
     var base: String?
     var heads: [String]?
     var prefill: String?
+    var following: UUID?
 }
 
 @main

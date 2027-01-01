@@ -35,6 +35,10 @@ With the Mac’s tools enabled, send a lesson, use workspace chat, compile a man
 
 For a quick question, choose **Ask about this** on a PDF, note or chat. Check the passage, sketch and question before sending. The Mac checks the saved version and uses its Codex subscription. Choose **Save in Chats** to keep the exchange. To allow just questions and calculations on a matching workspace copy, use **Guest access** in the host panel and **Pair to send** on the other device.
 
+## Study consecutive pages
+
+Open a course step linked to a full PDF page. Choose **Use page images**, select up to four pages and expand the attachment to inspect them. After a teaching reply, **Reply in chat → Continue with** prepares the next pages in the same edition and section. Edit the question or save it for later. A quotation or a crop stays attached as selected.
+
 ## Ask without your Mac
 
 From the welcome screen or **Workspace → ChatGPT plan**, choose **Continue with ChatGPT**. This optional [OpenAI preview](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) requires internet and an eligible account. The self-built app uses [local registration](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) and this device’s Keychain. Manage connected accounts, the model and usage from the same screen. A distributed build would need its own [mobile sign-in setup](https://developers.openai.com/siwc/native-mobile).

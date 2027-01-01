@@ -62,10 +62,12 @@ extension Desk {
             switchChat(target.existing?.id, in: goal, pending: target.existing == nil ? target.record : nil)
         }
         let untouchedOpening = target.map { discussion in
-            attachment == discussion.passage && (composer.isEmpty || composer == discussion.opening)
+            let reading = discussion.reading
+            return attachment == reading.passage && readAlong == reading.companions &&
+                (composer.isEmpty || composer == discussion.opening)
         } ?? false
-        guard ((composer.trimmed.isEmpty && attachment == nil) || untouchedOpening),
-              preparedQuestion == nil, retryOf == nil, replyingTo == nil, readAlong.isEmpty,
+        guard ((composer.trimmed.isEmpty && attachment == nil && readAlong.isEmpty) || untouchedOpening),
+              preparedQuestion == nil, retryOf == nil, replyingTo == nil,
               extraContext.isEmpty, drawing == nil, sketch == nil else {
             focusAgent()
             throw Problem.message("Finish or clear the draft in this chat before asking about the exercise.")
@@ -94,8 +96,10 @@ extension Desk {
             let untouched = composer.isEmpty && attachment == nil && sketch == nil && drawing == nil &&
                 replyingTo == nil && retryOf == nil && extraContext.isEmpty && readAlong.isEmpty
             if untouched, activity[saved.id] == nil {
-                if let passage = discussion.passage, !excludedContext.contains(passage.record), state.available(passage) {
+                let reading = discussion.reading
+                if let passage = reading.passage, reading.references.allSatisfy({ !excludedContext.contains($0.record) && state.available($0) }) {
                     attachment = passage
+                    readAlong = reading.companions
                 }
                 if saved.record.content.conversation?.turns.isEmpty == true {
                     mode = .teach

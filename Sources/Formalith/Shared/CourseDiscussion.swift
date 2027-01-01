@@ -88,12 +88,17 @@ struct CourseDiscussion {
         }
     }
 
-    var passage: Reference? {
-        let previous = existing?.record.content.conversation?.turns.last {
+    var reading: ChatReading {
+        guard let previous = existing?.record.content.conversation?.turns.last(where: {
             $0.status == .finished && $0.passage?.page != nil
-        }
-        return previous?.passage ?? step.source
+        }) else { return ChatReading(passage: step.source) }
+        let reading = previous.chatReading
+        // A page range is a single reading. Independent references belong to the original question.
+        if previous.isSavedQuestion || reading.range != nil { return reading }
+        return ChatReading(passage: previous.passage, excerpt: previous.submittedExcerpt)
     }
+
+    var passage: Reference? { reading.passage }
 
     var opening: String {
         "Teach me \(step.title) in the order of the reading. Start with the idea behind the first part and show the working."

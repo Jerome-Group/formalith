@@ -164,14 +164,11 @@ struct StudyReader: View {
                 }
                 MathText(parts: parts, anchor: anchor?.block, article: article, outline: outline,
                          open: open, select: select, followUp: { id, prompt in
-                    guard let turn = saved.record.content.conversation?.turns.first(where: { $0.id == id }),
+                    guard !isHistory, let turns = saved.record.content.conversation?.turns,
+                          let turn = turns.first(where: { $0.id == id }),
                           turn.nextQuestions?.directions.contains(prompt) == true else { return }
-                    if !isHistory, workspace.services?.model != nil {
-                        let lead = turn.replyLead(in: saved.record.content.conversation?.turns ?? [])
-                        path.newConversation = RecordDraft(record: saved.record, base: saved.revision, prefill: lead + prompt)
-                    } else {
-                        path.excerpt = ReadingExcerpt(saved, text: turn.reviewedAnswer, origin: saved.reference(block: id), prompt: prompt)
-                    }
+                    path.newConversation = RecordDraft(record: saved.record, base: saved.revision,
+                                                       prefill: turn.replyLead(in: turns) + prompt, following: id)
                 }).background(Theme.card)
             }
             .toolbar {

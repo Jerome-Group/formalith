@@ -67,11 +67,7 @@ struct ChatDraft: View {
                         Text(continuing ? "Continue the conversation" : global ? "What needs doing in \(workspace.folder?.name ?? "this workspace")?" : "What would you like to understand?")
                             .font(.system(.title2, design: .serif, weight: .semibold))
                         Panel {
-                            if fetching {
-                                ProgressView("Opening reading")
-                            } else if !reading.references.isEmpty || reading.excerpt != nil {
-                                AttachedReading(reading: $reading)
-                            }
+                            attachmentControls
                             if missingDrawing {
                                 Text("The saved drawing is unavailable. Reattach it or remove it before sending.")
                                     .font(.subheadline).foregroundStyle(Theme.warning)
@@ -137,38 +133,7 @@ struct ChatDraft: View {
             .navigationTitle(continuing ? "Reply" : "New question")
             .interactiveDismissDisabled(request != nil || question.nonempty != nil || drawing != nil)
             .sheet(isPresented: $pairing) { PairMac(fromHome: false).environment(workspace) }
-            .task {
-                guard !initial else { return }
-                initial = true
-                global = draft.record.content.conversation?.workspace == true
-                mode = draft.record.content.conversation?.mode ?? .discuss
-                if !global && workspace.plan.connected && (!hosted || prior?.record.content.conversation?.turns.last?.provider.hasPrefix("ChatGPT · ") == true) {
-                    direct = true
-                }
-                if let prefill = draft.prefill { question = prefill }
-                if draft.prefill == nil, continuing, let last = draft.record.content.conversation?.turns.last, last.isSavedQuestion {
-                    mode = last.mode
-                    question = last.question
-                    reading = last.chatReading
-                    if let image = last.sketch {
-                        fetching = true
-                        defer { fetching = false }
-                        do {
-                            let item = try await workspace.disk.exact(image)
-                            guard item.record.content.note?.sketch != nil else { throw NearbyFailure.sketch }
-                            sketch = item
-                        } catch { missingDrawing = true }
-                    }
-                } else if let origin = draft.record.content.conversation?.origin, let step = origin.block,
-                          let chat = try? CourseDiscussion(goal: origin.record, step: step, in: workspace.state),
-                          chat.record.id == draft.record.id, let passage = chat.passage {
-                    fetching = true
-                    defer { fetching = false }
-                    reading.passage = passage
-                    do { reading.excerpt = try await workspace.disk.courseExcerpt(passage) }
-                    catch { failure = error.localizedDescription }
-                }
-            }
+            .task { await openQuestion() }
             .toolbar(drawing == nil ? .visible : .hidden, for: .navigationBar)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -185,6 +150,98 @@ struct ChatDraft: View {
             .confirmationDialog("Discard the draft?", isPresented: $discard, titleVisibility: .visible) {
                 Button("Discard", role: .destructive) { dismiss() }
             }
+        }
+    }
+
+    private func openQuestion() async {
+        guard !initial else { return }
+        initial = true
+        let chat = draft.record.content.conversation
+        global = chat?.workspace == true
+        mode = chat?.mode ?? .discuss
+        if !global && workspace.plan.connected && (!hosted || chat?.turns.last?.provider.hasPrefix("ChatGPT · ") == true) {
+            direct = true
+        }
+        fetching = true
+        defer { fetching = false }
+        if continuing, let last = chat?.turns.last, last.isSavedQuestion {
+            mode = last.mode
+            question = last.question
+            reading = last.chatReading
+            if draft.prefill != nil { failure = "This chat has an unsent question. Finish it before starting another." }
+            if let image = last.sketch {
+                do {
+                    let item = try await workspace.disk.exact(image)
+                    guard item.record.content.note?.sketch != nil else { throw NearbyFailure.sketch }
+                    sketch = item
+                } catch { missingDrawing = true }
+            }
+            return
+        }
+        question = draft.prefill ?? ""
+        if let id = draft.following, let turn = chat?.turns.first(where: { $0.id == id }) {
+            reading = turn.chatReading
+        } else if let origin = chat?.origin, let step = origin.block,
+                  let discussion = try? CourseDiscussion(goal: origin.record, step: step, in: workspace.state),
+                  discussion.record.id == draft.record.id {
+            reading = discussion.reading
+        }
+        if let passage = reading.passage, reading.excerpt == nil, passage.region == nil {
+            do { reading.excerpt = try await workspace.disk.courseExcerpt(passage) }
+            catch { failure = error.localizedDescription }
+        }
+    }
+
+    private var nextRange: ReadingRange? {
+        guard !global, committed == nil, draft.prefill == nil, question.nonempty == nil, sketch == nil,
+              let turn = draft.record.content.conversation?.turns.last,
+              reading.references.isEmpty || reading == turn.chatReading else { return nil }
+        return turn.nextPages(in: workspace.state)
+    }
+
+    private var imageChoices: [ReadingRange] {
+        guard let source = reading.passage, reading.companions.isEmpty, draft.following == nil,
+              draft.record.content.conversation?.turns.last?.isSavedQuestion != true,
+              let item = workspace.state.current[source.record],
+              workspace.state.conflicts[item.id] == nil, workspace.state.waiting[item.id] == nil else { return [] }
+        return ReadingRange.choices(from: source, in: item)
+    }
+
+    @ViewBuilder private var attachmentControls: some View {
+        if fetching {
+            ProgressView("Opening reading")
+        } else {
+            if !reading.references.isEmpty || reading.excerpt != nil {
+                AttachedReading(reading: $reading)
+            }
+            if let range = nextRange {
+                Button("Continue with \(range.label)", systemImage: "book.pages") { select(range) }
+                    .accessibilityHint("Prepare an editable question without sending")
+            } else if !imageChoices.isEmpty {
+                Menu("Use page images", systemImage: "doc.richtext") {
+                    ForEach(imageChoices, id: \.pages.upperBound) { range in
+                        Button(range.label) { select(range) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func select(_ range: ReadingRange) {
+        guard !fetching, request == nil else { return }
+        writing = false
+        fetching = true
+        failure = nil
+        Task {
+            defer { fetching = false }
+            do {
+                let pages = try await workspace.disk.capture(range)
+                reading = pages
+                if question.nonempty == nil || (draft.base == nil && question == draft.prefill) {
+                    question = range.question
+                    mode = .teach
+                }
+            } catch { failure = error.localizedDescription }
         }
     }
 
