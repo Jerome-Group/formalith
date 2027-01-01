@@ -57,7 +57,7 @@ PDFs show one page across at every width. Use the percentage menu for a differen
 5. Collect the useful passages, exchanges and computations in a study note. Keep a shared definition in a concept note. When another problem uses the same letter differently, attach that interpretation to the other goal.
 6. Revise the next reading when you discover a gap. Keep earlier work and mark what is still unclear. Exercises record attempts and the help you used. Reading a solution and reproducing it independently are different events.
 
-Hover over a linked result to read its exact statement. If the paragraph already quotes it, the popover gives the source and offers **Compare original** or **Open beside**. Follow a citation to its original edition, page, block or declaration. On a scan, transcribe a page and correct the text while keeping the original image. When the printed page differs from the PDF index, check both. Two sections can share a page. A choice of destinations means Formalith needs your help identifying the passage. An earlier version stays available when the current text changes.
+Hover over a linked result to read its exact statement. If the paragraph already quotes it, the popover gives the source and offers **Compare original** or **Open beside**. Follow a citation to its original edition, page, block or declaration. On a scan, transcribe a page and correct the text while keeping the original image. If a fraction, bound or diagram is unclear, choose **Page actions → Ask with page image**. Check the page before sending. This attaches the entire visible PDF page, including its margins. When the printed page differs from the PDF index, check both. Two sections can share a page. A choice of destinations means Formalith needs your help identifying the passage. An earlier version stays available when the current text changes.
 
 ## Follow a goal on the roadmap
 
@@ -161,5 +161,7 @@ formalith --workspace "$desk" interpret "integrate x^2 from 0 to 1"
 formalith --workspace "$desk" doctor
 formalith --gui "$desk"
 ~~~
+
+For a visual question, use `formalith --workspace "$desk" ask new "How were these bounds chosen?" --source ID --page 2 --page-image` after importing a PDF. Replace `ID` with the record from `list`. Add `--through 3` if the question continues on page 3. Up to four consecutive pages go to the selected tutor as images. This uses your provider allowance.
 
 In another terminal use the same folder with `observe`, `list`, `context GOAL_ID` or `history RECORD_ID`. A running app handles commands for its folder even after you close the window. Pass `--instance UUID` to address that specific writer. Changes use the revision you inspected as `--base`. Reuse an `--operation UUID` with the same request when retrying. Run `formalith --help` for syntax.

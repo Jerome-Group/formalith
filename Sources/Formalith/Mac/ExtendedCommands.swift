@@ -292,6 +292,20 @@ extension CommandService {
                 request.selection = source.reference(block: block, file: name, quote: (section?.text ?? attempt?.summary ?? "").clipped(8000))
             }
         }
+        if args.values.contains("--page-image") || args.values.contains("--through") {
+            guard args.values.first == "ask", args.values.contains("--page-image"),
+                  try args.singleOption("source") != nil, try args.singleOption("page") != nil,
+                  let ref = request.selection, request.companions.isEmpty else {
+                throw Problem.message("Use ask with --source ID --page N --page-image and an optional --through LAST.")
+            }
+            let last = try args.singleOption("through").map { value in
+                guard let page = Int(value) else { throw Problem.message("Supply the last PDF page number.") }
+                return page
+            }
+            let pages = try library.pageImages(ref, through: last)
+            request.selection = pages.first
+            request.companions = pages.rest
+        }
         return request
     }
 }

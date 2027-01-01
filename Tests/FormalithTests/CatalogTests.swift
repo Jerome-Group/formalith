@@ -333,6 +333,45 @@ final class CatalogTests: XCTestCase {
         return (folder, try Library(folder.appendingPathComponent("workspace"), create: true))
     }
 
+    func testExplicitPageImagesStayInOrderAndKeepTheirSourceRevision() throws {
+        let workspace = try makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: workspace.folder) }
+        let library = workspace.library
+        let url = workspace.folder.appendingPathComponent("Slides.pdf")
+        try makePDF().write(to: url)
+        let record = try XCTUnwrap(Catalog.importFile(url, into: library.vault, kind: .lecture).first)
+        let paper = try library.save(record)
+        var renamed = record
+        renamed.title = "Updated slides"
+        _ = try library.save(renamed, base: paper.revision)
+        let service = CommandService(library: library, instance: UUID())
+        let state = try library.read()
+        func request(_ input: [String]) throws -> ContextRequest {
+            let values = ["ask", "new", "Which term?", "--source", paper.id.uuidString, "--revision", paper.revision] + input
+            return try service.contextRequest(.init(values: values, cwd: workspace.folder.path),
+                                              state: state, goal: nil)
+        }
+        let ordinary = try request(["--page", "2"])
+        XCTAssertNil(ordinary.selection?.region)
+        let selected = try request(["--page", "2", "--page-image", "--through", "4"])
+        let refs = [try XCTUnwrap(selected.selection)] + selected.companions
+        XCTAssertEqual(refs.compactMap(\.page), [2, 3, 4])
+        for ref in refs {
+            XCTAssertTrue(paper.contains(ref))
+            let bytes = try library.vault.data(XCTUnwrap(ref.region?.snapshot))
+            XCTAssertNotNil(NSImage(data: bytes))
+        }
+        let manifest = try selected.assemble(in: library, state: state)
+        XCTAssertEqual(manifest.companions, selected.companions)
+        for flags in [["--page-image"], ["--page", "2", "--through", "3"],
+                      ["--page-image", "--page", "2", "--through", "1"],
+                      ["--page-image", "--page", "1", "--through", "5"],
+                      ["--page-image", "--page", "2", "--through", "5"],
+                      ["--page-image", "--page", "1", "--exclude", paper.id.uuidString]] {
+            XCTAssertThrowsError(try request(flags), flags.joined(separator: " "))
+        }
+    }
+
     func testPDFKitImageMarkersAreNotAReadableTextLayer() {
         XCTAssertNil("\u{fffc}\n\u{fffc} \n".pdfReadingText)
         XCTAssertNil(" \n\t".pdfReadingText)

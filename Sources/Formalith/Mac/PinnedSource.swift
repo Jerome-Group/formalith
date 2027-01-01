@@ -2,6 +2,31 @@ import PDFKit
 import AppKit
 
 extension Library {
+    func pageImages(_ ref: Reference, through last: Int? = nil) throws -> (first: Reference, rest: [Reference]) {
+        let saved = try dereference(ref)
+        guard saved.contains(ref), let first = ref.page, let source = saved.record.content.source,
+              source.isPDF, let digest = source.original else {
+            throw Problem.message("Choose a page of an available PDF.")
+        }
+        let end = last ?? first
+        guard end >= first, end - first < 4, end <= source.pages,
+              saved.contains(saved.reference(page: end, unit: ref.unit)),
+              let document = PDFDocument(data: try vault.data(digest)), end <= document.pageCount else {
+            throw Problem.message("Choose up to four consecutive pages in this reading.")
+        }
+        func capture(_ number: Int) throws -> Reference {
+            try autoreleasepool {
+                guard let page = document.page(at: number - 1) else {
+                    throw Problem.message("The selected PDF page is unavailable.")
+                }
+                var region = SelectionRegion(x: 0, y: 0, width: 1, height: 1)
+                region.snapshot = try vault.put(region.png(from: page))
+                return saved.reference(page: number, unit: ref.unit, region: region)
+            }
+        }
+        return try (capture(first), (first..<end).map { try capture($0 + 1) })
+    }
+
     func pin(_ link: Reference, rectangle: String?, quote: String?) throws -> Reference {
         let item = try dereference(link)
         guard let source = item.record.content.source, let original = source.original,
