@@ -648,7 +648,7 @@ struct Turn: Codable, Identifiable, Hashable, Sendable {
     func matchesDraft(_ other: Turn) -> Bool {
         isSavedQuestion && other.isSavedQuestion && id == other.id && chatID == other.chatID &&
             question == other.question && mode == other.mode && passage == other.passage && sketch == other.sketch &&
-            submittedExcerpt == other.submittedExcerpt
+            (companions ?? []) == (other.companions ?? []) && submittedExcerpt == other.submittedExcerpt
     }
 
     struct Change: Codable, Hashable, Sendable {

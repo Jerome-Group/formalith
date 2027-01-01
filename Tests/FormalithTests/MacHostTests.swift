@@ -424,6 +424,7 @@ final class MacHostTests: XCTestCase {
         XCTAssertEqual(main.state.current[chat]?.revision, guest.state.current[chat]?.revision)
         XCTAssertNil(main.activity[chat])
         XCTAssertNil(guest.activity[chat])
+        try await checkNewPageImages(from: guest, to: main)
         let created = try await guest.link.create("Combinatorics")
         try await guest.openConnected(created)
         try await waitFor("Viewer did not enter the new workspace") { guest.connectedSpace?.id == created.id }
@@ -433,6 +434,96 @@ final class MacHostTests: XCTestCase {
         try await guest.link.sync(created.id)
         XCTAssertEqual(try Library(remote.root).get(remoteNote.id).revision, remoteNote.revision)
         XCTAssertNil(main.state.current[remoteNote.id])
+    }
+
+    func testStagedImageQuestionKeepsOneIdentityAndRejectsChangedImages() throws {
+        let library = try Library(directory.appendingPathComponent("Guest"), create: true)
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let file = root.appendingPathComponent("Resources/Examples/Orbit.pdf")
+        let paper = try library.save(XCTUnwrap(Catalog.importFile(file, into: library.vault, kind: .paper).first))
+        let images = try library.pageImages(paper.reference(page: 1), through: 2)
+        let chat = try library.save(Record(title: "Reading", content: .conversation(Dialogue())))
+        var request = Question(chat: chat.id, text: "Why does this follow?", mode: .discuss, options: AgentOptions())
+        XCTAssertEqual(try library.stageHostImages(request, in: chat), chat)
+        request.selection = images.first
+        request.companions = images.rest
+        request.excluded = [paper.id]
+        XCTAssertThrowsError(try library.stageHostImages(request, in: chat))
+        request.excluded = []
+        var missing = request
+        missing.companions[0].region?.snapshot = String(repeating: "f", count: 64)
+        XCTAssertThrowsError(try library.stageHostImages(missing, in: chat))
+        XCTAssertEqual(try library.get(chat.id), chat)
+        let saved = try library.stageHostImages(request, in: chat)
+        XCTAssertEqual(try library.stageHostImages(request, in: saved), saved)
+        XCTAssertEqual(saved.record.content.conversation?.turns.count, 1)
+        let draft = try XCTUnwrap(saved.record.content.conversation?.turns.first)
+        var changed = draft
+        changed.companions = nil
+        XCTAssertFalse(changed.matchesDraft(draft))
+        request.companions = []
+        XCTAssertThrowsError(try library.stageHostImages(request, in: saved))
+        XCTAssertEqual(try library.get(chat.id), saved)
+    }
+
+    private func checkNewPageImages(from guest: Desk, to main: Desk) async throws {
+        let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let file = folder.appendingPathComponent("Resources/Examples/Orbit.pdf")
+        let library = try guest.store()
+        let paper = try guest.add(XCTUnwrap(Catalog.importFile(file, into: library.vault, kind: .paper).first))
+        try await guest.link.sync(library.id)
+        guest.newChat(expanded: true)
+        let id = try XCTUnwrap(guest.activeChat)
+        let range = try XCTUnwrap(ReadingRange(paper.reference(page: 1), through: 2))
+        try guest.prepareReading(range)
+        let pages = [try XCTUnwrap(guest.attachment)] + guest.visibleReadings
+        let bytes = try pages.map { try library.vault.data(XCTUnwrap($0.region?.snapshot)) }
+        XCTAssertEqual(bytes.count, 2)
+        let unrelated = try library.vault.put(Data("A different unsent crop".utf8))
+        try await guest.link.sync(library.id)
+        for page in pages {
+            let key = try XCTUnwrap(page.region?.snapshot)
+            XCTAssertThrowsError(try main.store().vault.data(key))
+        }
+        var count = 0
+        main.host.answer = { remote, question, hooks in
+            count += 1
+            let chat = try remote.get(question.chat)
+            var dialogue = try XCTUnwrap(chat.record.content.conversation)
+            for page in pages {
+                let digest = try XCTUnwrap(page.region?.snapshot)
+                XCTAssertNoThrow(try remote.vault.data(digest), "The host request references a missing page image")
+            }
+            var turn = try XCTUnwrap(dialogue.turns.first)
+            XCTAssertTrue(turn.isSavedQuestion)
+            XCTAssertEqual(turn.id, question.id)
+            XCTAssertEqual(turn.passage, pages[0])
+            XCTAssertEqual(turn.companions, [pages[1]])
+            let context = ContextRequest(selection: question.selection, chat: chat.id, companions: question.companions)
+            let manifest = try context.assemble(in: remote, state: remote.read())
+            let request = try Session(library: remote).makeRequest(question, manifest: manifest, history: "")
+            let received: [Data] = request.input.compactMap {
+                guard case .image(let image) = $0 else { return nil }
+                return image.data
+            }
+            XCTAssertEqual(received, bytes)
+            XCTAssertThrowsError(try remote.vault.data(unrelated))
+            turn.answer = "Images received."
+            turn.provider = "Fixture"
+            dialogue.turns[0] = turn
+            var record = chat.record
+            record.content = .conversation(dialogue)
+            let result = try remote.save(record, base: chat.revision)
+            await hooks.changed(result)
+            return Answer(conversation: result, turn: turn)
+        }
+        guest.send(annotate: false)
+        try await waitFor("Fresh page images did not reach the host") {
+            [guest, main].allSatisfy { $0.jobs.isEmpty && $0.state.current[id]?.record.content.conversation?.turns.first?.answer == "Images received." }
+        }
+        XCTAssertEqual(count, 1)
+        XCTAssertEqual(guest.chat?.record.content.conversation?.turns.count, 1)
+        XCTAssertEqual(guest.chat?.revision, main.state.current[id]?.revision)
     }
 
     func testConnectionRestoresAfterSleepAndExchangesOfflineChangesOnce() async throws {
