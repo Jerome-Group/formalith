@@ -50,6 +50,8 @@ PDFs show one page across at every width. Use the percentage menu for a differen
 
 ## Work through a difficult passage
 
+Import a PDF or a text reading on Mac, iPad or iPhone. Markdown, text, TeX, Typst and reStructuredText sources keep their original files. Select a passage to ask about it. A citation to a text file opens its saved version.
+
 1. Choose **New chat** on the dashboard. Try “Use the chapter I have open. Create a goal and a plan in the author's order. Explain the first definition with a numerical example and save one exercise.” You can also create a goal by hand. Add notation and open questions when they matter.
 2. Import a paper, lecture notes or a book. Check the edition, pages and section boundaries. Put the relevant readings in your path. Group a lecture with a textbook section to use both in one sitting.
 3. Select text or draw around a diagram. Open the selection menu. Use **Why?** and **Ask here** for a short answer, choose an existing chat to prepare a question, or choose **Linked chat** to branch. Keep the answer as an annotation if useful. Selecting by itself leaves your draft alone.

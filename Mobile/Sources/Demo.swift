@@ -201,6 +201,15 @@ extension MobileDisk {
         let admittedBytes = try await local.data(original)
         guard admittedBytes == data else { throw Problem.message("Offline PDF bytes changed.") }
 
+        let textFile = root.appendingPathComponent("Statement.md")
+        let statement = #"Lemma 1. For every $x$, $x+0=x$."#
+        try statement.utf8Data.write(to: textFile)
+        let readings = try await local.transfer(.source, url: textFile)
+        guard let reading = readings.state.records(.source).first(where: { $0.id != paper.id && $0.record.content.source?.filename == textFile.lastPathComponent }),
+              reading.contains(reading.reference(page: 1)), !reading.contains(reading.reference(page: 2)) else {
+            throw Problem.message("The imported text lost its reading location.")
+        }
+        let textLink = reading.reference(page: 1, quote: "Lemma 1")
         let captured = try await Self.captureRegion(data, paper: paper)
         let passage = captured.passage
         let annotation = try await local.annotate(passage, title: "Cosets", idea: "Inspect the fibers", question: "",
@@ -336,6 +345,11 @@ extension MobileDisk {
             throw Problem.message("Reopening a linked folder did not preserve resolved work.")
         }
         _ = try await remote.transfer(.receive, url: clone)
+        let textReading = try await remote.exact(textLink)
+        guard textReading.contains(textLink), let textID = textReading.record.content.source?.original,
+              try await remote.data(textID) == statement.utf8Data else {
+            throw Problem.message("The linked text reading changed in transfer.")
+        }
         let syncedResult = try await remote.exact(receipt.ref)
         guard case .result(let computation) = syncedResult.record.content, computation.source == formula,
               let typeset = computation.files["value.tex"], try await remote.data(typeset) == result.latex.utf8Data else {
@@ -361,6 +375,7 @@ extension MobileDisk {
             "ink": "One stroke reopened, two synced, stale edit blocked",
             "contrast": "Black on white export, white on dark preview",
             "sourceType": source.type.rawValue, "asset": original, "assetBytes": String(admittedBytes.count), "sourcePages": String(source.pages),
+            "textSource": "Imported Markdown still resolves to its original text after sync",
             "nativePDFPage": String(passage.page ?? 0),
             "annotationQuote": passage.quote, "disjointNote": merged.record.text, "disjointTag": merged.record.tags.first ?? "",
             "annotationImageBytes": String(snapshot.count),

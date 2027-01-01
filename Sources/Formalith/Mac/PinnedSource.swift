@@ -30,7 +30,7 @@ extension Library {
     func pin(_ link: Reference, rectangle: String?, quote: String?) throws -> Reference {
         let item = try dereference(link)
         guard let source = item.record.content.source, let original = source.original,
-              let number = link.page, number > 0, number <= max(1, source.pages),
+              let number = link.page, number > 0, number <= source.readingPages,
               link.unit == nil || source.units.contains(where: { $0.id == link.unit && $0.first <= number && number <= $0.last }) else {
             throw Problem.message("Choose a local copy, page and matching unit.")
         }

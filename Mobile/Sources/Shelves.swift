@@ -41,7 +41,7 @@ struct ShelfPage: View {
     private var createMenu: some View {
         Menu {
             if shelf == .library || shelf == .overview {
-                Button("Import PDF", systemImage: "doc.badge.plus") { workspace.transfer = .source }
+                Button("Import source", systemImage: "doc.badge.plus") { workspace.transfer = .source }
             }
             if shelf == .overview || shelf == .notes {
                 Button("New sketch", systemImage: "pencil.tip.crop.circle") { workspace.drawing = workspace.newDrawing() }
@@ -78,7 +78,7 @@ struct ShelfPage: View {
                     SectionTitle(terms.isEmpty ? "No " + shelf.title.lowercased() + " yet" : "No results")
                     Subtitle(terms.isEmpty ? shelf.empty : "Try a different title, keyword or tag.")
                     if terms.isEmpty && shelf == .library {
-                        Button("Import a PDF", systemImage: "plus") { workspace.transfer = .source }
+                        Button("Import a source", systemImage: "plus") { workspace.transfer = .source }
                             .primaryActionStyle()
                     }
                 }

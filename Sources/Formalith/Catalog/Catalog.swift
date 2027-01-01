@@ -64,9 +64,9 @@ enum Catalog {
         if ext == "pdf" {
             title = try readPDF(data, into: &source, fallback: fallback, locator: locator)
         } else {
-            let plain = ["md", "markdown", "txt", "tex", "ltx", "typ", "rst"]
+            let plain = Source.textFormats
             let opaque = ["epub", "djvu", "djv", "docx", "odt", "ps", "rtf", "html", "htm"]
-            guard (plain + opaque).contains(ext) else {
+            guard plain.contains(ext) || opaque.contains(ext) else {
                 throw Problem.message("Choose a PDF, scholarly text or document, BibTeX, or RIS file.")
             }
             if plain.contains(ext) {

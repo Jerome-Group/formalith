@@ -303,7 +303,7 @@ actor WorkspaceTools {
             let book = try await read(id(), reason: reason)
             let item = try await read(goal, reason: reason)
             guard var plan = item.record.content.goal, let source = book.record.content.source,
-                  let page = Int(try value("page")), page > 0, page <= source.pages else { throw Problem.message("Choose an available page.") }
+                  let page = Int(try value("page")), page > 0, page <= source.readingPages else { throw Problem.message("Choose an available page.") }
             let unit = source.uniqueUnit(on: page, preferred: context.selection?.record == book.id ? context.selection?.unit : nil)
             plan.path.append(Milestone(title: try value("title"), reason: reason, source: book.reference(page: page, unit: unit?.id), author: "Agent"))
             var record = item.record

@@ -55,6 +55,8 @@ For handouts, run the Handouts journey and HandoutTests. Inspect the actual PDF 
 
 For page images, use `swift test --filter CatalogTests.testExplicitPageImages` and a disposable PDF. Check that ordinary text questions remain text-only and images retain their exact pages and revision. Use the metered Page images journey only with authorization.
 
+For text readings, run `swift test --filter CatalogTests` and `bin/mobile verify "$SIMULATOR_UDID"`. Verify a Markdown link on the other side of a sync. A saved text file has one reading location.
+
 For scanned readings, run `swift test --filter CatalogTests` and the Scanned readings journey. Confirm that image-only pages are recognized in a batch and a saved transcript stays labelled separately from the page image.
 
 For changes to PDF reading, follow the Reader row on Mac, phone and tablet. Use a page with text, a diagram and a working internal link. Compare the actual paper in both appearances with the same document in original colors. A correct page number alone cannot establish what is visible.

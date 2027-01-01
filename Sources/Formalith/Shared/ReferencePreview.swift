@@ -71,7 +71,7 @@ struct ReferencePreview: Sendable {
             let native = pdf?.string?.pdfReadingText
             let nativeMatch = native.flatMap { NamedStatement.passage(anchor.quote, in: $0) }
             let transcription = nativeMatch == nil ? source.transcription(page) : nil
-            let text = transcription?.passage ?? native ?? (source.isPDF ? nil : String(data: data, encoding: .utf8))
+            let text = transcription?.passage ?? native ?? (source.isReadingText ? Catalog.decodeText(data) : nil)
             if let region = ref.region, let pdf {
                 image = try region.png(from: pdf)
                 excerpt = ref.quote
@@ -119,7 +119,8 @@ struct ReferencePreview: Sendable {
         }
         let limit = 1200
         return Self(text: String(excerpt.prefix(limit)), image: image, source: origin,
-                    continues: excerpt.count > limit, typeset: [.note, .conversation, .exercise].contains(saved.kind))
+                    continues: excerpt.count > limit,
+                    typeset: [.note, .conversation, .exercise].contains(saved.kind) || saved.record.content.source?.isReadingText == true)
     }
 }
 

@@ -380,8 +380,8 @@ struct ReaderPage: View {
                 if viewport == nil { reader.choose(readingFit) }
                 reader.load(data, page: start, anchor: anchor.map(item.readingAnchor), viewport: viewport)
                 reader.updateMarks(marks)
-            } else if ["txt","md","tex","csv","org","rst"].contains((source.filename as NSString).pathExtension.lowercased()) {
-                loadedText = String(data: data, encoding: .utf8)
+            } else if source.isReadingText {
+                loadedText = Catalog.decodeText(data)
             }
         } catch { if !Task.isCancelled { reader.error = error.localizedDescription } }
     }

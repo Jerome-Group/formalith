@@ -10,6 +10,7 @@ if "error" in evidence:
 
 checks = {
     "sourcePages": "2",
+    "textSource": "Imported Markdown still resolves to its original text after sync",
     "practiceLink": "Current exercise and earlier version after a hint",
     "calculator": "Local interpretation, variable choice, expression and typeset result synced",
     "completion": "Seven local insertions, stale selection refused, notebook cell edited",
