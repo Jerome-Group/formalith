@@ -589,7 +589,7 @@ final class WorkspaceAgentTests: XCTestCase {
         let saved = try library.get(book.id)
         XCTAssertNotEqual(book.revision, saved.revision)
         let original = try await tools.passage(.object(["record": .string(book.id.uuidString),
-                                                        "page": .string("3")]), reason: "Confirm source")
+                                                        "page": .string("3")]), reason: "Confirm source").item
         XCTAssertEqual(original.revision, book.revision)
         let desk = Desk()
         desk.library = library
@@ -830,6 +830,84 @@ final class WorkspaceAgentTests: XCTestCase {
         }
         XCTAssertEqual(try library.get(claim.id), claim)
         XCTAssertNil(try library.review(proposal, accept: false))
+    }
+
+    private func pagedBook() throws -> Saved {
+        var book = Source(filename: "scan.pdf", original: try library.vault.put(Data("scanned".utf8)),
+                          pages: 8, units: [SourceUnit(title: "Motion", first: 1, last: 3)], printedPages: ["3": "17"])
+        for page in 1...7 {
+            try book.transcribe(page: page, recognized: nil, text: "Line on \(page)" + (page == 4 ? String(repeating: "x", count: 22_000) : ""))
+        }
+        return try library.save(Record(title: "Lecture", content: .source(book)))
+    }
+
+    func testPassagesShareOneReadAndKeepIndependentCitations() async throws {
+        let book = try pagedBook()
+        let tools = try toolset(ContextRequest(selection: book.reference(page: 1)))
+        let reply = try await call(tools, "read_passage", ["record": book.id.uuidString, "page": "4, 2–3, 5-7"])
+        XCTAssertTrue(reply.success, reply.text.clipped(150))
+        XCTAssertLessThanOrEqual(reply.text.count, 20_000)
+        XCTAssertTrue(reply.text.contains("excerpt"))
+        XCTAssertTrue(reply.text.contains("p. 17 · PDF 3"))
+        let index = await tools.citations
+        for (offset, page) in [4, 2, 3, 5, 6, 7].enumerated() {
+            XCTAssertTrue(reply.text.contains("Line on \(page)"))
+            let link = try index.exact("[[T\(offset + 1)]]")
+            XCTAssertEqual(link, book.reference(page: page, unit: book.record.content.source?.uniqueUnit(on: page)?.id))
+        }
+    }
+
+    func testPassageBatchFailsBeforeIssuingAnyCitation() async throws {
+        let book = try pagedBook()
+        let tools = try toolset(ContextRequest(selection: book.reference(page: 2)))
+        for pages in ["1-7", "0,1", "3-2", "1-2,2", "1,2,", "", "1,8", "2-9223372036854775807", "2-3-4", "1,9"] {
+            let reply = try await call(tools, "read_passage", ["record": book.id.uuidString, "page": pages])
+            XCTAssertFalse(reply.success, pages)
+            XCTAssertFalse(reply.text.contains("Line on"))
+        }
+        let single = try await call(tools, "read_passage", ["record": book.id.uuidString, "page": "1"])
+        XCTAssertTrue(single.text.contains("[[T1]]"))
+        let privateTools = try toolset(ContextRequest(excluded: [book.id]))
+        let blocked = try await call(privateTools, "read_passage", ["record": book.id.uuidString, "page": "1,2"])
+        XCTAssertFalse(blocked.success)
+    }
+
+    func testOneCompanionPageDoesNotGrantAWholeBatch() async throws {
+        let book = try pagedBook()
+        let request = ContextRequest(companions: [book.reference(page: 1), book.reference(page: 3)])
+        let manifest = try request.assemble(in: library, state: library.read())
+        let tools = WorkspaceTools(library: library, task: UUID(), context: manifest, mode: .teach, options: AgentOptions(), hooks: AgentHooks())
+        let denied = try await call(tools, "read_passage", ["record": book.id.uuidString, "page": "1-3"])
+        XCTAssertFalse(denied.success)
+        XCTAssertTrue(denied.text.contains("Skipped"))
+        let allowed = try await call(tools, "read_passage", ["record": book.id.uuidString, "page": "1,3"])
+        XCTAssertTrue(allowed.success, allowed.text.clipped(100))
+        XCTAssertFalse(allowed.text.contains("Line on 2"))
+        XCTAssertTrue(allowed.text.contains("[[T1]]"))
+    }
+
+    func testMultiPageReadsNeverMixAttachedEditions() async throws {
+        let old = try pagedBook()
+        var draft = old.record
+        var book = try XCTUnwrap(draft.content.source)
+        try book.transcribe(page: 1, recognized: nil, text: "Revised opening")
+        draft.content = .source(book)
+        let new = try library.save(draft, base: old.revision)
+        let tools = try toolset(ContextRequest(selection: old.reference(page: 1), companions: [new.reference(page: 2)]))
+        let fields = ["record": old.id.uuidString, "page": "1-2"]
+        let ambiguous = try await call(tools, "read_passage", fields)
+        XCTAssertFalse(ambiguous.success)
+        XCTAssertTrue(ambiguous.text.contains("revision"))
+        for item in [old, new] {
+            var versioned = fields
+            versioned["revision"] = item.revision
+            let result = try await call(tools, "read_passage", versioned)
+            XCTAssertTrue(result.success, result.text.clipped(200))
+            XCTAssertEqual(result.text.contains("Revised opening"), item == new)
+        }
+        let index = await tools.citations
+        XCTAssertEqual(try index.exact("[[T2]]").revision, old.revision)
+        XCTAssertEqual(try index.exact("[[T3]]").revision, new.revision)
     }
 
     func testExclusionsFollowTheRevisionSuppliedToTheAgent() async throws {
