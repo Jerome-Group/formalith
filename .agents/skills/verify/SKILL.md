@@ -57,6 +57,8 @@ For page images, use `swift test --filter CatalogTests.testExplicitPageImages` a
 
 For text readings, run `swift test --filter CatalogTests` and `bin/mobile verify "$SIMULATOR_UDID"`. Verify a Markdown link on the other side of a sync. A saved text file has one reading location.
 
+For PDF lookups, run `swift test --filter 'WorkspaceAgentTests|GuidanceTests'`. Compare the page and edition of each batch citation. Skip a permission prompt between two authorized pages and check that the batch returns no text or citations.
+
 For scanned readings, run `swift test --filter CatalogTests` and the Scanned readings journey. Confirm that image-only pages are recognized in a batch and a saved transcript stays labelled separately from the page image.
 
 For changes to PDF reading, follow the Reader row on Mac, phone and tablet. Use a page with text, a diagram and a working internal link. Compare the actual paper in both appearances with the same document in original colors. A correct page number alone cannot establish what is visible.

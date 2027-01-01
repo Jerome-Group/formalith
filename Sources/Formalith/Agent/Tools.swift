@@ -88,8 +88,8 @@ actor WorkspaceTools {
             tool("setting_catalog", "List supported global study settings on this Mac, with current values and choices.", [:]),
             tool("change_setting", "Offer a global setting change for approval. Only for an explicit request about this preference.",
                  ["key": "Exact key in setting_catalog", "value": "Exact new value, no units", "why": why]),
-            tool("read_passage", "Read one saved page, project file or note block. Supply a page for PDFs.",
-                 ["record": id, "page": "1-based page number", "file": "relative filename", "block": "block UUID", "revision": "Exact selected revision when consulting a historical reading", "why": why],
+            tool("read_passage", "Read a project file, note block or missing PDF text. Group pages of one PDF in a single call. Each page gets its own citation.",
+                 ["record": id, "page": "1-based PDF page or up to six pages, e.g. 3-5,9", "file": "relative filename", "block": "block UUID", "revision": "Exact selected revision when consulting a historical reading", "why": why],
                  optional: ["page", "file", "block", "revision"]),
             tool("search_workspace", "Find cited passages in authorized records by words or an exact symbol.",
                  ["query": "Phrase", "literal": "yes for exact mathematical notation"], optional: ["literal"]),
@@ -215,6 +215,27 @@ actor WorkspaceTools {
         return item
     }
 
+    private func readPages(_ pages: [Int], from item: Saved) throws -> String {
+        guard let source = item.record.content.source, source.isPDF,
+              pages.allSatisfy({ $0 <= source.pages }) else {
+            throw Problem.message("Choose pages available in one saved PDF.")
+        }
+        let reader = try SourceReader(library: library, source: source)
+        let readings = try pages.map { page -> (Int, String) in
+            do { return (page, try reader.text(page: page)) }
+            catch { throw Problem.message("PDF page \(page) unavailable. Read the other pages separately or attach an image.") }
+        }
+        let limit = 18_000 / pages.count
+        let rows = readings.map { page, text in
+            let ref = item.reference(page: page, unit: source.uniqueUnit(on: page)?.id)
+            let excerpt = text.clipped(limit)
+            let key = cite(item, ref: ref, passage: excerpt)
+            let label = source.pageLabel(page).clipped(80)
+            return key + label + (excerpt == text ? "" : " · excerpt, read singly for more") + "\n" + excerpt
+        }
+        return "\(item.title.clipped(180)) · \(item.id) @ \(item.revision)\n" + rows.joined(separator: "\n\n")
+    }
+
     private func execute(_ tool: String, _ arguments: ProviderJSON) async throws -> String {
         let value = arguments.requiredValue
         func id(_ name: String = "record") throws -> UUID { try arguments.recordID(name) }
@@ -234,12 +255,13 @@ actor WorkspaceTools {
                 }
                 return selected.quote
             }
-            let item = try await passage(arguments, reason: reason)
+            let (item, pages) = try await passage(arguments, reason: reason)
+            if pages.count > 1 { return try readPages(pages, from: item) }
             let content: String
             var target = item.ref
             switch item.record.content {
             case .source(let source) where source.original != nil:
-                let page = Int(arguments["page"].string ?? "1") ?? 0
+                let page = pages[0]
                 target = item.reference(page: page, unit: source.uniqueUnit(on: page)?.id)
                 content = try library.text(from: source, page: page)
             case .project(let project):

@@ -101,30 +101,53 @@ extension WorkspaceTools {
         return try await describe(publish(record, target: item.ref, reason: reason, role: "reading"))
     }
 
-    func passage(_ arguments: ProviderJSON, reason: String) async throws -> Saved {
+    private static func readingPages(_ field: ProviderJSON) throws -> [Int] {
+        if field == .null { return [1] }
+        let invalid = Problem.message("Choose up to six distinct PDF pages, e.g. 3-5,9.")
+        guard let input = field.string ?? field.integer.map(String.init), input.utf8.count <= 128 else { throw invalid }
+        var result: [Int] = []
+        for span in input.replacingOccurrences(of: "–", with: "-").split(separator: ",", omittingEmptySubsequences: false) {
+            let terms = span.split(separator: "-", omittingEmptySubsequences: false).map { String($0).trimmed }
+            guard terms.count <= 2, let first = terms.first.flatMap(Int.init), first > 0,
+                  let last = terms.last.flatMap(Int.init), last >= first, last - first < 6 - result.count else { throw invalid }
+            for page in first...last {
+                guard !result.contains(page) else { throw invalid }
+                result.append(page)
+            }
+        }
+        return result
+    }
+
+    func passage(_ arguments: ProviderJSON, reason: String) async throws -> (item: Saved, pages: [Int]) {
+        let pages = try Self.readingPages(arguments["page"])
         let id = try arguments.recordID()
         let version = arguments["revision"].string
-        let page = arguments["page"].string.flatMap(Int.init) ?? 1
         if let pinned = home?.reading, pinned.record == id, available(id), let digest = pinned.sourceDigest,
            version == nil || version == pinned.revision, changes[id] != nil {
             let original = try library.dereference(pinned)
             guard original.record.content.source?.original == digest, original.contains(pinned) else {
                 throw Problem.message("The original study edition is unavailable.")
             }
-            return original
+            return (original, pages)
         }
         if changes[id] == nil {
-            let choices = ([context.selection].compactMap { $0 } + (context.companions ?? []).filter { $0.page == page })
+            let choices = ([context.selection].compactMap { $0 } + (context.companions ?? []).filter { pages.contains($0.page ?? 1) })
                 .filter { $0.record == id && (version == nil || version == $0.revision) }
             if let ref = choices.first {
                 guard choices.allSatisfy({ $0.revision == ref.revision }) else {
                     throw Problem.message("Specify which of the attached editions to read by revision.")
                 }
-                return try library.dereference(ref)
+                let item = try library.dereference(ref)
+                let selected = context.selection?.record == id && context.selection?.revision == ref.revision
+                let attached = Set(choices.compactMap(\.page))
+                if !selected && !pages.allSatisfy(attached.contains) {
+                    try await require("Read", item: item, reason: reason, covered: context.revisions[id] == item.revision)
+                }
+                return (item, pages)
             }
         }
         let item = try await read(id, reason: reason)
         guard version == nil || version == item.revision else { throw Problem.message("Attach that exact revision first.") }
-        return item
+        return (item, pages)
     }
 }
