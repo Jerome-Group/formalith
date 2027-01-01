@@ -239,10 +239,9 @@ final class CodexWire: @unchecked Sendable {
                 ])
             })
         ]
-        var config: [String: ProviderJSON] = [:]
-        if let selectedEffort { config["model_reasoning_effort"] = .string(selectedEffort) }
-        if let verbosity = request.verbosity { config["model_verbosity"] = .string(verbosity.rawValue) }
-        if !config.isEmpty { threadSettings["config"] = .object(config) }
+        if let selectedEffort {
+            threadSettings["config"] = .object(["model_reasoning_effort": .string(selectedEffort)])
+        }
         let thread = try await self.request("thread/start", .object(threadSettings),
                                             evidence: (request, .codexThread, emitter))
         guard let threadID = thread["thread"]["id"].string,

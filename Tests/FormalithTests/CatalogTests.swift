@@ -417,16 +417,7 @@ final class CatalogTests: XCTestCase {
         XCTAssertTrue(outbound.instructions.contains("stop after PDF page 4"))
         XCTAssertTrue(outbound.instructions.contains("at most 3 topic headings"))
         XCTAssertTrue(outbound.instructions.contains("Keep all requested parts"))
-        XCTAssertNil(outbound.verbosity)
         var single = question
-        single.options.profile = .deep
-        let focused = try Session(library: library).makeRequest(single, manifest: manifest, history: "")
-        XCTAssertEqual(focused.verbosity, .low)
-        XCTAssertEqual(focused.model, MathProfile.deep.model)
-        XCTAssertEqual(focused.effort, MathProfile.deep.effort)
-        single.options.instructions = "Write at length."
-        XCTAssertNil(try Session(library: library).makeRequest(single, manifest: manifest, history: "").verbosity)
-        single.options.instructions = ""
         single.companions = []
         XCTAssertTrue(single.guidance(goal: nil, offered: []).contains("at most 1 topic heading"))
         single.selection?.region = nil

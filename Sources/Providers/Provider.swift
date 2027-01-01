@@ -158,13 +158,10 @@ public struct ProviderRequest: Codable, Equatable, Sendable {
     public let input: [ProviderInput]
     public let tools: [ProviderTool]
     public let outputSchema: ProviderJSON?
-    public enum Verbosity: String, Codable, Sendable { case low, medium, high }
-    public let verbosity: Verbosity?
 
     public init(
         id: UUID = UUID(), route: ProviderRoute, model: String? = nil, effort: String? = nil,
-        instructions: String = "", input: [ProviderInput], tools: [ProviderTool] = [], outputSchema: ProviderJSON? = nil,
-        verbosity: Verbosity? = nil
+        instructions: String = "", input: [ProviderInput], tools: [ProviderTool] = [], outputSchema: ProviderJSON? = nil
     ) {
         self.id = id
         self.route = route
@@ -174,7 +171,6 @@ public struct ProviderRequest: Codable, Equatable, Sendable {
         self.input = input
         self.tools = tools
         self.outputSchema = outputSchema
-        self.verbosity = verbosity
     }
 
     func validate(handler: ProviderToolHandler?) throws {
