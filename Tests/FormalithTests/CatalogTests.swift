@@ -404,8 +404,30 @@ final class CatalogTests: XCTestCase {
             let bytes = try library.vault.data(XCTUnwrap(ref.region?.snapshot))
             XCTAssertNotNil(NSImage(data: bytes))
         }
-        let manifest = try selected.assemble(in: library, state: state)
+        var manifest = try selected.assemble(in: library, state: state)
         XCTAssertEqual(manifest.companions, selected.companions)
+        // A text-only correction consumes a citation key but has no corresponding image.
+        manifest.passages?.insert(.init(title: paper.title, label: "Passage correction",
+                                        reference: paper.reference(page: 1), text: "Correction", priority: 5), at: 0)
+        let question = Question(chat: UUID(), text: "Which term?", mode: .teach,
+                                selection: selected.selection, companions: selected.companions, options: AgentOptions())
+        let outbound = try Session(library: library).makeRequest(question, manifest: manifest, history: "")
+        XCTAssertEqual(outbound.input.count, 2 * refs.count + 1)
+        let citations = manifest.index(library: library, state: state)
+        for (i, ref) in refs.enumerated() {
+            guard outbound.input.indices.contains(2 * i + 1),
+                  case .text(let caption) = outbound.input[2 * i],
+                  case .image(let image) = outbound.input[2 * i + 1] else {
+                return XCTFail("The selected image and every companion need a preceding caption")
+            }
+            let key = "[[R\(i == 0 ? 1 : i + 2)]]"
+            XCTAssertTrue(caption.contains(key), caption)
+            XCTAssertTrue(caption.contains("Image \(i + 1) of 3"), caption)
+            XCTAssertTrue(caption.contains("PDF page \(i + 2)"), caption)
+            XCTAssertEqual(try citations.exact(key).revision, paper.revision)
+            XCTAssertEqual(try citations.exact(key).page, ref.page)
+            XCTAssertEqual(image.data, try library.vault.data(XCTUnwrap(ref.region?.snapshot)))
+        }
         for flags in [["--page-image"], ["--page", "2", "--through", "3"],
                       ["--page-image", "--page", "2", "--through", "1"],
                       ["--page-image", "--page", "1", "--through", "5"],

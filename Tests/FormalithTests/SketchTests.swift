@@ -100,6 +100,10 @@ final class SketchTests: XCTestCase {
             return nil
         }
         XCTAssertEqual(images, [try library.vault.data(metadata.preview)])
+        guard case .text(let label) = outbound.input.first else { return XCTFail("Missing sketch caption") }
+        let key = try XCTUnwrap(manifest.rows.firstIndex { $0.reference == first.ref })
+        XCTAssertTrue(label.contains("[[R\(key + 1)]]"), label)
+        XCTAssertTrue(label.contains("Handwritten work"), label)
         XCTAssertFalse(images.contains(try library.vault.data(metadata.drawing)))
         request.excluded = [first.id]
         XCTAssertThrowsError(try request.assemble(in: library, state: merged))
