@@ -37,6 +37,8 @@ In the desktop captures compare `hover` (the cited lemma), `hover-quoted` (the s
 
 For an authorized metered check, use `bin/verify-routing "$app" --live --desktop --typeset --evidence "$evidence/requests"`. Use `--cases` and `--profiles` for a subset. Compare `--cases lesson statement` to see the same named result applied and quoted. The driver checks the actual model and effort, actions, revision targets and paper links. Read the mathematical answers and hint stopping points separately. Keep all request files private.
 
+Run `node --test Verification/StudyPlanner.test.cjs` for the public cost and allowance examples. In `docs/usage.html`, try the four presets, switch profiles and enter a meter reset. Check that an invalid schedule hides stale results and Pro has no general five-hour estimate.
+
 For a multi-turn cost measurement, use `bin/verify-routing "$app" --live --sessions --profiles balanced --evidence "$evidence/study"`. Each named profile spends Codex allowance on two six-turn conversations from `Verification/StudySessions.json`. Inspect the last note and the correctness of the answers separately from the totals. The measured cost is the API equivalent, not a subscription charge.
 
 To exercise a live follow-up prediction and decline then approve a preference change in an isolated settings domain, run `FORMALITH_DIRECTIONS_LIVE_TEST=1 FORMALITH_SETTINGS_LIVE_TEST=1 swift test --filter RoutingTests`. These checks also use the signed-in Codex account.

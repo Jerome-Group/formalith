@@ -13,7 +13,11 @@ Ask *“Where did the proof use normality?”* Hover over the definition to read
 - **Test** an idea with the photo calculator, Python, SageMath or a notebook. Check a formal proof in Lean 4 with Mathlib.
 - **Write** a linked [LaTeX paper](Resources/Examples/Orbit.pdf). Return to the notes, sources and calculations behind it.
 
-[Product tour](https://jerome-group.github.io/formalith/) · [Workbench guide](docs/workbench.md) · [Six sample lessons on Balanced · $0.073 API equivalent](docs/usage.md)
+[Product tour](https://jerome-group.github.io/formalith/) · [Workbench guide](docs/workbench.md) · [Study planner](https://jerome-group.github.io/formalith/usage.html)
+
+**Five modules, 60 questions a week.** With two study sessions per module, the weekly API equivalent for all five is about **$0.05 Light · $0.57 Balanced · $3.03 Deep**. On Balanced, one module over 13 weeks comes to **$1.48**.
+
+Estimated weekly plan usage on Balanced · **Plus 1.2% · Pro 100 0.12% · Pro 200 0.061% · Pro 500 0.024%**. Two sessions in five hours use an estimated **1.5%** of that Plus window. [Measured costs and community assumptions](docs/usage.md#plan-a-term)
 
 ## Install on Mac
 
