@@ -22,6 +22,7 @@ enum CLI {
     new goal TITLE --course | course-chat GOAL --step ID
     path GOAL --base HASH --readings JSON_ARRAY [--together] [--reason TEXT]
     Each reading has record and revision. Supply optional unit and page.
+    exercise-preview EXERCISE
     readings SOURCE [--page N | --unit ID]
     collect (TITLE | --append NOTE --base HASH) --items ID[@HASH],ID[@HASH] [--goal ID] [--review]
     edit ID --base HASH (--text TEXT | --from PATH) [--file NAME | --block ID]
@@ -116,7 +117,7 @@ enum CLI {
                 }
                 return await CommandService(library: library, instance: UUID(), owner: "reader").handle(request)
             }
-            let reads = ["show", "versions", "diff", "list", "locate", "context", "reviews", "margins", "readings", "editions", "validate", "storage", "receipt", "history", "discover", "models", "usage", "trace"]
+            let reads = ["show", "versions", "diff", "list", "locate", "context", "reviews", "margins", "readings", "exercise-preview", "editions", "validate", "storage", "receipt", "history", "discover", "models", "usage", "trace"]
             if reads.contains(request.command) && !(request.command == "discover" && arguments.contains("--keep")) {
                 return await CommandService(library: library, instance: UUID(), owner: "reader").handle(request)
             }

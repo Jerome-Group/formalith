@@ -49,6 +49,8 @@ For page precision, run CitationTests and the Mac learning journey. Check that t
 
 For notes and conversations, run the Typeset notes and replies journey. Compare a saved reference with its destination after following it in each reader. Check the chat offset in `observe` at the question and again after following the reply. For the Agent journey, check **Chats** in a tab and the title menu in the side pane while resizing a draft.
 
+Run `swift test --filter ExerciseReadingTests` and the `exercise-preview ID` check in `bin/verify-learning`. Check the image against the original PDF, including the last line, bottom margin and any following problem. On both phone and tablet verify Zoom, Fit, page navigation and a multi-page question. Keep the original available when the question boundary is unclear.
+
 For **Reading to practice**, check both the goal link and the PDF shortcut. Reveal two hints and a solution, hide it and reopen the exercise. Compare the disclosed help, the accessible text and the saved attempt. On Mac and both simulators, turn a page, zoom in and scroll before opening the exercise. Check the page, zoom and scroll position after both Back and the exercise’s page link. Open a PDF handout and follow the note icon to the exact saved version.
 
 Run `swift test --filter ArithmeticReviewTests` for local checks on exact arithmetic. Open the same exchange and its note at wide and narrow widths. Confirm the original expression, reported value, independent result, citations and three follow-ups. Exercise hints, code, approximations and modular arithmetic as controls. Absence of a notice says nothing about mathematical correctness.

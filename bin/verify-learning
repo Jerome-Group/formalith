@@ -66,8 +66,14 @@ def seed(command, root, bundle):
     change(note, sources=[page], blocks=blocks)
     note = command("show", note["id"])
     ref = dict(record=note["id"], revision=note["revision"], quote="Lemma 2.1", block=blocks[0]["id"])
-    change(create("exercise", "Change one representative in the symmetric group", *group),
-           prompt="Can changing one representative change the product coset in S₃?", source=page)
+    problem = create("exercise", "Change one representative in the symmetric group", *group,
+                     "--text", "Can changing one representative change the product coset in $S_3$?",
+                     "--source", source["id"], "--revision", source["revision"], "--page", "1", "--rect", "69,288,475,55")
+    preview = command("exercise-preview", problem["id"])
+    assert len(preview) == 1 and preview[0]["reference"]["revision"] == source["revision"]
+    assert preview[0]["reference"]["region"]["snapshot"] and preview[0]["reference"]["page"] == 1
+    assert base64.b64decode(preview[0]["png"], validate=True).startswith(b"\x89PNG")
+    assert command("show", problem["id"])["revision"] == problem["revision"]
     history = create("conversation", "Examples of nonnormal subgroups", *group)
     chat = create("conversation", "Why do we need normality here?", *group)
     now = datetime.now(timezone.utc) - timedelta(seconds=4)
