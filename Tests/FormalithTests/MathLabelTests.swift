@@ -20,6 +20,14 @@ final class MathLabelTests: XCTestCase {
         XCTAssertEqual(MathLabel.plain(#"\mathbffoo \fraction \textbook"#), #"\mathbffoo \fraction \textbook"#)
     }
 
+    func testCompactMathDoesNotJoinCommandsToTheirArguments() {
+        XCTAssertEqual(MathLabel.plain(#"$\mathbf u\cdot\mathbf v$"#), "u·v")
+        XCTAssertEqual(MathLabel.plain(#"$r\cos\theta$"#), "r cos θ")
+        XCTAssertEqual(MathLabel.plain(#"$\boxed{\sin(t)}$"#), "sin(t)")
+        XCTAssertEqual(MathLabel.plain(#"$\lambda\mathbf r = \mathbf b$"#), "λr = b")
+        XCTAssertEqual(MathLabel.plain(#"\cosine \intensity"#), #"\cosine \intensity"#)
+    }
+
     func testFallbackForScriptsWithoutUnicodeAndMultiPart() {
         let result = MathLabel.styled(#"$\mathbb{F}_q$ and $T_{s_1}$"#)
         XCTAssertTrue(String(result.characters).hasPrefix("𝔽q and "))

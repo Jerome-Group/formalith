@@ -16,7 +16,8 @@ enum MathLabel {
             "longmapsto": "⟼", "subsetneq": "⊊", "simeq": "≃", "otimes": "⊗", "oplus": "⊕",
             "setminus": "∖", "backslash": "∖", "langle": "⟨", "rangle": "⟩", "vert": "|", "lvert": "|", "rvert": "|",
             "ldots": "…", "cdots": "⋯", "epsilon": "ϵ", "partial": "∂", "nabla": "∇",
-            "sqrt": "√", "left": "", "right": "", "quad": " ", "qquad": " "
+            "sqrt": "√", "left": "", "right": "", "quad": " ", "qquad": " ", "int": "∫", "iint": "∬", "iiint": "∭", "oint": "∮",
+            "Vert": "‖", "lVert": "‖", "rVert": "‖", "times": "×", "infty": "∞"
         ]) { _, value in value }
         return values
     }()
@@ -32,16 +33,25 @@ enum MathLabel {
             text = text.replacing(#/\\mathbb\s*(?:\{([A-Z])\}|([A-Z]))/#) { match in
                 blackboard[String(match.1 ?? match.2 ?? "")] ?? String(match.0)
             }
-            text = text.replacing(#/\\(?:mathrm|mathit|mathbf|operatorname|text|textbf)\{([^{}\n]+)\}/#) { String($0.1) }
-            text = text.replacing(#/\\(?:mathrm|mathit|mathbf|textbf)(?![a-zA-Z])\s*(\\[A-Za-z]+|[a-zA-Z0-9])/#) { String($0.1) }
+            let notation = text
             text = text.replacing(#/\\([A-Za-z]+)/#) { match in
                 let name = String(match.1)
+                if ["cos", "sin", "tan", "sec", "csc", "cot", "arcsin", "arccos", "arctan", "log", "ln", "exp", "lim", "det", "dim", "ker", "max", "min"].contains(name) {
+                    let prior = notation[..<match.range.lowerBound].last
+                    let next = notation[match.range.upperBound...].first
+                    let leading = prior?.isLetter == true || prior?.isNumber == true ? " " : ""
+                    let trailing = next == "\\" || next?.isLetter == true ? " " : ""
+                    return leading + name + trailing
+                }
                 guard let symbol = commands[name] else { return String(match.0) }
                 if ["in", "notin", "subseteq", "to", "mapsto", "cong", "neq", "leq", "geq"].contains(name) {
                     return " " + symbol + " "
                 }
                 return symbol
             }
+            text = text.replacing(#/\\(?:mathrm|mathit|mathbf|operatorname|text|textbf|boxed)\{([^{}\n]+)\}/#) { String($0.1) }
+            text = text.replacing(#/\\(?:mathrm|mathit|mathbf|textbf)(?![a-zA-Z])\s*(\\[A-Za-z]+|[\p{L}0-9])/#) { String($0.1) }
+            text = text.replacingOccurrences(of: "\\|", with: "‖")
             text = text.replacing(#/\\(?:[,;:]| )/#, with: " ").replacingOccurrences(of: "\\!", with: "")
             text = text.replacing(#/\\[dt]?frac(?![a-zA-Z])\s*(?:\{([^{}]+)\}|([\p{L}\d]))\s*(?:\{([^{}]+)\}|([\p{L}\d]))/#) { match in
                 func factor(_ s: Substring) -> String {

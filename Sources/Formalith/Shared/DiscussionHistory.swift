@@ -132,14 +132,15 @@ struct DiscussionEntry: Identifiable, Equatable {
         }
         if turn.status != .finished { labels.insert(turn.isSavedQuestion ? "Saved question" : turn.status.rawValue.capitalized, at: 0) }
         caption = labels.joined(separator: " · ")
-        let topic = Self.topic(answer)
+        let topic = Self.headings(answer).first
         let fallback = String(turn.question.prefix(500)).nonempty ?? turn.mode.rawValue
         title = MathLabel.plain(topic ?? turn.suggestions?.title?.nonempty ?? fallback).clipped(140)
     }
 
-    private static func topic(_ answer: String) -> String? {
-        let text = String(answer.prefix(5000))
-        for m in text.matches(of: #/(?m)^#{1,5}[ \t]+([^\n]+)/#).prefix(8) {
+    static func headings(_ answer: String) -> [String] {
+        var topics = [String]()
+        let text = String(answer.prefix(8_000))
+        for m in text.matches(of: #/(?m)^#{1,5}[ \t]+([^\n]+)/#).prefix(14) {
             let line = String(m.1)
                 .replacing(#/\[\[[RHT]\d+(?::[psb]\d+(?:\.\d+)*)*\]\]/#, with: "")
                 .replacing(#/(?i)^(?:(?:lecture|pdf)\s+)?(?:pages?|pp?\.|slides?|questions?|problems?)\s*\d+(?![.\d]\d)(?:\s*[-–]\s*\d+)?\s*(?:\(printed [^)]+\))?\s*[-:—–·]?\s*/#, with: "")
@@ -147,9 +148,11 @@ struct DiscussionEntry: Identifiable, Equatable {
                 .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "#")))
             guard line.count >= 4,
                   !line.contains(#/(?i)^(?:part\s+)?\(?(?:[a-z]|\d+|[ivx]+)(?:\.[a-z]|\([a-z\d]+\))*\)?[.:]?$|^(?:solution|proof|answer|overview|connection and scope|step \d+|worked example|setup|example \d+|given|the idea|approach)$/#) else { continue }
-            return line
+            guard !line.contains(#/^(?i)(?:\d+(?:\.\d+)*[.)]?\s*)?(?:final answers?|summary|main lessons|conclusion|recap|key takeaways?|why (?:this|it) matters|what to remember|(?:\w+ )?(?:principles|things) to remember|independent check|solution check|verdict|examiner[’']s feedback|a worked example|what comes next)\b/#),
+                  !line.contains(#/^(?i)(?:part [ivx\d]+|(?:lecture|tutorial|midterm|final|question|problem)\s*#?\d+)[\s—–:·-]*(?:\[[^\]]+\])?$/#) else { continue }
+            topics.append(line)
         }
-        return nil
+        return topics
     }
 
     func matches(_ query: String) -> Bool {
