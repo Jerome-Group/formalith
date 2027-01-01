@@ -415,6 +415,18 @@ final class CatalogTests: XCTestCase {
         XCTAssertEqual(outbound.input.count, 2 * refs.count + 1)
         XCTAssertTrue(outbound.instructions.contains("Assigned reading: PDF pages 2–4"))
         XCTAssertTrue(outbound.instructions.contains("stop after PDF page 4"))
+        XCTAssertTrue(outbound.instructions.contains("at most 3 topic headings"))
+        XCTAssertTrue(outbound.instructions.contains("Keep all requested parts"))
+        var single = question
+        single.companions = []
+        XCTAssertTrue(single.guidance(goal: nil, offered: []).contains("at most 1 topic heading"))
+        single.selection?.region = nil
+        XCTAssertTrue(single.guidance(goal: nil, offered: []).contains("Group a text reading"))
+        single.text = "Only a hint, please."
+        XCTAssertFalse(single.guidance(goal: nil, offered: []).contains("topic heading"))
+        single.mode = .proof
+        single.text = "Check the proof."
+        XCTAssertFalse(single.guidance(goal: nil, offered: []).contains("topic heading"))
         let citations = manifest.index(library: library, state: state)
         for (i, ref) in refs.enumerated() {
             guard outbound.input.indices.contains(2 * i + 1),
