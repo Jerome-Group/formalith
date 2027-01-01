@@ -267,12 +267,30 @@ extension Desk {
             }
             while window.attachedSheet != nil && ContinuousClock.now < limit { try await Task.sleep(for: .milliseconds(50)) }
             guard window.attachedSheet == nil, panel == nil else { throw Problem.message("The panel is still open after \(action).") }
-        case .usage: panel = .usage(nil)
+        case .usage:
+            panel = .usage(nil)
+            let limit = ContinuousClock.now + .seconds(4)
+            repeat {
+                if let root = window.attachedSheet?.contentView, hasPeriodPicker(root) {
+                    return try .success(["action": action.rawValue, "control": "usage-period"])
+                }
+                try await Task.sleep(for: .milliseconds(80))
+            } while ContinuousClock.now < limit
+            throw Problem.message("Usage did not expose its time range to accessibility.")
         case .settings: visit(.settings)
         case .workspaceChat: workspaceChat()
         case .dismiss: panel = nil
         }
         return try .success(["action": action.rawValue])
+    }
+
+    private func hasPeriodPicker(_ element: any NSAccessibilityProtocol, depth: Int = 0) -> Bool {
+        if element.accessibilityIdentifier() == "usage-period" { return true }
+        guard depth < 12, let children = element.accessibilityChildren() else { return false }
+        for case let child as any NSAccessibilityProtocol in children {
+            if hasPeriodPicker(child, depth: depth + 1) { return true }
+        }
+        return false
     }
 
     private func reviewDestination(_ route: String, window: NSWindow) async throws {

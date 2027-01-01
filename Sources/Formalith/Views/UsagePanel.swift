@@ -31,7 +31,7 @@ struct UsagePanel: View {
                         Text("Paid API").tag(UsageEntry.Route?.some(.api))
                     }.labelsHidden().fixedSize().disabled(metric == .limits)
                     Spacer()
-                    periodPicker
+                    periodPicker.accessibilityIdentifier("usage-period")
                     Picker("Measure", selection: $metric) {
                         ForEach(UsageWindow.Metric.allCases, id: \.self) { Text($0.rawValue) }
                     }.pickerStyle(.segmented).labelsHidden().fixedSize()
@@ -90,15 +90,15 @@ struct UsagePanel: View {
         window = UsageWindow(report.entries, period: period, group: selection.flatMap(report.group), route: route)
     }
 
-    private var periodPicker: some View {
-        ViewThatFits(in: .horizontal) {
-            Picker("Period", selection: $period) {
-                ForEach(UsageWindow.Period.allCases, id: \.self) { Text($0.rawValue) }
-            }.pickerStyle(.segmented).labelsHidden().fixedSize()
-            Picker("Period", selection: $period) {
-                ForEach(UsageWindow.Period.allCases, id: \.self) { Text($0.rawValue) }
-            }.labelsHidden().fixedSize()
-        }.disabled(metric == .limits)
+    @ViewBuilder private var periodPicker: some View {
+        let picker = Picker("Period", selection: $period) {
+            ForEach(UsageWindow.Period.allCases, id: \.self) { Text($0.rawValue) }
+        }.labelsHidden().fixedSize().disabled(metric == .limits)
+        if showsSidebar {
+            picker.pickerStyle(.segmented)
+        } else {
+            picker.pickerStyle(.menu)
+        }
     }
 
     private func groups(_ report: UsageReport) -> some View {
