@@ -70,6 +70,51 @@ final class ReferencePreviewTests: XCTestCase {
         XCTAssertTrue(preview.typeset)
     }
 
+    func testPreviewFollowsASeparateHeadingToTheSavedStatement() throws {
+        let heading = Block(role: .heading, text: "Lemma 6.1 (Cancellation).")
+        let body = Block(role: .theorem, text: #"If $ab=ac$ in a group, then $b=c$."#)
+        let proof = Block(role: .proof, text: "Multiply by the inverse.")
+        let blocks = [heading, body, proof, Block(role: .heading, text: "Theorem 6.2.")]
+        let original = try library.save(Record(title: "Groups", content: .note(Note(blocks: blocks))))
+        var index = CitationIndex([original])
+        let link = try XCTUnwrap(index.links(in: "Apply Lemma 6.1.")?.first?.resolved)
+        XCTAssertEqual(link.block, heading.id)
+        var edited = original.record
+        edited.content.note?.blocks[1].text = "A later statement."
+        try library.save(edited, base: original.revision)
+        let preview = try ReferencePreview.load(link, in: library)
+        XCTAssertEqual(preview.text, heading.text + "\n\n" + body.text)
+        XCTAssertEqual(preview.presentation(in: heading.text), .excerpt)
+        XCTAssertEqual(preview.presentation(in: heading.text + " " + body.text), .quoted)
+        XCTAssertTrue(preview.typeset)
+    }
+
+    func testHeadingCanIntroduceADisplayButNeverCrossesProofText() throws {
+        let equation = Block(role: .equation, text: #"P^2=P"#)
+        for label in ["Definition 3.1.", "Definition 3.1.\nProof. Do not continue."] {
+            let heading = Block(role: .heading, text: label)
+            let note = try library.save(Record(title: "Projections", content: .note(Note(blocks: [heading, equation]))))
+            let preview = try ReferencePreview.load(note.reference(block: heading.id, quote: "Definition 3.1"), in: library)
+            XCTAssertEqual(preview.text, label.contains("Proof") ? "Definition 3.1." : label + "\n\n$$\nP^2=P\n$$")
+        }
+    }
+
+    func testSeparateHeadingStopsBeforeAnotherResultOrProof() throws {
+        let heading = Block(role: .heading, text: "Definition 2 (Orbit).")
+        for next in [Block(role: .proof, text: "An argument."), Block(role: .code, text: "print(2)"),
+                     Block(role: .theorem, text: "An unrelated theorem."), Block(text: "Proof. First step."),
+                     Block(text: "Lemma 2.1. Another claim."), Block(role: .heading, text: "Applications")] {
+            let note = try library.save(Record(title: "Actions", content: .note(Note(blocks: [heading, next]))))
+            let preview = try ReferencePreview.load(note.reference(block: heading.id, quote: "Definition 2"), in: library)
+            XCTAssertEqual(preview.presentation(in: ""), .location, next.text)
+            XCTAssertEqual(preview.text, heading.text)
+        }
+        let body = Block(role: .definition, text: "The orbit of a point is the set of its images.\nProof. Omit this.")
+        let note = try library.save(Record(title: "Actions", content: .note(Note(blocks: [heading, body]))))
+        let value = try ReferencePreview.load(note.reference(block: heading.id, quote: "Definition 2"), in: library)
+        XCTAssertEqual(value.text, heading.text + "\n\nThe orbit of a point is the set of its images.")
+    }
+
     func testAStaleHeadingNeverShowsADifferentClaimOrItsProof() throws {
         let block = Block(text: "Lemma 6.10. Every point is fixed.\nProof. See the example.")
         let saved = try library.save(Record(title: "Work", content: .note(Note(blocks: [block]))))
