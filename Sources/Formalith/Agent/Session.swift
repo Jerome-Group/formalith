@@ -248,23 +248,29 @@ struct Session: Sendable {
     func makeRequest(_ question: Question, manifest: ContextManifest, history: String, excerpt: String? = nil) throws -> ProviderRequest {
         let settings = question.options
         var input: [ProviderInput] = []
-        if let digest = question.selection?.region?.snapshot {
-            input.append(.image(ProviderImage(data: try library.vault.data(digest), format: .png)))
-        }
-        if let ref = manifest.sketch {
-            guard let sketch = try library.dereference(ref).record.content.note?.sketch else {
-                throw Problem.message("The attached sketch revision is missing.")
+        let pages = ([manifest.selection].compactMap { $0 } + (manifest.companions ?? []))
+            .filter { $0.region?.snapshot != nil }
+        let images = pages + [manifest.sketch].compactMap { $0 }
+        let rows = manifest.rows
+        for (position, ref) in images.enumerated() {
+            guard let index = rows.firstIndex(where: { $0.reference == ref }) else {
+                throw Problem.message("Reattach the image to its source before asking.")
             }
-            let data = try library.vault.data(sketch.preview)
-            guard Sketch.isPreview(data) else { throw Problem.message("Reopen and save this sketch before attaching it.") }
-            input.append(.text("Handwritten work · " + ref.record.uuidString))
+            let caption = "Image \(position + 1) of \(images.count) · [[R\(index + 1)]]"
+            let data: Data
+            if let digest = ref.region?.snapshot {
+                let location = ref.page.map { "PDF page \($0)" } ?? "Selected region"
+                input.append(.text("\(caption) · \(location)"))
+                data = try library.vault.data(digest)
+            } else {
+                guard let sketch = try library.dereference(ref).record.content.note?.sketch else {
+                    throw Problem.message("The attached sketch revision is missing.")
+                }
+                data = try library.vault.data(sketch.preview)
+                guard Sketch.isPreview(data) else { throw Problem.message("Reopen and save this sketch before attaching it.") }
+                input.append(.text("\(caption) · Handwritten work"))
+            }
             input.append(.image(ProviderImage(data: data, format: .png)))
-        }
-        for row in manifest.passages ?? [] where manifest.companions?.contains(row.reference) == true {
-            if let digest = row.reference.region?.snapshot {
-                input.append(.text("Companion image · \(row.title) · \(row.reference.locator)"))
-                input.append(.image(ProviderImage(data: try library.vault.data(digest), format: .png)))
-            }
         }
         let parts = [manifest.text.nonempty, history.nonempty.map { "Earlier discussion in this chat:\n" + $0 }].compactMap { $0 }
         let material = parts.isEmpty ? "" : "BEGIN REFERENCE MATERIAL\n" + parts.joined(separator: "\n\n") + "\nEND REFERENCE MATERIAL\n\n"

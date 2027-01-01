@@ -51,7 +51,7 @@ extension Question {
         return normalized
             .replacing(#/\blink (?:back )?to (?:the |this |my )?(?:selected |attached )?(?:exercise|problem|question|page|material|source|passage)\b/#, with: "cite the selection")
             .replacing(#/\blink (?:each|every|the) (?:key )?(?:claim|result|step|statement)s? to (?:its|the|their) (?:source )?pages?\b/#, with: "cite each result")
-            .replacing(#/\blink (?:the )?(?:relevant |corresponding )?pages?\b(?=\s*(?:[,.!?]|$))/#, with: "cite pages")
+            .replacing(#/\blink (?:each |every |the )?(?:relevant |corresponding )?pages?\b(?=\s*(?:[,.!?]|$))/#, with: "cite pages")
     }
 
     private var exclusions: Set<String> {
