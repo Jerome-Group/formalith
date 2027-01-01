@@ -183,6 +183,32 @@ extension Turn {
     }
 }
 
+extension Saved {
+    /// Link explicit references in both directions. A later mention is not proof of a correction.
+    var arithmeticDiscussions: [UUID: [InlineLink]] {
+        guard let turns = record.content.conversation?.turns, turns.count > 1 else { return [:] }
+        var earlierAnswers = [UUID: Int]()
+        var links = [UUID: [InlineLink]]()
+        func link(_ turn: UUID, _ number: Int, _ title: String) -> InlineLink {
+            let label = "\(title) · Reply \(number)"
+            return InlineLink(text: label, label: label, targets: [reference(block: turn)])
+        }
+        for (offset, turn) in turns.enumerated() where turn.status == .finished &&
+            (turn.chatID == nil || turn.chatID == id) && !turn.answer.isEmpty {
+            var seen = Set<UUID>()
+            for citation in turn.inlineLinks ?? [] {
+                guard let ref = citation.resolved, ref.record == id, let earlier = ref.block,
+                      let index = earlierAnswers[earlier], seen.insert(earlier).inserted,
+                      !ArithmeticReview.find(in: turns[index].answer).isEmpty else { continue }
+                links[earlier, default: []].append(link(turn.id, offset + 1, "Later discussion"))
+                links[turn.id, default: []].append(link(earlier, index + 1, "Earlier calculation"))
+            }
+            earlierAnswers[turn.id] = offset
+        }
+        return links
+    }
+}
+
 extension Block {
     var reviewedText: String {
         author == "Agent" && (role == .paragraph || role == .example) ? ArithmeticReview.annotated(text) : text

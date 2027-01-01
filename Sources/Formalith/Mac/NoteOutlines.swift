@@ -78,8 +78,6 @@ extension Note {
 }
 
 extension Turn {
-    var readings: [Reference] { [passage].compactMap { $0 } + (companions ?? []) }
-
     func answerBlock(in chat: Saved?) -> Block {
         var refs = readings
         if let chat { refs.append(chat.reference(block: id, quote: question)) }

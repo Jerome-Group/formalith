@@ -118,6 +118,7 @@ struct StudyReader: View {
         case .conversation(let chat):
             if chat.turns.isEmpty { return [MathPart("Choose Reply in chat to start asking questions.")] }
             let totals = isHistory ? nil : workspace.usage?.group(saved.id)?.totals
+            let discussions = isHistory ? [:] : saved.arithmeticDiscussions
             return chat.turns.enumerated().map { index, turn in
                 var part = MathPart(turn.reviewedAnswer, label: "Question \(index + 1)", id: turn.id)
                 part.question = turn.question
@@ -135,8 +136,11 @@ struct StudyReader: View {
                     part.status = turn.isSavedQuestion ? "Saved question" : turn.status.rawValue.capitalized
                 }
                 part = part.linking(turn.inlineLinks, changes: turn.changes, in: workspace.state)
-                if let passage = turn.passage {
-                    part.appendReadings([passage], in: workspace.state)
+                part.appendReadings(turn.readings, in: workspace.state)
+                if let links = discussions[turn.id] {
+                    part.discussions = links.compactMap { link in
+                        link.resolved?.block.map { .init(id: $0, label: link.label) }
+                    }
                 }
                 if let sketch = turn.sketch {
                     let label = "Handwritten work"

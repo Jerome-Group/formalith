@@ -617,6 +617,7 @@ struct Turn: Codable, Identifiable, Hashable, Sendable {
     var passage: Reference?
     var annotation: Reference?
     var companions: [Reference]?
+    var readings: [Reference] { [passage].compactMap { $0 } + (companions ?? []) }
     var status = Status.started
     var trace = ""
     var provider = ""

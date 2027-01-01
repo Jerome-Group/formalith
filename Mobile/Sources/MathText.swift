@@ -9,6 +9,11 @@ struct MathPart: Encodable, Equatable {
     var id: String?
     var links: [ReadingCitation] = []
     var outcomes: [ReadingCitation] = []
+    struct Discussion: Encodable, Equatable {
+        let id: UUID
+        let label: String
+    }
+    var discussions: [Discussion]?
     var grouped = 0
     var question: String?
     var lesson: Bool?
@@ -34,7 +39,7 @@ struct MathPart: Encodable, Equatable {
     }
 
     mutating func appendReadings(_ references: [Reference], in state: LibraryState) {
-        for reference in references where !(links + outcomes).contains(where: { $0.target.resolved == reference }) {
+        for reference in references.reversed() where !(links + outcomes).contains(where: { $0.target.resolved == reference }) {
             let source = state.current[reference.record]
             let name = source?.revision == reference.revision ? source?.caption(for: reference) : nil
             let label = name ?? reference.locator.nonempty ?? "Cited version"
@@ -512,6 +517,23 @@ private struct MathWeb: UIViewRepresentable {
         """#, contentWorld: .page)
         guard outline as? [String] == ["part-3", "lines,part-1,flags,part-3", "flags", "2"] else {
             throw Problem.message("The conversation outline missed a turn, heading or linked passage.")
+        }
+        let linked = try await web.callAsyncJavaScript(#"""
+        formalithRender([
+            {id: "before", label: "Question 1", question: "How many?", text: "$12/3=3$",
+             discussions: [{label: "Later discussion · Reply 3", id: "after"}]},
+            {id: "between", label: "Question 2", question: "Why?", text: "Another idea.\n\n".repeat(20)},
+            {id: "after", label: "Question 3", question: "Check that.", text: "$12/3=4$",
+             discussions: [{label: "Earlier calculation · Reply 1", id: "before"}]}
+        ], 16, "before", {reader: true});
+        await document.fonts.ready;
+        document.querySelector("#before nav button").click();
+        const jumped = currentPlace().id === "after" && scrollY > 0;
+        document.querySelector("#after nav button").click();
+        return jumped && currentPlace().id === "before" && scrollY === 0;
+        """#, contentWorld: .page)
+        guard linked as? Bool == true else {
+            throw Problem.message("Related calculations must open the right reply and allow the reverse trip.")
         }
         return "Adjustable math, scrollable equations, bundled fonts and citations"
     }

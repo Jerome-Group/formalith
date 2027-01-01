@@ -199,10 +199,13 @@ struct AgentPane: View {
         }.disabled(running)
     }
 
-    private func response(_ turn: Turn) -> some View {
+    private func response(_ turn: Turn, discussions: [UUID: [InlineLink]]) -> some View {
         TurnView(turn: turn, current: turn.id == turns.last?.id && running,
-                 delta: turn.id == turns.last?.id ? stream : "", activity: activity)
-            .id(turn.id)
+                 delta: turn.id == turns.last?.id ? stream : "", activity: activity,
+                 discussions: discussions[turn.id] ?? []) { id in
+            replyFromContents = desk.focusReply(id, replacing: replyFromContents)
+            read(from: id)
+        }.id(turn.id)
     }
 
     private func read(from turn: UUID) {
@@ -214,7 +217,8 @@ struct AgentPane: View {
     }
 
     private var messages: some View {
-        ScrollViewReader { reader in
+        let discussions = desk.chat?.arithmeticDiscussions ?? [:]
+        return ScrollViewReader { reader in
             ScrollView {
                 VStack(alignment: .leading, spacing: 19) {
                     if turns.isEmpty && !running {
@@ -226,10 +230,10 @@ struct AgentPane: View {
                     }
                     if turns.count > 2 {
                         LazyVStack(alignment: .leading, spacing: 19) {
-                            ForEach(turns.suffix(preload).dropLast(2)) { response($0) }
+                            ForEach(turns.suffix(preload).dropLast(2)) { response($0, discussions: discussions) }
                         }
                     }
-                    ForEach(turns.suffix(2)) { response($0) }
+                    ForEach(turns.suffix(2)) { response($0, discussions: discussions) }
                     if !running, let last = turns.last, let range = desk.nextReading(after: last) {
                         Button {
                             desk.attempt { try desk.prepareReading(range, reveal: true) }
@@ -453,10 +457,18 @@ struct AgentPane: View {
                 if wide {
                     Glyph("New chat", "square.and.pencil") { desk.newChat(expanded: expanded) }
                     studyMenu
-                    if !turns.isEmpty {
-                        Glyph(follow ? "Pause follow" : "Follow latest", follow ? "pause.circle" : "arrow.down.circle", action: toggleFollow)
-                            .reviewControl(follow ? "pause-chat" : "follow-chat")
+                }
+                if !turns.isEmpty && (wide || !follow) {
+                    Button(action: toggleFollow) {
+                        HStack(spacing: 4) {
+                            Image(systemName: follow ? "pause.circle" : "arrow.down.circle")
+                            if !follow && width >= 550 { Text("Latest") }
+                        }.frame(minWidth: 20, minHeight: 24).contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain).fixedSize()
+                    .help(follow ? "Pause follow" : "Jump to the latest reply and next questions")
+                    .accessibilityLabel(follow ? "Pause follow" : "Follow latest")
+                    .reviewControl(follow ? "pause-chat" : "follow-chat")
                 }
                 Divider().frame(height: 12)
             }
@@ -683,6 +695,9 @@ private struct TurnView: View {
     let current: Bool
     let delta: String
     let activity: String
+    let discussions: [InlineLink]
+    let jump: (UUID) -> Void
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -729,6 +744,13 @@ private struct TurnView: View {
             if current {
                 if !delta.isEmpty { MathPaper(delta, size: chatSize, lesson: true) }
             } else {
+                ForEach(discussions, id: \.self) { link in
+                    if let id = link.resolved?.block {
+                        Button { jump(id) } label: {
+                            Label(link.label, systemImage: "arrow.turn.down.right")
+                        }.buttonStyle(.link).reviewControl("discussion-" + id.uuidString)
+                    }
+                }
                 if !turn.answer.isEmpty {
                     MathPaper(turn.reviewedAnswer, size: chatSize, lesson: true, links: turn.inlineLinks) { _, selection, action in
                         guard let chat = desk.chat, !selection.isEmpty else { desk.highlight = nil; return }
