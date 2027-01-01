@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the static tour, user guide and study planner without a server."""
+"""Check the static tour, user guide and study costs without a server."""
 
 import argparse
 from html.parser import HTMLParser
@@ -85,7 +85,7 @@ def check_site():
         raise SystemExit("The sitemap must contain each canonical URL once.")
     for script in DOCS.glob("*.js"):
         subprocess.run(["node", "--check", script], check=True)
-    subprocess.run(["node", "--test", "Verification/StudyPlanner.test.cjs"], cwd=ROOT, check=True)
+    subprocess.run(["node", "--test", "Verification/StudyCosts.test.cjs"], cwd=ROOT, check=True)
     print(f"Validated {len(pages)} pages, navigation, guide anchors, social cards, assets and sitemap.")
 
 

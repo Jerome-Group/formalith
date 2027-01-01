@@ -13,11 +13,11 @@ Ask *“Where did the proof use normality?”* Hover over the definition to read
 - **Test** an idea with the photo calculator, Python, SageMath or a notebook. Check a formal proof in Lean 4 with Mathlib.
 - **Write** a linked [LaTeX paper](Resources/Examples/Orbit.pdf). Return to the notes, sources and calculations behind it.
 
-[Product tour](https://jerome-group.github.io/formalith/) · [User guide](https://jerome-group.github.io/formalith/guide.html) · [Study planner](https://jerome-group.github.io/formalith/usage.html)
+[Product tour](https://jerome-group.github.io/formalith/) · [User guide](https://jerome-group.github.io/formalith/guide.html) · [Study costs](https://jerome-group.github.io/formalith/usage.html)
 
-**Five modules, 60 questions a week.** With two study sessions per module, the weekly API equivalent for all five is about **$0.05 Light · $0.57 Balanced · $3.03 Deep**. On Balanced, one module over 13 weeks comes to **$1.48**.
+**Five modules, about 243 study turns a week.** Projected weekly API equivalent across all five · **$0.92 Light · $9.21 Balanced · $64.01 Deep**. One full module on Balanced comes to **$27.63**.
 
-Estimated weekly plan usage on Balanced · **Plus 1.2% · Pro 100 0.12% · Pro 200 0.061% · Pro 500 0.024%**. Two sessions in five hours use an estimated **1.5%** of that Plus window. [Measured costs and community assumptions](docs/usage.md#plan-a-term)
+Estimated Balanced share of a weekly allowance · **Plus 19.7% · Pro 100 2% · Pro 200 0.98% · Pro 500 0.39%**. A 65-turn study block could use **37.8%** of a Plus five-hour window. [Course sample and unofficial allowance assumptions](docs/usage.md#plan-a-term)
 
 ## Install on Mac
 
