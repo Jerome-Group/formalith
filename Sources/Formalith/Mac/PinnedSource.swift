@@ -25,7 +25,7 @@ extension Library {
             }
             region.snapshot = try vault.put(region.png(from: page))
             reference.region = region
-            reference.quote = page.selection(for: rect)?.string?.trimmed ?? ""
+            reference.quote = page.selection(for: rect)?.string?.pdfReadingText?.trimmed ?? ""
         }
         if let quote = quote?.nonempty {
             let text = try rectangle != nil ? reference.quote : self.text(from: source, page: number)

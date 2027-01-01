@@ -33,7 +33,7 @@ struct PageText: Identifiable, Sendable {
         for number in page...last {
             try Task.checkCancellation()
             if source.transcription(number) != nil { continue }
-            if last > page && pdf.page(at: number - 1)?.string?.nonempty != nil { continue }
+            if last > page && pdf.page(at: number - 1)?.string?.pdfReadingText != nil { continue }
             try autoreleasepool {
                 let recognized = try PageOCR.recognize(render(number, in: pdf))
                 if !recognized.trimmed.isEmpty {

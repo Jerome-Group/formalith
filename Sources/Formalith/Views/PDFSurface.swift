@@ -198,7 +198,7 @@ final class ReaderController: NSObject, ObservableObject, PDFNavigation, @precon
         let number = doc.index(for: pdf) + 1
         do {
             let bytes = try area.png(from: pdf)
-            let text = area.outline.isEmpty ? pdf.selection(for: area.rect(in: pdf))?.string?.trimmed ?? "" : ""
+            let text = area.outline.isEmpty ? pdf.selection(for: area.rect(in: pdf))?.string?.pdfReadingText?.trimmed ?? "" : ""
             let pick = PageSelection(page: number, region: area, quote: text, image: bytes)
             page = number
             selection = pick

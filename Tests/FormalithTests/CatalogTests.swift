@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import PDFKit
 import Vault
@@ -330,6 +331,55 @@ final class CatalogTests: XCTestCase {
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return (folder, try Library(folder.appendingPathComponent("workspace"), create: true))
+    }
+
+    func testPDFKitImageMarkersAreNotAReadableTextLayer() {
+        XCTAssertNil("\u{fffc}\n\u{fffc} \n".pdfReadingText)
+        XCTAssertNil(" \n\t".pdfReadingText)
+        XCTAssertEqual("∈".pdfReadingText, "∈")
+        let mixed = "\u{fffc} Lemma 2. 𝑓 is bounded."
+        XCTAssertEqual(mixed.pdfReadingText, "  Lemma 2. 𝑓 is bounded.")
+        XCTAssertEqual(mixed.utf16.count, mixed.pdfReadingText?.utf16.count)
+    }
+
+    @MainActor
+    func testImageSlidesUseRecognitionAndKeepTheOriginalForComparison() async throws {
+        let workspace = try makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: workspace.folder) }
+        let document = PDFDocument()
+        for label in ["Calculus lecture", "Already checked"] {
+            let image = NSImage(size: NSSize(width: 720, height: 320), flipped: false) { rect in
+                NSColor.white.setFill()
+                rect.fill()
+                (label as NSString).draw(at: CGPoint(x: 40, y: 140),
+                                         withAttributes: [.font: NSFont.systemFont(ofSize: 46),
+                                                          .foregroundColor: NSColor.black])
+                return true
+            }
+            document.insert(try XCTUnwrap(PDFPage(image: image)), at: document.pageCount)
+        }
+        let url = workspace.folder.appendingPathComponent("Scan.pdf")
+        let bytes = try XCTUnwrap(document.dataRepresentation())
+        try bytes.write(to: url)
+        let library = workspace.library
+        var record = try XCTUnwrap(Catalog.importFile(url, into: library.vault, kind: .lecture).first)
+        var source = try XCTUnwrap(record.content.source)
+        let text = "Lemma 1. Every bounded monotone sequence converges."
+        try source.transcribe(page: 2, recognized: nil, text: text)
+        record.content = .source(source)
+        let before = try library.save(record)
+        let reader = try SourceReader(library: library, source: source)
+        XCTAssertThrowsError(try reader.text(page: 1))
+        let ref = before.reference(page: 2, quote: text)
+        let preview = try ReferencePreview.load(ref, in: library)
+        XCTAssertTrue(preview.source.contains("Manual transcription"))
+        XCTAssertTrue(preview.text.contains(text))
+        XCTAssertNil(preview.image)
+        let scanned = try await PageText(item: before, page: 1).fillingMissing(in: library, through: 2)
+        let result = try XCTUnwrap(scanned.content.source)
+        XCTAssertTrue(result.transcription(1)?.text.localizedCaseInsensitiveContains("Calculus") == true)
+        XCTAssertEqual(result.transcription(2)?.text, text)
+        XCTAssertEqual(try library.vault.data(XCTUnwrap(result.original)), bytes)
     }
 
     func testRotatedRegionMatchesTheReadersTopLeft() throws {

@@ -159,7 +159,7 @@ final class ReaderControl: PDFNavigation {
         guard let area = SelectionRegion.capture(page: page, crop: crop),
               let snapshot = try? area.png(from: page) else { return nil }
         let pageNumber = document.index(for: page) + 1
-        let quote = page.selection(for: crop)?.string ?? ""
+        let quote = page.selection(for: crop)?.string?.pdfReadingText ?? ""
         let unit = saved.record.content.source?.passageUnit(on: pageNumber, quote: quote, text: page.string)
         let passage = saved.reference(page: pageNumber, unit: unit, quote: quote, region: area)
         return PassageDraft(passage: passage, snapshot: snapshot)
@@ -275,7 +275,8 @@ struct SourceReader: View {
                 Button("Ask about this", systemImage: "bubble.left") {
                     let selected = control.passage(from: saved)?.passage
                     let page = selected?.page ?? control.page
-                    let excerpt = selected?.quote.nonempty ?? pdf?.page(at: page - 1)?.string ?? ""
+                    let excerpt = selected?.quote.nonempty ?? source?.transcription(page)?.passage
+                        ?? pdf?.page(at: page - 1)?.string?.pdfReadingText ?? ""
                     path.excerpt = ReadingExcerpt(saved, text: excerpt, page: source?.pageLabel(page) ?? "p. \(page)",
                                                   origin: selected ?? saved.reference(page: page))
                 }
@@ -581,7 +582,7 @@ struct PDFPane: UIViewRepresentable {
             view.reader = control
             view.placeKey = placeKey
             coordinator.observe(view)
-            control.selection = view.currentSelection?.string?.nonempty != nil
+            control.selection = view.currentSelection?.string?.pdfReadingText != nil
         }
         return view
     }
@@ -627,7 +628,7 @@ struct PDFPane: UIViewRepresentable {
                     Task { @MainActor in
                         guard let self, let view, self.control.view === view else { return }
                         if let page = view.readingPage { self.control.page = page }
-                        self.control.selection = view.currentSelection?.string?.nonempty != nil
+                        self.control.selection = view.currentSelection?.string?.pdfReadingText != nil
                     }
                 })
             }
