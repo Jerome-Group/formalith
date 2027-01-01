@@ -35,6 +35,22 @@ extension Desk {
         }
     }
 
+    func restoreFailedQuestion(_ question: Question, prepared: Turn?) {
+        guard activeChat == question.chat, composer.isEmpty, attachment == nil, sketch == nil, drawing == nil,
+              extraContext.isEmpty, excludedContext.isEmpty, readAlong.isEmpty, preparedQuestion == nil else { return }
+        composer = question.text
+        mode = question.mode
+        sketch = question.sketch
+        extraContext = question.additional
+        excludedContext = question.excluded
+        access = question.options.access
+        attachment = question.selection
+        replyingTo = question.replyingTo
+        readAlong = question.companions
+        retryOf = question.retryOf
+        preparedQuestion = prepared
+    }
+
     func openCourseChat(_ goal: UUID, step: UUID) {
         attempt {
             try flush()
@@ -199,15 +215,7 @@ extension Desk {
                 if remote {
                     do { answer = try await askOnHost(question, base: chat.revision, hooks: hooks) }
                     catch {
-                        if activeChat == id, composer.isEmpty, !Task.isCancelled {
-                            composer = text
-                            self.sketch = question.sketch
-                            extraContext = question.additional
-                            excludedContext = question.excluded
-                            access = question.options.access
-                            attachment = question.selection
-                            preparedQuestion = prepared
-                        }
+                        if !Task.isCancelled { restoreFailedQuestion(question, prepared: prepared) }
                         throw error
                     }
                 } else { answer = try await Session(library: library, hooks: hooks).ask(question) }

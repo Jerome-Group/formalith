@@ -194,6 +194,15 @@ struct AgentPane: View {
                         }
                     }
                     ForEach(turns.suffix(2)) { response($0) }
+                    if !running, let last = turns.last, let range = desk.nextReading(after: last) {
+                        Button {
+                            desk.attempt { try desk.prepareReading(range, reveal: true) }
+                        } label: {
+                            Label("Continue with \(range.label)", systemImage: "book.pages")
+                        }
+                        .buttonStyle(.link)
+                        .help("Attach the next pages and prepare a question to edit before sending")
+                    }
                     if running && turns.last?.status != .started {
                         HStack { ProgressView().controlSize(.small); Text(activity).foregroundStyle(.secondary) }
                     }
@@ -307,7 +316,15 @@ struct AgentPane: View {
 
     private var attached: some View {
         VStack(alignment: .leading, spacing: 5) {
-            if let ref = desk.attachment {
+            let range = desk.attachment.flatMap { ReadingRange(images: [$0] + desk.visibleReadings) }
+            if let range, range.pages.count > 1 {
+                HStack(alignment: .firstTextBaseline) {
+                    PageAttachments(range: range, companions: desk.visibleReadings)
+                    Spacer()
+                    Glyph("Detach pages", "xmark") { desk.attachment = nil }
+                }
+                Toggle("Keep the answer on the first page", isOn: $annotate).font(.caption)
+            } else if let ref = desk.attachment {
                 HStack {
                     ReferenceButton(ref: ref)
                     Spacer()
@@ -322,7 +339,7 @@ struct AgentPane: View {
                 } else if !ref.quote.isEmpty { Text(mathLabel: String(ref.quote.prefix(700))).lineLimit(3).font(.caption).foregroundStyle(.secondary) }
                 if original { Toggle(desk.replyingTo == nil ? "Keep the answer on this passage" : "Update this annotation with the reply", isOn: $annotate).font(.caption) }
             }
-            ForEach(desk.visibleReadings, id: \.self) { link in
+            ForEach(range == nil ? desk.visibleReadings : [], id: \.self) { link in
                 HStack {
                     Image(systemName: "book.closed")
                     ReferenceButton(ref: link)
@@ -505,6 +522,26 @@ struct AgentPane: View {
     }
 }
 
+private struct PageAttachments: View {
+    let range: ReadingRange
+    let companions: [Reference]
+
+    var body: some View {
+        DisclosureGroup {
+            ForEach([range.first] + companions, id: \.self) { ref in
+                ReferenceButton(ref: ref)
+            }
+        } label: {
+            HStack {
+                Label(range.label, systemImage: "photo.stack").fixedSize().foregroundStyle(Color.jade)
+                if let title = range.first.sourceTitle {
+                    Text(mathLabel: title).lineLimit(1).foregroundStyle(.secondary)
+                }
+            }
+        }.font(.callout)
+    }
+}
+
 private struct TurnView: View {
     @Environment(\.inInspector) private var inInspector
     @AppStorage("agent.font") private var chatSize = TextSize.conversation
@@ -520,11 +557,15 @@ private struct TurnView: View {
                 Spacer(minLength: 10)
                 VStack(alignment: .leading, spacing: 6) {
                     if let sketch = turn.sketch { SketchLink(reference: sketch) }
-                    if let passage = turn.passage { ReferenceButton(ref: passage) }
+                    if let range = ReadingRange(images: turn.readings), range.pages.count > 1 {
+                        PageAttachments(range: range, companions: turn.companions ?? [])
+                    } else {
+                        if let passage = turn.passage { ReferenceButton(ref: passage) }
+                        ForEach(turn.companions ?? [], id: \.self) { link in ReferenceButton(ref: link) }
+                    }
                     if let excerpt = turn.submittedExcerpt {
                         DisclosureGroup(turn.isSavedQuestion ? "Saved passage" : "Passage sent") { MathPaper(excerpt, size: chatSize) }.font(.callout)
                     }
-                    ForEach(turn.companions ?? [], id: \.self) { link in ReferenceButton(ref: link) }
                     if turn.question.contains("$") || turn.question.contains("\\(") || turn.question.contains("\\[") {
                         MathPaper(turn.question, size: chatSize)
                     } else {
