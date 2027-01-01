@@ -95,10 +95,17 @@ def seed(command, root, bundle):
     examples[1].update(answer=examples[1]["answer"] + " Compare the two choices. [[R3:p2:s8]] See the worked example. [[R3]]",
                        inlineLinks=[dict(text="[[R3:p2:s8]]", label="Cosets · PDF 2 · §8", targets=[]),
                                     dict(text="[[R3]]", label="Cosets · p. 2", targets=[page])])
+    examples[1]["answer"] += "\n\nThe number of cosets would be $12/3=3$."
+    change(history, turns=examples[:6])
+    history = command("show", history["id"])
+    cited = dict(record=history["id"], revision=history["revision"], block=examples[1]["id"], quote="")
+    examples[8].update(answer="The earlier count [[H1]] should give $12/3=4$ cosets.",
+                       inlineLinks=[dict(text="[[H1]]", label="Earlier count", targets=[cited])])
     change(history, turns=examples)
     recovery = create("conversation", "Interrupted reading", *group)
     interrupted = turn(3, "Where do we use the subgroup condition?", "")
-    interrupted.update(status="failed", trace="The provider timed out.", passage=page)
+    interrupted.update(status="failed", trace="The provider timed out.",
+                       passage=preview[0]["reference"], companions=[page])
     interrupted["usage"].update(purpose="answer", status="failed", samples=[])
     change(recovery, turns=[interrupted])
     quoted = create("conversation", "Statement of the normality lemma", *group)
@@ -130,7 +137,7 @@ Multiplying by $k\in H$ still leaves an element of $H$. Hence $(ah)(bk)H=abH$.
                                                "Prove the converse by starting with a well-defined product."],
                                    draft=TAB_QUESTION))
     change(chat, turns=[lesson])
-    return goal["id"], note["id"], chat["id"], source["id"], quoted["id"], history["id"], examples[1]["id"], recovery["id"], interrupted["id"]
+    return goal["id"], note["id"], chat["id"], source["id"], quoted["id"], history["id"], examples[1]["id"], examples[8]["id"], recovery["id"], interrupted["id"]
 
 
 def seed_audit(command, goal, source):
@@ -412,7 +419,7 @@ def main():
 
         command("init")
         if not args.empty and not args.compile and not args.editor and not args.calculator:
-            goal, note, chat, source, quoted, discussion, earlier, recovery, interrupted = seed(command, root, exe.parents[1])
+            goal, note, chat, source, quoted, discussion, earlier, later, recovery, interrupted = seed(command, root, exe.parents[1])
             if args.audit:
                 records = seed_audit(command, goal, source)
             if args.paper:
@@ -519,6 +526,10 @@ def main():
                         capture("earlier")
                         place = command("observe")["transcript"]
                         assert place.get("readingTurn") == earlier and place["offset"] < place["range"] / 2, place
+                        command("window", "discussion", later)
+                        capture("later-discussion")
+                        command("window", "discussion", earlier)
+                        time.sleep(0.5)
                         command("window", "follow-page")
                         time.sleep(0.45)
                         witness = command("observe")
@@ -531,7 +542,8 @@ def main():
                         assert command("observe")["transcript"]["following"]
                         command("select", recovery)
                         capture("interrupted")
-                        assert command("window", "prepare-retry", interrupted)["turn"] == interrupted
+                        draft = command("window", "prepare-retry", interrupted)
+                        assert draft == {"turn": interrupted, "companions": "1", "access": "Scoped"}, draft
                         capture("retry-draft")
                     command("select", chat)
                     capture("lesson-" + label)

@@ -45,6 +45,41 @@ final class ArithmeticReviewTests: XCTestCase {
         XCTAssertTrue(PlanPrompt(question: "Check that.", mode: .teach, history: [turn]).recent.last?.answer.contains("Arithmetic check") == true)
     }
 
+    func testOnlyALaterFinishedCitationOfThisFlaggedAnswerOffersAReturnTrip() throws {
+        var earlier = Turn(mode: .teach, question: "Compute the integral.", answer: derivation, status: .finished)
+        var record = Record(title: "Calculus", content: .conversation(Dialogue()))
+        let id = record.id
+        earlier.chatID = id
+        let old = Reference(record: id, revision: "before", block: earlier.id)
+        var other = old
+        other.record = UUID()
+        var later = Turn(mode: .discuss, question: "Review the solution.", answer: "We should get 16. [[H1]]", status: .finished)
+        later.chatID = id
+        func links(_ targets: [Reference]) -> [UUID: [InlineLink]] {
+            later.inlineLinks = [InlineLink(text: "[[H1]]", label: "Earlier", targets: targets)]
+            record.content = .conversation(Dialogue(turns: [earlier, later]))
+            return Saved(record: record, revision: "current", date: Date(), author: "Tutor").arithmeticDiscussions
+        }
+        let match = links([old])
+        let forward = try XCTUnwrap(match[earlier.id]?.first)
+        XCTAssertEqual(forward.resolved?.block, later.id)
+        XCTAssertEqual(forward.resolved?.revision, "current")
+        XCTAssertEqual(forward.label, "Later discussion · Reply 2")
+        XCTAssertEqual(match[later.id]?.first?.resolved?.block, earlier.id)
+        XCTAssertTrue(links([old, other]).isEmpty)
+        XCTAssertTrue(links([other]).isEmpty)
+        XCTAssertTrue(links([]).isEmpty)
+        later.status = .stale
+        XCTAssertTrue(links([old]).isEmpty)
+        later.status = .finished
+        later.chatID = UUID()
+        XCTAssertTrue(links([old]).isEmpty)
+        later.chatID = nil
+        XCTAssertEqual(links([old])[earlier.id]?.count, 1)
+        earlier.answer = "The value is $18-6/3=16$."
+        XCTAssertTrue(links([old]).isEmpty)
+    }
+
     func testRationalEqualityWorksAcrossDelimitersAlignmentsAndSigns() {
         for math in [#"$42-7/3-7/5=33/15$"#,
                      #"$$ V=42-\dfrac{7}{3}-\tfrac75=\boxed{\frac{33}{15}}. $$"#,

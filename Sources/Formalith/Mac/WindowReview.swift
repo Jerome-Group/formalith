@@ -8,7 +8,7 @@ enum WindowReviewAction: String, CaseIterable {
     case display, capture, preview, usage, settings, dismiss, outside, escape, tab, sketch, audit
     case workspaceChat = "workspace-chat"
     case compose, submit, manuscript, completion, calculator, latest, direction
-    case outline, openExchange = "open-exchange", practiceHint = "practice-hint", prepareRetry = "prepare-retry"
+    case discussion, outline, openExchange = "open-exchange", practiceHint = "practice-hint", prepareRetry = "prepare-retry"
     case sources, openSource = "open-source"
     case hoverPDF = "hover-pdf", model, attachDrawing = "attach-drawing"
     case hoverCitation = "hover-citation", followCitation = "follow-citation", followPage = "follow-page"
@@ -187,7 +187,7 @@ extension Desk {
             guard retryOf == id, composer == turn.question, mode == turn.mode, attachment == turn.passage,
                   visibleReadings == turn.companions ?? [], sketch == turn.sketch, self.chat == chat,
                   activity[chat.id] == nil else { throw Problem.message("The exact retry draft was not restored.") }
-            return try .success(["turn": id.uuidString, "companions": String(visibleReadings.count)])
+            return try .success(["turn": id.uuidString, "companions": String(visibleReadings.count), "access": access.rawValue])
         case .practiceHint:
             guard let item = selected, item.kind == .exercise, composer.isEmpty else {
                 throw Problem.message("Open an exercise with an empty composer.")
@@ -204,6 +204,17 @@ extension Desk {
         case .openExchange:
             guard let route, let id = UUID(uuidString: route) else { throw Problem.message("Choose a saved question.") }
             try await window.pressReviewButton("chat-entry-" + id.uuidString)
+        case .discussion:
+            guard let route, let id = UUID(uuidString: route), let chat else {
+                throw Problem.message("Choose a linked discussion.")
+            }
+            let draft = composer
+            try await window.pressReviewButton("discussion-" + id.uuidString)
+            let limit = ContinuousClock.now + .seconds(3)
+            while transcript?.snapshot.readingTurn != id, .now < limit { try await Task.sleep(for: .milliseconds(50)) }
+            guard transcript?.snapshot.readingTurn == id, composer == draft, self.chat == chat else {
+                throw Problem.message("The discussion did not open at the selected reply.")
+            }
         case .latest:
             guard let transcript else { throw Problem.message("Open a conversation.") }
             if !transcript.snapshot.following { try await window.pressReviewButton("follow-chat") }

@@ -147,6 +147,19 @@ window.formalithRender = function (parts, size, anchor, layout = {}) {
         });
         if (part.question != null) {
             if (layout.reader) lessonOutline(section, part.text, heading => heading.scrollIntoView({block: "start"}));
+            if (part.discussions?.length) {
+                const nav = document.createElement("nav");
+                nav.className = "outcomes";
+                nav.setAttribute("aria-label", "Related replies");
+                for (const {id, label} of part.discussions) {
+                    const button = document.createElement("button");
+                    button.className = "citation";
+                    button.textContent = label;
+                    button.addEventListener("click", () => goToSection(id, 0));
+                    nav.append(button);
+                }
+                section.prepend(nav);
+            }
             section.prepend(questionHeader(part));
         }
         if (part.status) {
