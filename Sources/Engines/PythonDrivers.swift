@@ -49,12 +49,40 @@ try:
                   ast.Mult: operator.mul, ast.Div: operator.truediv, ast.Pow: operator.pow,
                   ast.Mod: operator.mod, ast.FloorDiv: operator.floordiv}
     tree = ast.parse(source, mode="eval")
-    if sum(1 for _ in ast.walk(tree)) > 400:
-        raise ValueError("Expression has too many operations.")
-
     outer = {}
+    shared = {}
+    values = {}
+    size = sum(1 for _ in ast.walk(tree))
+    if size > 400:
+        # A group of component checks often repeats a long exact formula.
+        # Keep the single-expression limit and charge each reused value once.
+        if (not isinstance(tree.body, ast.List) or size > 1600 or len(tree.body.elts) > 16
+                or any(sum(1 for _ in ast.walk(item)) > 398 for item in tree.body.elts)):
+            raise ValueError("Expression has too many operations.")
+
+        seen = set()
+        def cost(node):
+            if isinstance(node, (ast.Call, ast.BinOp, ast.UnaryOp)):
+                # Parsed float values can coincide despite different decimal digits.
+                key = (type(node), ast.get_source_segment(source, node))
+                shared[node] = key
+                if key in seen:
+                    return 1
+                seen.add(key)
+            return 1 + sum(cost(child) for child in ast.iter_child_nodes(node))
+
+        if cost(tree) > 400:
+            raise ValueError("Expression has too many operations.")
 
     def evaluate(node):
+        key = shared.get(node)
+        if key is None:
+            return compute(node)
+        if key not in values:
+            values[key] = compute(node)
+        return values[key]
+
+    def compute(node):
         if isinstance(node, ast.Constant):
             if type(node.value) is int:
                 return sp.Integer(node.value)
