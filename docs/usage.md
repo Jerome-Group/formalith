@@ -1,66 +1,101 @@
-# What does a lesson cost?
+# How much does a study week cost?
 
-Open **Usage** on the Mac to inspect a specific lesson, goal or workspace. **Limits** shows the allowance your account reports. **Cost** estimates the standard API price of the recorded tokens. A subscription request can show a cost here even when it adds nothing to your bill.
+**Start with Balanced** for a new topic. Use Light for familiar practice where you can check the result, and Deep for a difficult proof. The percentages below are a rough guide to plan usage. The app shows your account’s reported limits under **Usage → Limits**.
 
-[Study planner](https://jerome-group.github.io/formalith/usage.html) · [How to choose a model](workbench.md#models-suggestions-and-cost)
+[Visual comparison](https://jerome-group.github.io/formalith/usage.html) · [Model settings](workbench.md#models-suggestions-and-cost) · [Aggregate measurements](../Verification/StudyWorkload.json)
 
 ## Plan a term
 
-Start with two six-turn sessions per module per week. Across five modules that’s 60 requests a week. This example holds the pace steady for 13 weeks. [Change the workload](https://jerome-group.github.io/formalith/usage.html) to try a single module, exam practice or a proof seminar with longer sources.
+We mapped one undergraduate calculus course into **48 chats**, one per lecture (12), tutorial (12), midterm (14) and final (10). Working through its assigned readings, lesson pages, questions and solution comparisons gives **485 planned prompts**. One prompt can cover several pages or subparts. A turn is a question and its answer, including any tool calls.
 
-| Profile | Week, five modules | Term, one module | Term, five modules | Estimated Plus week | Estimated Plus 5h¹ |
+Assume **five similar modules over 15 weeks**. Ask a follow-up on half the prompts, about **243 turns a week** in all. We ran a selection of long chats and projected the rest. The same model and standard speed are assumed throughout each profile.
+
+| Profile | API equivalent per week | Plus week | Pro 100 week | Pro 200 week | Pro 500 week |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Light | $0.05 | $0.13 | $0.67 | 0.13% | 0.16% |
-| **Balanced** | **$0.57** | **$1.48** | **$7.38** | **1.2%** | **1.5%** |
-| Deep | $3.03 | $7.89 | $39.45 | 2.8% | 3.4% |
+| Light | $0.92 | 2.3% | 0.23% | 0.12% | 0.05% |
+| Balanced | $9.21 | 19.7% | 2% | 0.98% | 0.39% |
+| Deep | $64.01 | 59.9% | 6% | 3% | 1.2% |
 
-¹ Two sessions within the busiest five hours. The same activity counts against both Plus windows. All dollar amounts are US API equivalents. These measurements were made on the subscription route and incurred no separate API charge.
+The dollar figure is what the tokens would cost at standard API rates. There is no additional API bill for a turn covered by your ChatGPT plan. The percentages are estimates using [unofficial capacity assumptions](#allowance-assumptions). Other usage shares your allowance.
 
-### What we measured
-
-We ran the [two study sessions](../Verification/StudySessions.json) on each profile with [this app revision](https://github.com/Jerome-Group/formalith/commit/0d0bd52993bd33c39b5225d555ece7db131f9419) on 1 January 2027. Each started from a short, selected text. We kept the conversation open for an explanation, an example, a follow-up, a hint, a correction and a request to save a note. Each chat produced one revision note. We included the tool rounds and used local suggestions.
-
-| Two sessions | Input | Of which cached | Output | Model rounds | API equivalent |
+| Profile | One module without follow-ups | One with follow-ups | All five with follow-ups | Busy five hours | Plus five-hour share |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Light | 46,589 | 6,652 | 12,617 | 14 | $0.010369 |
-| Balanced | 45,453 | 6,597 | 3,521 | 14 | $0.113582 |
-| Deep | 53,920 | 7,657 | 5,842 | 14 | $0.606847 |
+| Light | $2.08 | $2.75 | $13.74 | $0.30 | 4.6% |
+| Balanced | $20.91 | $27.63 | $138.15 | $2.94 | 37.8% |
+| Deep | $149.07 | $192.04 | $960.20 | $18.87 | 106% |
 
-The planner averages the two session costs before multiplying. A week contains ten sessions and a term has 26 sessions per module. For each extra reading option, we price the chosen number of new input tokens on **every** question, keeping output and cache reuse unchanged. Selecting 4,000 extra tokens on Balanced takes the example from $0.57 to $1.05 a week. The app may retrieve less than a full page or revisit the same source several times.
+The five-hour example combines the measured 30-turn lecture and 13-turn tutorial with 15 and 7 extra questions respectively. This prices 65 turns directly. A Plus window may run out even when the weekly meter looks comfortable.
 
-To repeat, build the app and run `bin/verify-routing "$app" --live --sessions --profiles light balanced deep --evidence "$folder"` with the executable and a new evidence directory. This uses your Codex allowance for 36 requests. Keep the saved conversations private. The six independent questions below test mathematical quality separately.
+### Other workloads
 
-### How we estimate the plan share
+These are alternative weeks across five modules. The last two spread 970 turns per module over the same 15 weeks. Repricing every cached read at full input cost isolates the cache effect. Longer replies, extra tools or retries could cost more still.
 
-OpenAI reports allowance remaining and reset times. A percentage has no fixed exchange rate to tokens or dollars. We use a [community comparison by model](https://www.reddit.com/r/codex/comments/1xhhrxs/allowance_table_update_for_gpt_competitors_and/) as an approximate size for each Plus window at standard speed. These **illustrative workloads priced at API rates** carry no promise of a specific OpenAI allowance.
+| Scenario | Profile | API equivalent | Plus week | Pro 100 week | Pro 200 week | Pro 500 week |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Revision · 300 turns | Light | $0.95 | 2.4% | 0.24% | 0.12% | 0.05% |
+| Revision · 300 turns | Balanced | $9.50 | 20.3% | 2% | 1% | 0.41% |
+| Revision · 300 turns | Deep | $73.98 | 69.3% | 6.9% | 3.5% | 1.4% |
+| Every step · 323 turns | Light | $1.14 | 2.9% | 0.29% | 0.15% | 0.06% |
+| Every step · 323 turns | Balanced | $11.45 | 24.5% | 2.4% | 1.2% | 0.49% |
+| Every step · 323 turns | Deep | $78.34 | 73.3% | 7.3% | 3.7% | 1.5% |
+| Every step, no reuse · 323 turns | Light | $1.80 | 4.6% | 0.46% | 0.23% | 0.09% |
+| Every step, no reuse · 323 turns | Balanced | $17.64 | 37.7% | 3.8% | 1.9% | 0.75% |
+| Every step, no reuse · 323 turns | Deep | $99.27 | 92.9% | 9.3% | 4.6% | 1.9% |
 
-| Plus workload assumption | Five hours | Week |
+Revision means one long midterm with solutions and one final per module, asking a follow-up on each of their 22 and 8 base turns.
+
+## What we measured
+
+We used four separate conversations on each profile through the Mac app’s Codex route. We worked through the same 73 prompts in order, then asked three more questions in each chat. The sample emphasizes long materials and multi-part work. The table covers the matched 73 turns before follow-ups.
+
+| Profile | Lecture (30) | Tutorial (13) | Midterm (22) | Final (8) | Total | Model requests | Mean per turn |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Light | $0.20 | $0.04 | $0.09 | $0.02 | $0.34 | 177 | 105.5 s |
+| Balanced | $1.91 | $0.40 | $1.00 | $0.16 | $3.47 | 124 | 37.4 s |
+| Deep | $11.85 | $3.03 | $8.52 | $1.09 | $24.47 | 130 | 115.4 s |
+
+Light cost the least and made the most model requests. Balanced completed the same work fastest on average. Times include tool use in each completed turn. They exclude failed attempts, time spent reading the reply and time spent writing the next question.
+
+| Profile | Input including reuse | Of which cached | Output incl. reasoning | First 3 per chat, input | Last 3 per chat, input | 12 extra turns |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Light | 3,396,163 | 2,212,075 | 404,373 | 138,351 | 496,883 | $0.03 |
+| Balanced | 2,073,238 | 978,119 | 117,891 | 113,574 | 351,002 | $0.31 |
+| Deep | 2,133,539 | 1,040,707 | 382,891 | 121,191 | 273,231 | $2.04 |
+
+Later turns can cost more. On Balanced, the first 12 turns took 12 model requests and the last 12 took 23. Their API equivalents were $0.35 and $0.54. The comparison includes different tasks, images and tool calls, so it cannot isolate the cost of history alone. Formalith retrieves relevant earlier work from the current chat. Opening a new lecture does not append the previous lecture to every request.
+
+**Limits of the sample.** The runs span several builds during improvements to source selection, conversation history and tool use. Three Deep attempts timed out without token counts. Each affected question contributes only its successful retry. Failed attempts may have consumed allowance. Another 49 Balanced turns across four chats provided a cross-check and are excluded from the matched comparison. No course material or conversation content is published.
+
+A correct final answer can hide mistakes in the working. A Light tutorial gave the wrong value after setting up an integral correctly. In another tutorial, Balanced dropped a term in one method and subtracted incorrectly in the other. Both methods appeared to agree on the same wrong value. Both chats corrected the steps on review. Recompute important arithmetic and check the cited page.
+
+## Reproducing the estimate
+
+The [forecast](../Verification/StudyCosts.cjs) uses [standard API rates](https://developers.openai.com/api/docs/pricing) in US dollars per million tokens. All measured requests were below the long-context threshold and reported no cache writes.
+
+| Profile | Model and effort | New input | Cache read | Output |
+| --- | --- | ---: | ---: | ---: |
+| Light | GPT-6 Luna · Max | $0.10 | $0.01 | $0.50 |
+| Balanced | GPT-6.2 Sol · Medium | $2.00 | $0.10 | $10.00 |
+| Deep | GPT-6.3 Astra · Medium | $8.00 | $0.40 | $40.00 |
+
+1. Subtract cached reads from total input. Multiply the three counts by their respective rates, add and divide by one million. This includes every reported model request in the turn.
+2. For each of eight kinds of work, apply the measured average to the planned count. These are 137 lecture prompts, 14 supplements, 93 reading prompts, 79 tutorial questions, 36 solution checks, 48 midterm questions, 18 exam reviews and 60 final questions.
+3. Estimate extra questions separately for lectures, tutorials, midterms and finals using the three follow-ups measured after each chat. Use the lecture rate for readings and supplements, tutorial for solution checks and midterm for exam reviews. This is a small sample. It does not reproduce every possible conversation length.
+4. Multiply by five and divide by 15 for the average week. Round only for display. Run `node --test Verification/StudyCosts.test.cjs` to compare the published figures with the aggregate data.
+
+## Allowance assumptions
+
+[Plus uses five-hour and weekly windows](https://help.openai.com/en/articles/20001516-managing-usage-with-gpt-6-astra-in-chatgpt-and-codex). [Pro plans share a weekly allowance](https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers) across ChatGPT and Codex without a general five-hour cap. Specific features may have their own limits.
+
+OpenAI gives [broad Codex task ranges](https://developers.openai.com/codex/pricing/) without a fixed API-dollar exchange rate for included use. We use [one community comparison](https://www.reddit.com/r/codex/comments/1yj2zmz/astra_63_allowance_measured_its_good_gpt_models/) as an illustrative baseline. It assumes a Plus week equals six five-hour windows and Pro 100, 200 and 500 provide 10×, 20× and 50× as much weekly capacity respectively. **These ratios are unverified.** Do not use them alone to choose a subscription.
+
+| Model | Assumed Plus five hours | Assumed Plus week |
 | --- | ---: | ---: |
 | Luna | $6.50 | $39.00 |
 | Sol | $7.80 | $46.80 |
 | Astra | $17.80 | $106.80 |
 
-On Balanced, dividing $0.568 by $46.80 gives about **1.2% of a Plus week**. Our Pro scenarios divide that share by [reported multiples](https://planyield.dev/best/is-chatgpt-pro-worth-it/) of **10, 20 and 50**. For Pro 100, Pro 200 and Pro 500 respectively, that gives about **0.12%, 0.061% and 0.024%**. The five-hour calculation uses the peak workload only.
-
-The examples cover two short conversations. A long proof, lengthy chat history, large files, images, additional tools, retries, service speed or another app sharing the plan can substantially change the result. [Observed allowance use can vary even for similar token counts](https://github.com/openai/codex/issues/70375). If your own readings differ, use the meter in the planner. Check current limits in your account before choosing a plan.
-
-## Six undergraduate questions
-
-We asked each configuration to teach four problems and correct two attempted proofs or calculations. Each request started with one selected exercise and a 420-word target. There was no conversation history, extra tool call or optional suggestion request. These are totals for all six independent responses in the revised run, measured on 31 December 2026 UTC.
-
-| Profile | Codex configuration | Input | Output¹ | API equivalent | Median wait | Complete² |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Light | GPT-6 Luna, max | 15,712 | 18,659 | $0.01090 | 58.1 s | 4 of 6 |
-| **Balanced** | **GPT-6.2 Sol, medium** | **15,712** | **4,149** | **$0.07291** | **16.5 s** | **5 of 6** |
-| Deep | GPT-6.3 Astra, medium | 15,704 | 4,342 | $0.29931 | 17.0 s | 6 of 6 |
-| Manual comparison | GPT-6.1 Terra, medium | 15,732 | 4,641 | $0.03687 | 18.1 s | 6 of 6 |
-
-1. Output includes reported reasoning. Terra reused 2,176 input tokens from cache. The other three runs reported no cached input. Elapsed time includes the local request and provider response.
-2. Each exercise had four mathematical checks covering the conclusion, key steps and requested edge cases. A response had to satisfy all four to count as complete. The set covered group theory, vector calculus, probability and commutative algebra. Solutions were held out. An AI coding assistant reviewed the answers against a rubric. Model labels were hidden during the first three comparisons. The additional Deep run was scored with its label visible.
-
-Use the figures to compare the scale of these particular requests. The examples informed prompt design. Six examples give little information about other topics. Light missed a justification about localization and misidentified a vector space as a field. Balanced lost a factor in a simplification. In an earlier pass with different instructions, Balanced and Deep both passed all six, and one Light request failed with no price reported.
-
-**Balanced** is the default when available. **Light** can cost less even when it takes longer and generates more reasoning. **Deep** gives the hardest work to Astra. Verify important arguments in every mode. A chat, project or goal override can change the lesson model. Check the recorded request after sending.
+For example, $9.21 divided by $46.80 gives roughly 19.7% of a Plus week. If your usable capacity is half the assumption, double that share. Prefer the change in your own account meter across a few comparable lessons without a reset or other activity.
 
 ## Where the savings came from
 
@@ -69,14 +104,4 @@ Use the figures to compare the scale of these particular requests. The examples 
 - On 12 editor prompts, local matching handled seven. Provider calls fell from 11 to five. Total API equivalent fell from $0.000607 to $0.000126 in that run. Suggested code still needs checking.
 - On three other problems, asking Sol to outline and Luna to write cost $0.02454 in total versus $0.02033 for Sol alone. A smaller tool list brought the pair down to $0.01538, but the rewrite introduced two incorrect intermediate values. Formalith keeps one model responsible for the lesson.
 
-For the study sample, multiply uncached input, cached input and output by their respective [standard rates](https://developers.openai.com/api/docs/pricing), then divide the sum by one million. Balanced used `(15,712 × 2 + 4,149 × 10) / 1,000,000 = US$0.072914`. Long context, additional rounds, tool output, retries, uploads and speed settings can materially change a real session. A missing rate or missing usage leaves a partial estimate.
-
-## How far will my plan go?
-
-For **Plus**, OpenAI estimates **350–3,000** local Luna messages, **17–180** Sol messages or **18–150** Astra messages per five-hour period. Those are broad [Codex message ranges](https://developers.openai.com/codex/pricing/), independent of the six examples above. A long lesson can include several requests. A weekly limit can bind first.
-
-**Pro 100, Pro 200 and Pro 500** use a shared weekly allowance with no general five-hour cap. The amount rises by tier. Some models and features can have their own limits. See [Pro tiers](https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers) and [how usage windows work](https://help.openai.com/en/articles/20001516-managing-usage-with-gpt-6-astra-in-chatgpt-and-codex).
-
-For a personal estimate, note how much remains before and after a batch of similar sessions on one profile. Avoid other account activity or a reset during the sample. If 12 comparable sessions used 4 percentage points, a whole window would support roughly 300 at that pace. With 60% left, that would leave about 180. This example is illustrative. Repeat for each window and profile. The [study planner](https://jerome-group.github.io/formalith/usage.html) runs entirely in your browser.
-
-[Reproduce a synthetic routing check](../Verification/Journeys.md) · [Return to Formalith](../README.md)
+[Run a synthetic routing check](../Verification/Journeys.md) · [Return to Formalith](../README.md)

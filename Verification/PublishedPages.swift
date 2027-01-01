@@ -49,6 +49,22 @@ struct PublishedPages {
                      byId('screen').src.endsWith(button.dataset.view + '.webp') && fits(), button.dataset.view);
             }
           }
+          if ('\(name)' === 'usage') {
+            const examples = document.querySelectorAll('#scenarios details');
+            expect(examples.length === 3 && document.querySelectorAll('.profile dd').length === 12,
+                   'missing workloads or plan comparisons');
+            for (const item of examples) {
+              const button = item.querySelector('summary');
+              button.click();
+              expect(item.open && item.querySelector('table').clientHeight > 0 && fits(), 'workload table');
+              button.click();
+              expect(!item.open, 'closing a workload');
+            }
+            const bars = [...document.querySelectorAll('.band .series i')];
+            expect(bars.length === 6 && bars.every(b => b.clientWidth > 0), 'missing token history');
+            expect(byId('burst').textContent.includes('Plus window') &&
+                   !byId('burst').textContent.includes('Pro '), 'five-hour window');
+          }
           if ('\(name)' === 'guide') {
             const items = [...document.querySelectorAll('.chapter')];
             expect(items.length > 0 && items.every(item => document.querySelector('#topics a[href="#'+item.id+'"]')), 'guide index');

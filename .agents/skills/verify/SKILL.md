@@ -39,9 +39,9 @@ For an authorized metered check, use `bin/verify-routing "$app" --live --desktop
 
 For public documentation, run `bin/check-site --webkit` on Mac. It opens local pages at five widths, checks the lesson disclosure, product images, navigation and keyboard search, then closes them. Use `bin/check-site` on other platforms to check the sitemap, links, assets and scripts offline.
 
-Run `node --test Verification/StudyPlanner.test.cjs` for the public cost and allowance examples. In `docs/usage.html`, try the four presets, switch profiles and enter a meter reset. Check that an invalid schedule hides stale results and Pro has no general five-hour estimate.
+Run `node --test Verification/StudyCosts.test.cjs` for the public study estimates and `bin/check-site --webkit` for narrow and wide layouts. Open each study workload. Check the per-profile weekly shares, the separate Plus five-hour example, the context chart and the distinction between measured turns and projected costs.
 
-For a multi-turn cost measurement, use `bin/verify-routing "$app" --live --sessions --profiles balanced --evidence "$evidence/study"`. Each named profile spends Codex allowance on two six-turn conversations from `Verification/StudySessions.json`. Inspect the last note and the correctness of the answers separately from the totals. The measured cost is the API equivalent, not a subscription charge.
+For a separate synthetic routing check, use `bin/verify-routing "$app" --live --sessions --profiles balanced --evidence "$evidence/study"`. Each named profile spends Codex allowance on two six-turn conversations from `Verification/StudySessions.json`. Inspect the last note and the correctness of the answers separately from the totals. The measured cost is the API equivalent, not a subscription charge.
 
 To exercise a live follow-up prediction and decline then approve a preference change in an isolated settings domain, run `FORMALITH_DIRECTIONS_LIVE_TEST=1 FORMALITH_SETTINGS_LIVE_TEST=1 swift test --filter RoutingTests`. These checks also use the signed-in Codex account.
 
