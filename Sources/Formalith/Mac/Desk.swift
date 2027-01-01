@@ -93,8 +93,8 @@ final class Desk: ObservableObject {
         let anchor = location.anchor.flatMap { $0.record == item.id ? $0 : nil }
         switch item.record.content {
         case .source(let source):
-            guard source.pages > 0 else { return item.ref }
-            let page = min(max(1, readingPages[item.id] ?? anchor?.page ?? 1), source.pages)
+            guard source.readingPages > 0 else { return item.ref }
+            let page = min(max(1, readingPages[item.id] ?? anchor?.page ?? 1), source.readingPages)
             return item.reference(page: page, unit: source.uniqueUnit(on: page, preferred: anchor?.unit)?.id)
         case .note(let note):
             let block = note.blocks.first { $0.id == activeBlock } ?? note.blocks.first { $0.id == anchor?.block }

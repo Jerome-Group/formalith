@@ -206,7 +206,7 @@ struct SourceReader {
         self.source = source
         let data = try library.vault.data(original)
         document = source.isPDF ? PDFDocument(data: data) : nil
-        plain = source.isPDF ? nil : String(data: data, encoding: .utf8)
+        plain = source.isReadingText ? Catalog.decodeText(data) : nil
     }
 
     func text(page: Int) throws -> String {

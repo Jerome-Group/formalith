@@ -151,7 +151,7 @@ struct EntryDetail: View {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
                     if width == .compact, saved.kind == .conversation || saved.kind == .note { ask }
-                    if saved.kind == .exercise || (width == .compact && (saved.kind == .note || saved.kind == .conversation)) {
+                    if saved.kind == .exercise || saved.record.content.source?.isReadingText == true || (width == .compact && (saved.kind == .note || saved.kind == .conversation)) {
                         Section("Reading size") { ReadingSizeControls() }
                     }
                     if !isHistory && workspace.state.conflicts[saved.id] == nil {
@@ -170,7 +170,7 @@ struct EntryDetail: View {
                     }
                     if let selection {
                         Button("Annotate selected text", systemImage: "highlighter") {
-                            annotation = PassageDraft(passage: saved.reference(block: selection.block, quote: selection.quote))
+                            annotation = PassageDraft(passage: passage(selection))
                         }
                     }
                     if case .note(let note) = saved.record.content {
@@ -205,7 +205,7 @@ struct EntryDetail: View {
                 HStack(spacing: 25) {
                     ask
                     Button("Annotate", systemImage: "highlighter") {
-                        annotation = PassageDraft(passage: saved.reference(block: selection.block, quote: selection.quote))
+                        annotation = PassageDraft(passage: passage(selection))
                     }
                 }
                 .font(.subheadline.weight(.medium))
@@ -215,9 +215,16 @@ struct EntryDetail: View {
         .sheet(item: $annotation) { AnnotationEditor(draft: $0).environment(workspace) }
     }
 
+    private func passage(_ selection: MathSelection) -> Reference {
+        if saved.record.content.source?.isReadingText == true {
+            return saved.reference(page: 1, quote: selection.quote)
+        }
+        return saved.reference(block: selection.block, quote: selection.quote)
+    }
+
     private var ask: some View {
         Button("Ask about this", systemImage: "bubble.left") {
-            if let selection { path.excerpt = ReadingExcerpt(saved, text: selection.quote, origin: saved.reference(block: selection.block, quote: selection.quote)) }
+            if let selection { path.excerpt = ReadingExcerpt(saved, text: selection.quote, origin: passage(selection)) }
             else {
                 Task {
                     let text = saved.record.content.note?.sketch == nil ? await outline.excerpt() : (saved.record.text.nonempty ?? saved.title)
@@ -246,6 +253,10 @@ struct EntryDetail: View {
         case .goal(let goal):
             GoalReader(saved: saved, goal: goal, focus: focus, edit: edit)
         case .source(let source):
+            if source.isReadingText, let digest = source.original {
+                TextReading(id: saved.id, digest: digest, selection: $selection)
+                    .id(saved.revision)
+            }
             SourceMetadata(source: source)
             if let digest = source.original, !source.filename.isEmpty {
                 ArtifactLink(name: source.filename, digest: digest)
@@ -344,6 +355,33 @@ struct EntryDetail: View {
         NavigationLink(value: Destination.record(item.id)) { EntryRow(saved: item) }
             .buttonStyle(.plain)
             .background(Theme.card, in: RoundedRectangle(cornerRadius: 14))
+    }
+}
+
+private struct TextReading: View {
+    @Environment(MobileWorkspace.self) private var workspace
+    let id: UUID
+    let digest: String
+    @Binding var selection: MathSelection?
+    @State private var text: String?
+    @State private var failed = false
+
+    var body: some View {
+        Group {
+            if let text {
+                MathText(parts: [MathPart(text, id: id)], select: { selection = $0 })
+            } else if failed {
+                Subtitle("Couldn’t read the text here. Open the original file below.")
+            } else {
+                ProgressView("Opening text")
+            }
+        }
+        .task(id: digest) {
+            let data = try? await workspace.disk.data(digest)
+            guard !Task.isCancelled else { return }
+            text = data.flatMap(Catalog.decodeText)
+            failed = text == nil
+        }
     }
 }
 

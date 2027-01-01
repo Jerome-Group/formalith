@@ -184,7 +184,7 @@ extension Saved {
     func readingLocation(for ref: Reference) -> Reference? {
         guard id == ref.record, let source = record.content.source, let page = ref.page,
               page > 0, source.original != nil else { return nil }
-        if source.original == ref.sourceDigest, page <= max(source.pages, 1) {
+        if source.original == ref.sourceDigest, page <= source.readingPages {
             let unit = source.units.first { $0.id == ref.unit && $0.first <= page && page <= $0.last }
             return reference(page: page, unit: unit?.id, quote: ref.quote, region: ref.region)
         }
@@ -197,7 +197,7 @@ extension Saved {
     func contains(_ ref: Reference) -> Bool {
         guard id == ref.record, revision == ref.revision else { return false }
         if let page = ref.page {
-            guard let source = record.content.source, page > 0, page <= source.pages,
+            guard let source = record.content.source, page > 0, page <= source.readingPages,
                   ref.sourceDigest == nil || source.original == ref.sourceDigest else { return false }
         }
         if let id = ref.unit {

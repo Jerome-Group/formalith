@@ -367,7 +367,7 @@ struct Workbench: View {
             workspace.transfer = nil
             picking = true
         }
-        .fileImporter(isPresented: $picking, allowedContentTypes: transferAction.isSource ? [.pdf] : [.folder]) { response in
+        .fileImporter(isPresented: $picking, allowedContentTypes: transferAction.isSource ? [.pdf, .plainText] + Source.textFormats.sorted().compactMap { UTType(filenameExtension: $0) } : [.folder]) { response in
             switch response {
             case .success(let url): workspace.perform(transferAction, url: url)
             case .failure(let error): workspace.alert = error.localizedDescription

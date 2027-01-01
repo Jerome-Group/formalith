@@ -193,10 +193,10 @@ extension Saved {
     }
 
     func pageTargets(number: Int?, physical: Bool, section: String?) -> [Reference] {
-        guard let source = record.content.source, source.pages > 0 else { return [] }
+        guard let source = record.content.source, source.readingPages > 0 else { return [] }
         let positions: [Int]
         if let number {
-            if physical { positions = (1...source.pages).contains(number) ? [number] : [] }
+            if physical { positions = (1...source.readingPages).contains(number) ? [number] : [] }
             else { positions = source.positions(printed: String(number)) }
         } else { positions = [] }
         if let section {

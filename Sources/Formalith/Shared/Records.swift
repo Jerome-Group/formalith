@@ -382,6 +382,15 @@ struct Source: Codable, Hashable, Sendable {
     }
 
     var isPDF: Bool { filename.lowercased().hasSuffix(".pdf") }
+
+    static let textFormats: Set<String> = ["md", "markdown", "txt", "tex", "ltx", "typ", "rst"]
+    var isReadingText: Bool {
+        let ext = (filename as NSString).pathExtension.lowercased()
+        return Self.textFormats.contains(ext) || ext == "org" || ext == "csv"
+    }
+
+    // Text has one reference location, even in older records with no physical PDF pages.
+    var readingPages: Int { original != nil && isReadingText ? 1 : pages }
     var access: String { original == nil ? "Metadata only" : "Local copy" }
     var citation: String {
         [authors, year, publisher, edition].compactMap(\.nonempty).joined(separator: " · ")

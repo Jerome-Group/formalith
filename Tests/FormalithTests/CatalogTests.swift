@@ -185,6 +185,49 @@ final class CatalogTests: XCTestCase {
         XCTAssertTrue(source.catalogEvidence?.contains { $0.basis == .inferred && $0.fields.contains("doi") } == true)
     }
 
+    func testImportedTextIsOneReadingInTheTutorAndInPreview() throws {
+        let workspace = try makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: workspace.folder) }
+        let library = workspace.library
+        for ext in ["md", "txt", "TeX", "rst"] {
+            let input = workspace.folder.appendingPathComponent("Reference.\(ext)")
+            let text = "Lemma 2. The empty sum is zero.\n\nProof. Use the additive identity."
+            try text.utf8Data.write(to: input)
+            let item = try library.save(XCTUnwrap(Catalog.importFile(input, into: library.vault).first))
+            let state = try library.read()
+            let selected = item.reference(page: 1)
+            let manifest = try ContextRequest(selection: selected).assemble(in: library, state: state)
+            XCTAssertEqual(manifest.rows.first?.text, text)
+            XCTAssertTrue(item.contains(selected))
+            let index = manifest.index(library: library, state: state)
+            XCTAssertEqual(try index.exact("[[R1]]"), selected)
+            XCTAssertEqual(try index.exact("[[R1:p1]]"), selected)
+            XCTAssertEqual(state.shortcut(selected), selected)
+            let preview = try ReferencePreview.load(selected, in: library)
+            XCTAssertTrue(preview.text.contains("empty sum"))
+            XCTAssertTrue(preview.typeset)
+            XCTAssertThrowsError(try index.exact("[[R1:p2]]"))
+            XCTAssertFalse(item.contains(item.reference(page: 2)))
+            var wrong = selected
+            wrong.sourceDigest = String(repeating: "a", count: 64)
+            XCTAssertFalse(item.contains(wrong))
+        }
+    }
+
+    func testUnpagedCatalogAndBinaryFilesDoNotInventPageOne() throws {
+        let workspace = try makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: workspace.folder) }
+        for name in ["", "empty.pdf", "archive.epub", "catalog.md"] {
+            var source = Source()
+            source.filename = name
+            if !name.isEmpty && name != "catalog.md" { source.original = String(repeating: "a", count: 64) }
+            let saved = Saved(record: Record(title: "Catalog", content: .source(source)),
+                              revision: UUID().uuidString, date: Date(), author: "Catalog")
+            XCTAssertFalse(saved.contains(saved.reference(page: 1)))
+            XCTAssertTrue(saved.pageTargets(number: 1, physical: true, section: nil).isEmpty)
+        }
+    }
+
     func testCrossrefDoesNotTreatTextMiningOrDifferentVersionAsDownloadPermission() throws {
         let response = #"""
         {"message":{"items":[

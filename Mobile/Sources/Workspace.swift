@@ -53,7 +53,7 @@ enum Transfer: String, Identifiable {
     case receive = "Merge changes from a copy"
     case send = "Export or update a workspace copy"
     case link = "Link a sync folder"
-    case source = "Import a PDF"
+    case source = "Import a source"
 
     var id: Self { self }
     var isSource: Bool { self == .source }
@@ -149,9 +149,10 @@ actor MobileDisk {
         case .source:
             let current = try requireLibrary()
             return try coordinated(url) { file in
-                guard file.pathExtension.lowercased() == "pdf",
+                let ext = file.pathExtension.lowercased()
+                guard ext == "pdf" || Source.textFormats.contains(ext),
                       let record = try Catalog.importFile(file, into: current.vault).first else {
-                    throw Problem.message("Choose a PDF file.")
+                    throw Problem.message("Choose a PDF, Markdown, TeX, Typst, reStructuredText or plain text file.")
                 }
                 try current.save(record)
                 return try activate(current)
@@ -600,7 +601,7 @@ final class MobileWorkspace {
                 }
                 notice = switch action {
                 case .open: "Available offline"
-                case .source: "PDF added to the library"
+                case .source: "Source added to the library"
                 case .receive: "Changes merged"
                 case .send: "Workspace copy updated"
                 case .link: "Sync folder connected"

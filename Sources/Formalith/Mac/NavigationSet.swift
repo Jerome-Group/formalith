@@ -61,7 +61,7 @@ extension LibraryState {
                 guard let part = source.units.first(where: { $0.id == unit }) else { return nil }
                 updated.page = part.first
             }
-            if let page = updated.page, page < 1 || page > source.pages { return nil }
+            if let page = updated.page, page < 1 || page > source.readingPages { return nil }
         }
         return item.contains(updated) ? updated : nil
     }
