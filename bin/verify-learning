@@ -567,8 +567,12 @@ def main():
                         capture("contents")
                         command("window", "open-exchange", earlier)
                         capture("earlier")
-                        place = command("observe")["transcript"]
-                        assert place.get("readingTurn") == earlier and place["offset"] < place["range"] / 2, place
+                        for width, height in (("995", "750"), ("1728", "1117")):
+                            command("window", width, height)
+                            capture("earlier-" + width)
+                            place = command("observe")["transcript"]
+                            assert place.get("readingTurn") == earlier and not place["following"], place
+                            assert place["offset"] < place["range"] / 2, place
                         command("window", "discussion", later)
                         capture("later-discussion")
                         command("window", "discussion", earlier)
