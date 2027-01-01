@@ -2,31 +2,6 @@ import PDFKit
 import AppKit
 
 extension Library {
-    func pageImages(_ ref: Reference, through last: Int? = nil) throws -> (first: Reference, rest: [Reference]) {
-        let saved = try dereference(ref)
-        guard saved.contains(ref), let first = ref.page, let source = saved.record.content.source,
-              source.isPDF, let digest = source.original else {
-            throw Problem.message("Choose a page of an available PDF.")
-        }
-        let end = last ?? first
-        guard end >= first, end - first < 4, end <= source.pages,
-              saved.contains(saved.reference(page: end, unit: ref.unit)),
-              let document = PDFDocument(data: try vault.data(digest)), end <= document.pageCount else {
-            throw Problem.message("Choose up to four consecutive pages in this reading.")
-        }
-        func capture(_ number: Int) throws -> Reference {
-            try autoreleasepool {
-                guard let page = document.page(at: number - 1) else {
-                    throw Problem.message("The selected PDF page is unavailable.")
-                }
-                var region = SelectionRegion(x: 0, y: 0, width: 1, height: 1)
-                region.snapshot = try vault.put(region.png(from: page))
-                return saved.reference(page: number, unit: ref.unit, region: region)
-            }
-        }
-        return try (capture(first), (first..<end).map { try capture($0 + 1) })
-    }
-
     func pin(_ link: Reference, rectangle: String?, quote: String?) throws -> Reference {
         let item = try dereference(link)
         guard let source = item.record.content.source, let original = source.original,
@@ -71,6 +46,36 @@ extension Library {
 }
 
 extension Desk {
+    func nextReading(after turn: Turn) -> ReadingRange? {
+        guard turn.mode == .teach, turn.status == .finished, !turn.isSavedQuestion,
+              let current = ReadingRange(images: turn.readings),
+              !excludedContext.contains(current.first.record), let item = state.current[current.first.record],
+              composer.trimmed.isEmpty, readAlong.isEmpty, preparedQuestion == nil, retryOf == nil,
+              replyingTo == nil, attachment == nil || attachment == turn.passage else { return nil }
+        return current.next(in: item)
+    }
+
+    func prepareReading(_ range: ReadingRange, reveal: Bool = false) throws {
+        guard preparedQuestion == nil, retryOf == nil, replyingTo == nil, readAlong.isEmpty else {
+            throw Problem.message("Finish or detach the current reading before choosing another range.")
+        }
+        guard !excludedContext.contains(range.first.record) else {
+            throw Problem.message("This reading is excluded. Check Context before attaching it.")
+        }
+        try flush()
+        let library = try store()
+        let source = try library.get(range.first.record)
+        guard !source.record.archived, source.revision == range.first.revision else {
+            throw Problem.message("Reopen the current edition before choosing a range.")
+        }
+        let images = try library.pageImages(range.first, through: range.pages.upperBound)
+        let empty = composer.trimmed.isEmpty
+        askAbout(images.first, empty ? range.question : nil, mode: empty ? .teach : nil)
+        readAlong = images.rest
+        clip = images.first
+        if reveal { openReference(images.first, fromInspector: selected?.kind != .conversation) }
+    }
+
     func restoreOriginal(_ ref: Reference) {
         let picker = NSOpenPanel()
         picker.message = "Choose the original file. Formalith will check every byte against the saved digest before restoring the copy."

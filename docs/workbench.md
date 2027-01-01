@@ -59,6 +59,8 @@ Import a PDF or a text reading on Mac, iPad or iPhone. Markdown, text, TeX, Typs
 5. Collect the useful passages, exchanges and computations in a study note. Keep a shared definition in a concept note. When another problem uses the same letter differently, attach that interpretation to the other goal.
 6. Revise the next reading when you discover a gap. Keep earlier work and mark what is still unclear. Exercises record attempts and the help you used. Reading a solution and reproducing it independently are different events.
 
+Choose **Page actions → Study a page range** to prepare a question with up to four full page images. Expand the range to check its contents before sending. **Continue with** offers the following pages in the same edition. It never sends the next question automatically.
+
 Hover over a linked result to read its exact statement. If the paragraph already quotes it, the popover gives the source and offers **Compare original** or **Open beside**. Follow a citation to its original edition, page, block or declaration. On a scan, transcribe a page and correct the text while keeping the original image. If a fraction, bound or diagram is unclear, choose **Page actions → Ask with page image**. Check the page before sending. This attaches the entire visible PDF page, including its margins. When the printed page differs from the PDF index, check both. Two sections can share a page. A choice of destinations means Formalith needs your help identifying the passage. An earlier version stays available when the current text changes.
 
 ## Follow a goal on the roadmap

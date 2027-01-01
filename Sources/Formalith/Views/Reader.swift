@@ -136,6 +136,17 @@ struct ReaderPage: View {
                 Divider()
                 Button("Ask about this page") { capturePage(ask: true) }
                 Button("Ask with page image") { capturePage(ask: true, image: true) }
+                if reader.page > 0, reader.page < source.pages {
+                    Menu("Study a page range") {
+                        let page = reader.page
+                        let count = min(ReadingRange.maximum, source.pages - page + 1)
+                        ForEach(2...ReadingRange.maximum, id: \.self) { length in
+                            if length <= count, let range = ReadingRange(item.reference(page: page), through: page + length - 1) {
+                                Button(range.label) { desk.attempt { try desk.prepareReading(range) } }
+                            }
+                        }
+                    }
+                }
                 if space.width < 560, !practice.isEmpty {
                     Menu("Practice this page") { practiceChoices(practice) }
                 }

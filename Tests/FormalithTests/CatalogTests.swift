@@ -413,6 +413,8 @@ final class CatalogTests: XCTestCase {
                                 selection: selected.selection, companions: selected.companions, options: AgentOptions())
         let outbound = try Session(library: library).makeRequest(question, manifest: manifest, history: "")
         XCTAssertEqual(outbound.input.count, 2 * refs.count + 1)
+        XCTAssertTrue(outbound.instructions.contains("Assigned reading: PDF pages 2–4"))
+        XCTAssertTrue(outbound.instructions.contains("stop after PDF page 4"))
         let citations = manifest.index(library: library, state: state)
         for (i, ref) in refs.enumerated() {
             guard outbound.input.indices.contains(2 * i + 1),
@@ -435,6 +437,75 @@ final class CatalogTests: XCTestCase {
                       ["--page-image", "--page", "1", "--exclude", paper.id.uuidString]] {
             XCTAssertThrowsError(try request(flags), flags.joined(separator: " "))
         }
+    }
+
+    @MainActor func testStudyNextPagesStagesOnlyADraftAndKeepsRangesOnFailure() throws {
+        let workspace = try makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: workspace.folder) }
+        let library = workspace.library
+        let url = workspace.folder.appendingPathComponent("Pages.pdf")
+        try makePDF().write(to: url)
+        let source = try library.save(XCTUnwrap(Catalog.importFile(url, into: library.vault, kind: .lecture).first))
+        let desk = Desk()
+        desk.library = library
+        desk.state = try library.read()
+        let initial = try XCTUnwrap(ReadingRange(source.reference(page: 1), through: 3))
+        try desk.prepareReading(initial)
+        XCTAssertEqual(desk.composer, initial.question)
+        XCTAssertEqual(desk.mode, .teach)
+        XCTAssertEqual(desk.attachment?.page, 1)
+        XCTAssertEqual(desk.visibleReadings.compactMap(\.page), [2, 3])
+        XCTAssertTrue(try library.read().records(.conversation).isEmpty)
+        let request = Question(chat: UUID(), text: desk.composer, mode: .teach, selection: desk.attachment,
+                               companions: desk.visibleReadings, options: AgentOptions())
+        let turn = Turn(mode: .teach, question: desk.composer, answer: "The comparison.",
+                        passage: desk.attachment, companions: desk.visibleReadings, status: .finished)
+        XCTAssertNil(desk.nextReading(after: turn))
+        desk.attachment = nil
+        desk.composer = ""
+        let next = try XCTUnwrap(desk.nextReading(after: turn))
+        XCTAssertEqual(next.pages, 4...4)
+        XCTAssertNil(next.next(in: source))
+        desk.activeChat = request.chat
+        desk.restoreFailedQuestion(request, prepared: nil)
+        XCTAssertEqual(desk.attachment, request.selection)
+        XCTAssertEqual(desk.visibleReadings, request.companions)
+        desk.attachment = nil
+        desk.composer = "Work through the last diagram."
+        desk.restoreFailedQuestion(request, prepared: nil)
+        XCTAssertNil(desk.attachment)
+        try desk.prepareReading(next)
+        XCTAssertEqual(desk.composer, "Work through the last diagram.")
+        XCTAssertEqual(desk.attachment?.page, 4)
+        desk.attachment = nil
+        desk.excludedContext.insert(source.id)
+        XCTAssertThrowsError(try desk.prepareReading(initial))
+        desk.excludedContext = []
+        var newer = source.record
+        newer.title = "Revised"
+        _ = try library.save(newer, base: source.revision)
+        XCTAssertThrowsError(try desk.prepareReading(initial))
+    }
+
+    func testReadingRangeRequiresConsecutiveFullPagesInOneEdition() throws {
+        let id = UUID()
+        let original = SelectionRegion(x: 0, y: 0, width: 1, height: 1, snapshot: "image")
+        func page(_ number: Int, _ version: String = "v") -> Reference {
+            Reference(record: id, revision: version, page: number, region: original)
+        }
+        XCTAssertEqual(ReadingRange(images: [page(3), page(4)])?.pages, 3...4)
+        XCTAssertNil(ReadingRange(images: [page(3), page(5)]))
+        XCTAssertNil(ReadingRange(images: [page(3), page(4, "new")]))
+        XCTAssertNil(ReadingRange(images: (1...5).map { page($0) }))
+        var crop = page(3)
+        crop.region?.height = 0.5
+        XCTAssertNil(ReadingRange(images: [crop]))
+        let unit = SourceUnit(title: "End of section", first: 2, last: 3)
+        let pdf = Source(filename: "book.pdf", original: "abc", pages: 6, units: [unit])
+        let item = Saved(record: Record(id: id, title: "Book", content: .source(pdf)),
+                         revision: "v", date: .now, author: "Reader")
+        let last = item.reference(page: 3, unit: unit.id, region: original)
+        XCTAssertNil(try XCTUnwrap(ReadingRange(images: [last])).next(in: item))
     }
 
     func testPDFKitImageMarkersAreNotAReadableTextLayer() {
