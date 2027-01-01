@@ -213,6 +213,24 @@ final class ReadingTests: XCTestCase {
         XCTAssertFalse(home.buttons["Resume chat"].exists)
     }
 
+    func testReopenedQuestionRetainsBothPageImages() {
+        for _ in 0...1 {
+            let app = open("course-pages")
+            tap("Resume chat", in: app)
+            tap("Open saved question", in: app)
+            let range = app.buttons["PDF pages 1–2"]
+            XCTAssertTrue(range.waitForExistence(timeout: 8))
+            let prompt = app.descendants(matching: .any)["chat-prompt"].firstMatch
+            XCTAssertEqual(prompt.value as? String, "Compare the two pages.")
+            range.tap()
+            XCTAssertTrue(app.buttons["Remove reading"].waitForExistence(timeout: 8))
+            range.tap()
+            tap("Save question", in: app)
+            XCTAssertTrue(app.buttons["Open saved question"].waitForExistence(timeout: 8))
+            app.terminate()
+        }
+    }
+
     func testCourseChatReopensSameOfflineQuestionFromHome() {
         let app = open("course")
         tap("Start chat", in: app)

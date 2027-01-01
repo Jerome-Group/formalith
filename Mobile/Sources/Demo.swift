@@ -33,7 +33,8 @@ extension MobileDisk {
         let reference = paper.reference(page: 2, unit: units[1].id, quote: "An orbit has one point for each left coset of the stabilizer.")
         var kind = Goal.Kind.study
         #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("--formalith-course") { kind = .course }
+        if ProcessInfo.processInfo.arguments.contains("--formalith-course") ||
+            ProcessInfo.processInfo.arguments.contains("--formalith-course-pages") { kind = .course }
         #endif
         let goal = try store.save(Record(title: "Understand orbit–stabilizer", content: .goal(Goal(
             kind: kind, objective: "Explain why the orbit of $x$ has one point for each coset of its stabilizer.",
@@ -119,6 +120,16 @@ extension MobileDisk {
                 kind: .cites, reason: "The proof uses the orbit map.")), goals: [goal.id]))
             try store.save(Record(title: "An example to check", content: .proposal(Proposal(target: goal.ref,
                 title: "An example to check", change: "Try the symmetries of a triangle.", explanation: "Compare stabilizers.")), goals: [goal.id]))
+        }
+        if ProcessInfo.processInfo.arguments.contains("--formalith-course-pages"),
+           let step = goal.record.content.goal?.path[1] {
+            var draft = try CourseDiscussion(goal: goal.id, step: step.id, in: store.read()).record
+            let pages = try store.pageImages(paper.reference(page: 1), through: 2)
+            let attachment = ChatReading(passage: pages.first, companions: pages.rest)
+            draft.content.conversation?.turns = [
+                attachment.draft("Compare the two pages.", mode: .teach, chat: draft.id, sketch: nil, previous: nil)
+            ]
+            try store.save(draft)
         }
         #endif
         return try refresh()

@@ -76,7 +76,7 @@ struct PlanControls: View {
                 if let failure { Text(failure).foregroundStyle(Theme.warning).font(.footnote) }
                 PlanUsage()
                 if !plan.limitReached {
-                    Text("Sends this question, any selected passage and drawing, and up to six recent replies and questions. Answers save in Chats. No tools or workspace edits.")
+                    Text("Sends this question, the attached excerpt, page images or drawing, and up to six earlier exchanges. Answers save in Chats. No tools or workspace edits.")
                         .font(.footnote).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }

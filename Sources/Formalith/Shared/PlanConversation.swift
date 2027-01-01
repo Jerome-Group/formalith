@@ -18,10 +18,18 @@ extension Library {
               draft.chatID == current.id else { throw HostFailure.stale }
         var prompt = PlanPrompt(question: draft.question, mode: draft.mode, passage: draft.submittedExcerpt,
                                 history: Array(dialogue.turns.prefix(position)))
-        if let ref = draft.passage {
-            guard try dereference(ref).contains(ref), draft.submittedExcerpt?.nonempty != nil else {
-                throw Problem.message("Open the source and select the passage again before sending.")
-            }
+        let passageError = Problem.message("Open the reading and select up to four page images or a text excerpt.")
+        let reading = draft.chatReading
+        guard reading.supportsPlan else { throw passageError }
+        if let ref = reading.passage, try !dereference(ref).contains(ref) { throw passageError }
+        for ref in reading.images {
+            let item = try dereference(ref)
+            guard let number = ref.page, item.contains(ref), let source = item.record.content.source,
+                  source.isPDF, let original = source.original, original == ref.sourceDigest,
+                  let digest = ref.region?.snapshot else { throw passageError }
+            let data = try vault.data(digest)
+            let bytes = data.count <= 2_500_000 ? data : try CalculationImage.prepare(data)
+            prompt.pages.append(.init(number: number, png: bytes))
         }
         if let ref = draft.sketch {
             let saved = try dereference(ref)
@@ -49,10 +57,14 @@ extension Library {
     }
 
     // Bind to the saved source, never to a user's correction in the editable excerpt.
-    private func planCitations(_ ref: Reference) -> CitationIndex {
-        var index = CitationIndex()
-        guard let item = try? dereference(ref), item.contains(ref) else { return index }
-        index.add(item, at: ref, passage: readingText(for: ref, item: item))
+    private func planCitations(_ refs: [Reference]) -> CitationIndex {
+        var index = CitationIndex(allowsKeySuffixes: false)
+        for (i, ref) in refs.enumerated() {
+            guard let item = try? dereference(ref), item.contains(ref) else { continue }
+            // Do not infer a named result from text outside a selected crop.
+            let whole = ref.region == nil || ReadingRange(images: [ref]) != nil
+            index.add(item, at: ref, key: "R\(i + 1)", passage: whole ? readingText(for: ref, item: item) : nil)
+        }
         return index
     }
 
@@ -75,10 +87,10 @@ extension Library {
                                 goal: original.record.goals.first, model: answer.model, effort: answer.effort,
                                 samples: answer.usage.map { [$0] } ?? [],
                                 status: "finished", seconds: max(0, seconds))
-        if let ref = turn.passage {
-            var index = planCitations(ref)
+        if !turn.readings.isEmpty {
+            var index = planCitations(turn.readings)
             turn.inlineLinks = index.bind(&turn.answer)
-            turn.context.append(ref)
+            turn.context += turn.readings
         }
         if let sketch = turn.sketch { turn.context.append(sketch) }
         turn.context += lesson.prompt.recent.map { original.reference(block: $0.id) }

@@ -11,7 +11,10 @@ struct CitationIndex {
     private var results: [InlineLink] = []
     private var readings: [Reference: String] = [:]
 
-    init(_ records: [Saved] = []) {
+    private let allowsKeySuffixes: Bool
+
+    init(_ records: [Saved] = [], allowsKeySuffixes: Bool = true) {
+        self.allowsKeySuffixes = allowsKeySuffixes
         for item in records { add(item, at: item.ref) }
     }
 
@@ -47,7 +50,7 @@ struct CitationIndex {
         guard var links = links(in: body) else { return nil }
         var normalized = false
         for link in links {
-            guard let invalid = link.unverifiedSection, let entry = keys[invalid.key],
+            guard allowsKeySuffixes, let invalid = link.unverifiedSection, let entry = keys[invalid.key],
                   link.inspectedPage(entry.ref, in: entry.item) else { continue }
             body = body.replacingOccurrences(of: link.text, with: "[[\(invalid.key)]]")
             normalized = true
@@ -63,7 +66,7 @@ struct CitationIndex {
         for token in text.matches(of: #/\[\[([RTH]\d{1,4})(?::p(\d{1,6}))?(?::s(\d+(?:\.\d+)*))?(?::b(\d{1,4}))?\]\]/#).prefix(64) {
             let key = String(token.1)
             let mark = String(token.0)
-            guard let entry = keys[key] else {
+            guard let entry = keys[key], allowsKeySuffixes || mark == "[[\(key)]]" else {
                 record(mark, label: "Unknown reference", targets: [])
                 continue
             }

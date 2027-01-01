@@ -257,6 +257,14 @@ actor MobileDisk {
         try ReferencePreview.load(reference, in: requireLibrary())
     }
 
+    func capture(_ range: ReadingRange) throws -> ChatReading {
+        let library = try requireLibrary()
+        let paper = try library.get(range.first.record)
+        guard !paper.record.archived, paper.revision == range.first.revision else { throw HostFailure.stale }
+        let pages = try library.pageImages(range.first, through: range.pages.upperBound)
+        return ChatReading(passage: pages.first, companions: pages.rest)
+    }
+
     func courseExcerpt(_ reference: Reference) throws -> String? {
         try requireLibrary().courseExcerpt(reference)
     }

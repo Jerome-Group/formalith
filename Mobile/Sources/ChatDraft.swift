@@ -9,6 +9,7 @@ struct ChatDraft: View {
     @State private var mode = TutorMode.discuss
     @State private var global = false
     @State private var sketch: Saved?
+    @State private var missingDrawing = false
     @State private var drawing: SketchDraft?
     @State private var failure: String?
     @State private var discard = false
@@ -21,8 +22,7 @@ struct ChatDraft: View {
     @State private var pairing = false
     @State private var direct = false
     @State private var fetching = false
-    @State private var source: Reference?
-    @State private var excerpt: String?
+    @State private var reading = ChatReading()
     private var usingPlan: Bool { direct && !global }
 
     private var continuing: Bool { draft.base != nil }
@@ -39,7 +39,7 @@ struct ChatDraft: View {
     private var answering: Bool {
         prior.map { workspace.link.directory?.answering?.contains($0.id) == true } ?? false
     }
-    private var disabled: Bool { fetching || workspace.busy || question.nonempty == nil || request != nil || answering }
+    private var disabled: Bool { fetching || missingDrawing || workspace.busy || question.nonempty == nil || request != nil || answering }
 
     private var scope: Saved? { draft.record.goals.first.flatMap { workspace.state.current[$0] } }
 
@@ -48,7 +48,7 @@ struct ChatDraft: View {
             Group {
                 if let drawing {
                     MobileSketchPad(draft: drawing, label: "Attach") { saved in
-                        if let saved { sketch = saved }
+                        if let saved { sketch = saved; missingDrawing = false }
                         self.drawing = nil
                     }.id(drawing.id)
                 } else {
@@ -69,18 +69,13 @@ struct ChatDraft: View {
                         Panel {
                             if fetching {
                                 ProgressView("Opening reading")
-                            } else if let source {
-                                let detail = source.locator.nonempty.map { " · " + $0 } ?? ""
-                                if let excerpt {
-                                    DisclosureGroup("Attached passage" + detail) {
-                                        MathText(excerpt)
-                                        Button("Remove passage", role: .destructive) { self.excerpt = nil; self.source = nil }
-                                    }
-                                } else {
-                                    Label("Course reading" + detail, systemImage: "book")
-                                    Subtitle("No excerpt is available. Ask through your Mac or remove the reading to ask without it.")
-                                    Button("Remove reading") { self.source = nil }
-                                }
+                            } else if !reading.references.isEmpty || reading.excerpt != nil {
+                                AttachedReading(reading: $reading)
+                            }
+                            if missingDrawing {
+                                Text("The saved drawing is unavailable. Reattach it or remove it before sending.")
+                                    .font(.subheadline).foregroundStyle(Theme.warning)
+                                Button("Remove missing drawing", role: .destructive) { missingDrawing = false }
                             }
                             if let sketch, let page = sketch.record.content.note?.sketch {
                                 HStack {
@@ -154,19 +149,23 @@ struct ChatDraft: View {
                 if draft.prefill == nil, continuing, let last = draft.record.content.conversation?.turns.last, last.isSavedQuestion {
                     mode = last.mode
                     question = last.question
-                    source = last.passage
-                    excerpt = last.submittedExcerpt
+                    reading = last.chatReading
                     if let image = last.sketch {
-                        do { sketch = try await workspace.disk.exact(image) }
-                        catch { failure = "The saved drawing is unavailable. Reattach it before sending." }
+                        fetching = true
+                        defer { fetching = false }
+                        do {
+                            let item = try await workspace.disk.exact(image)
+                            guard item.record.content.note?.sketch != nil else { throw NearbyFailure.sketch }
+                            sketch = item
+                        } catch { missingDrawing = true }
                     }
                 } else if let origin = draft.record.content.conversation?.origin, let step = origin.block,
                           let chat = try? CourseDiscussion(goal: origin.record, step: step, in: workspace.state),
                           chat.record.id == draft.record.id, let passage = chat.passage {
                     fetching = true
                     defer { fetching = false }
-                    source = passage
-                    do { excerpt = try await workspace.disk.courseExcerpt(passage) }
+                    reading.passage = passage
+                    do { reading.excerpt = try await workspace.disk.courseExcerpt(passage) }
                     catch { failure = error.localizedDescription }
                 }
             }
@@ -220,7 +219,7 @@ struct ChatDraft: View {
                 Spacer()
                 Button(workspace.plan.limitReached ? "Try again" : "Send", systemImage: "arrow.up") { submit(send: true) }
                     .buttonStyle(ActionStyle(.primary)).keyboardShortcut(.return, modifiers: .command)
-                    .disabled(workspace.plan.choice == nil || workspace.plan.working || (source != nil && excerpt == nil))
+                    .disabled(workspace.plan.choice == nil || workspace.plan.working || !reading.supportsPlan)
             }.disabled(disabled)
         } else if hosted {
             Subtitle("Uses Codex on \(workspace.link.name). " + (workspace.services?.review == true
@@ -264,9 +263,8 @@ struct ChatDraft: View {
             record.title = global ? "Workspace chat" : Dialogue.initialTitle(text)
             record.content = .conversation(Dialogue(workspace: global ? true : nil, mode: mode))
         }
-        let turn = Turn(mode: mode, question: text, passage: source, status: .finished, chatID: record.id,
-                        sketch: sketch?.ref, submittedExcerpt: excerpt)
-            .resumingDraft(record.content.conversation?.turns.last)
+        let turn = reading.draft(text, mode: mode, chat: record.id, sketch: sketch?.ref,
+                                 previous: record.content.conversation?.turns.last)
         request = Task {
             defer { request = nil }
             do {
@@ -290,6 +288,59 @@ struct ChatDraft: View {
                     failure = saved + (Task.isCancelled ? "Stopped." : error.localizedDescription)
                 }
             }
+        }
+    }
+}
+
+private struct AttachedReading: View {
+    @Binding var reading: ChatReading
+    @State private var expanded = false
+
+    private var title: String {
+        if let range = reading.range, reading.excerpt == nil { return range.label }
+        let location = reading.passage?.locator.nonempty.map { " · " + $0 } ?? ""
+        let count = reading.images.filter { $0.region?.snapshot != nil }.count
+        let suffix = count == 0 ? "" : count == 1 ? " · 1 image" : " · \(count) images"
+        return (reading.excerpt == nil ? "Course reading" : "Attached passage") + location + suffix
+    }
+
+    var body: some View {
+        DisclosureGroup(title, isExpanded: $expanded) {
+            if let excerpt = reading.excerpt { MathText(excerpt) }
+            ForEach(reading.images, id: \.self) { page in
+                if let digest = page.region?.snapshot {
+                    AttachedPage(digest: digest, caption: page.locator).id(digest)
+                } else { Text(page.locator).font(.subheadline) }
+            }
+            Button("Remove reading", role: .destructive) { reading = ChatReading() }
+        }
+        if !reading.supportsPlan {
+            Subtitle("Ask through your Mac, attach page images or remove this reading to ask without it.")
+        }
+    }
+}
+
+private struct AttachedPage: View {
+    @Environment(MobileWorkspace.self) private var workspace
+    @Environment(\.colorScheme) private var scheme
+    let digest: String
+    let caption: String
+    @State private var image: UIImage?
+    @State private var unavailable = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(caption).font(.caption).foregroundStyle(Theme.secondary)
+            if let image {
+                let page = Image(uiImage: image).resizable().scaledToFit()
+                if scheme == .dark { page.colorInvert().hueRotation(.degrees(180)) } else { page }
+            } else if unavailable { Subtitle("Image unavailable. Reopen the original page.") }
+            else { ProgressView() }
+        }
+        .task(id: digest) {
+            if let data = try? await workspace.disk.data(digest), let preview = UIImage(data: data) {
+                image = preview
+            } else { unavailable = true }
         }
     }
 }

@@ -149,7 +149,10 @@ final class ChatGPTPlan {
         defer { working = false }
         guard account == saved.selected, selectedModel == model else { throw PlanError.credentials }
         do {
-            let request = try await prompt.request(model: model, token: access())
+            let token = try await access()
+            let request = try await Task.detached(priority: .userInitiated) {
+                try prompt.request(model: model, token: token)
+            }.value
             try Task.checkCancellation()
             let answer = try await service.stream(request, preview)
             try Task.checkCancellation()
@@ -188,6 +191,11 @@ final class ChatGPTPlan {
         let offline = PlanService(fetch: { _ in throw PlanError.unavailable }, stream: { request, _ in
             guard let body = request.httpBody, let json = try JSONSerialization.jsonObject(with: body) as? [String: Any],
                   json["store"] as? Bool == false, json["stream"] as? Bool == true else { throw PlanError.interrupted }
+            if ProcessInfo.processInfo.arguments.contains("--formalith-check-host") {
+                guard let messages = json["input"] as? [[String: Any]],
+                      let parts = messages.last?["content"] as? [[String: String]],
+                      parts.filter({ $0["type"] == "input_image" }).count == 2 else { throw PlanError.interrupted }
+            }
             var stream = PlanStream()
             let event = #"data: {"type":"response.completed","response":{"status":"completed","model":"sample","output":[{"role":"assistant","type":"message","phase":"final_answer","content":[{"type":"output_text","text":"There are six unordered pairs."}]}],"usage":{"input_tokens":4,"output_tokens":6,"total_tokens":10}}}"#
             guard let result = try stream.read(event) else { throw PlanError.interrupted }
