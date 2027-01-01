@@ -385,6 +385,18 @@ private struct MathWeb: UIViewRepresentable {
               Array(values.prefix(4)) as? [Int] == [3, 0, 1, 3], values[4] as? String == "Proof of the claim." else {
             throw Problem.message("A mathematical heading, question, statement or aligned proof was lost: \(String(describing: typeset))")
         }
+        let mixed = try await web.callAsyncJavaScript(#"""
+        formalithRender([{text:"$$\nx^2\n\\]\nThen $y=0$.\n\n$$\ny^2\n$$\n\n| Vector | Size | Test |\n|---|---|---|\n| $v$ | $|v|$ | positive |"}],
+                        16, null, {reader:true});
+        return [document.querySelectorAll(".katex-error").length,
+                document.querySelectorAll(".katex-display").length,
+                document.querySelectorAll("td").length,
+                document.querySelectorAll("td:nth-child(2) .katex").length,
+                Number(document.querySelector("td:last-child")?.textContent === "positive")];
+        """#, contentWorld: .page)
+        guard mixed as? [Int] == [0, 2, 3, 1, 1] else {
+            throw Problem.message("A display delimiter or norm displaced the surrounding lesson.")
+        }
         let prompt = try await web.callAsyncJavaScript(#"""
         formalithRender([{label:"Question 1",question:"Why start with $3^4-1$?",text:"Count the nonzero vectors."}],
                         16, null, {reader:true});

@@ -53,6 +53,8 @@ For teaching, keep the same source, question, mode, model and effort across buil
 
 For handouts, run the Handouts journey and HandoutTests. Inspect the actual PDF for page breaks, repeated labels and correct math. Compare a body supplied by the agent with a complete document in AgentProjectTests. Keep build output and a link back to the source revision.
 
+For notes and replies, run `node --test Verification/StudyMath.test.cjs` against the bundled math libraries after `bin/build`. Check formulas and the surrounding table cells with `bin/mobile verify`.
+
 For page images, use `swift test --filter CatalogTests` and a disposable PDF. Check that ordinary text questions remain text-only and every image follows a caption with its own evidence key. Match each key to the exact page and revision, including the first page and any handwriting. Use the metered Page images journey only with authorization.
 
 For text readings, run `swift test --filter CatalogTests` and `bin/mobile verify "$SIMULATOR_UDID"`. Verify a Markdown link on the other side of a sync. A saved text file has one reading location.

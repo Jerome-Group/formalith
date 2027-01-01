@@ -88,10 +88,42 @@ markdown.inline.ruler.before("escape", "formalith_math", function (state, silent
     if (!silent) {
         const token = state.push("formalith_math", "", 0);
         token.content = source;
-        token.meta = { display };
+        token.meta = { display, start: contentStart, end };
     }
     state.pos = end + close.length;
     return true;
+});
+
+// Markdown splits table rows before it parses inline math. Protect just the
+// bars inside formulas so a norm or conditional probability stays in one cell.
+markdown.core.ruler.after("block", "formalith_math_columns", state => {
+    if (state.inlineMode || !state.src.includes("|")) return;
+    const lines = state.src.split("\n");
+    let changed = false;
+    for (const block of state.tokens) {
+        if (!block.map || !["table_open", "paragraph_open"].includes(block.type)) continue;
+        const [first, end] = block.map;
+        // A bar in the header itself can prevent table recognition on the first pass.
+        if (block.type === "paragraph_open" &&
+            (first + 1 >= end || !/^\s*\|?\s*(?::?-+:?\s*\|\s*)+(?::?-+:?\s*)?$/.test(lines[first + 1]))) continue;
+        for (let i = first; i < end; ++i) {
+            const line = lines[i];
+            if (!line.includes("|") || !/[$\\]/.test(line)) continue;
+            const parts = [];
+            state.md.inline.parse(line, state.md, state.env, parts);
+            let output = line;
+            for (const token of parts.reverse()) {
+                if (token.type !== "formalith_math" || !token.content.includes("|")) continue;
+                const {start, end} = token.meta;
+                output = output.slice(0, start) + token.content.replaceAll("|", "\\|") + output.slice(end);
+            }
+            if (line !== output) { lines[i] = output; changed = true; }
+        }
+    }
+    if (changed) {
+        state.tokens.length = 0;
+        state.md.block.parse(lines.join("\n"), state.md, state.env, state.tokens);
+    }
 });
 
 // A short power is common in a question or an automatically named chat.
@@ -140,7 +172,13 @@ markdown.block.ruler.before("fence", "displayMath", (state, line, end, silent) =
     if (open !== "$$" && open !== "\\[") return false;
     const close = open === "$$" ? "$$" : "\\]";
     let last = line;
-    while (last < end && !state.src.slice(last === line ? first + 2 : state.bMarks[last], state.eMarks[last]).trimEnd().endsWith(close)) last++;
+    while (last < end) {
+        const text = state.src.slice(last === line ? first + 2 : state.bMarks[last], state.eMarks[last]).trimEnd();
+        if (text.endsWith(close)) break;
+        // Recover a standalone mismatched closer before it eats later prose.
+        if (last > line && text.trimStart() === (close === "$$" ? "\\]" : "$$")) break;
+        last++;
+    }
     if (last === end) return false;
     if (silent) return true;
     const token = state.push("formalith_math", "", 0);
