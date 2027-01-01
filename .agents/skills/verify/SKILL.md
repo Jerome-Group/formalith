@@ -71,6 +71,8 @@ For the course outline, use `window audit course-step-2` and the mobile course f
 
 For course conversations, run `swift test --filter CourseDiscussionTests`, `bin/verify` and `bin/mobile interact "$SIMULATOR_UDID"`. Check that two steps with the same name retain separate questions after a relaunch. Opening one must not send a message. Retain two guided answers and check that the drafts are separate unless the goal specifies a notebook.
 
+For local suggestions, run `swift test --filter 'ComposerTests|DiscussionHistoryTests|MathLabelTests'`. Check worked equations, quoted methods, feedback and blank readings. Inspect a Mac shortcut label and its inserted prompt separately.
+
 For chat contents, use `bin/verify-learning` and check the second exchange out of 16. Compare the turn ID in `observe` and the visible topic against the selected row. Check an older prediction, an unsent draft and an excluded source in ComposerTests. On iPad and iPhone search for a page in Contents and confirm that the active reply’s headings open.
 
 For a long discussion, run `swift test --filter 'DiscussionHistoryTests|PlanAnswerTests'`. Compare problem numbers and a companion page against old replies. Check that an omitted middle is visible and the correct final result survives. For solution checks, compare just the attached parts. Verify a continued question in the same edition, then try a crop, a gap, another edition and an explicit whole-paper request. Excluded, cancelled and unsent answers must stay out.

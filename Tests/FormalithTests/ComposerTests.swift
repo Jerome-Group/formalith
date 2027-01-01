@@ -357,6 +357,74 @@ final class ComposerTests: XCTestCase {
         }
     }
 
+    func testStudyPromptsUseNumberAndMethodInsteadOfGenericHeadings() throws {
+        let turn = Turn(mode: .teach, question: "Tutorial, problem 4. Work from the problem.",
+                        answer: """
+                        ## Problem 4 [[R1]]
+                        **The rank–nullity theorem.** Compute the kernel.
+                        ## Final answers — Problem 4
+                        $$x=2$$
+                        """, status: .finished)
+        let prompts = try XCTUnwrap(turn.nextQuestions)
+        XCTAssertTrue(prompts.valid)
+        XCTAssertTrue(prompts.directions[0].contains("problem 4"))
+        XCTAssertTrue(prompts.directions[1].contains("rank–nullity theorem"), prompts.directions[1])
+        XCTAssertTrue(prompts.directions[2].contains("problem 4"))
+        XCTAssertTrue(prompts.draft.contains("problem 4"))
+        XCTAssertFalse(prompts.directions.joined().contains("Final answers"))
+        XCTAssertFalse(prompts.directions.joined().contains("this step"))
+        XCTAssertFalse(prompts.directions.joined().contains("[["))
+    }
+
+    func testFeedbackUsesAPrintedTopicAndDoesNotAssumeALearnerError() throws {
+        let page = Reference(record: UUID(), revision: "one", page: 9)
+        let turn = Turn(mode: .discuss, question: "Go through the examiner’s feedback.",
+                        answer: "## Orthogonal projections [[R1:p9]]\nExplain the example.\n## Five principles to remember\nAnd a summary.",
+                        passage: page, status: .finished)
+        let prompts = try XCTUnwrap(turn.nextQuestions)
+        XCTAssertTrue(prompts.valid)
+        XCTAssertTrue(prompts.directions.joined().contains("Orthogonal projections"))
+        XCTAssertTrue(prompts.directions.joined().contains("page 9"))
+        XCTAssertFalse(prompts.directions.joined().contains("principles"))
+        XCTAssertFalse(prompts.directions.joined().contains("my mistake"))
+        XCTAssertFalse(prompts.directions.contains(prompts.draft))
+    }
+
+    func testBlankPagesAndProblemLabelsDoNotTurnIntoTheorems() throws {
+        let page = Reference(record: UUID(), revision: "v", page: 3)
+        var turn = Turn(mode: .discuss, question: "Check the examiner's annotations.",
+                        answer: "The blank page contains no printed question.", passage: page, status: .finished)
+        XCTAssertTrue(try XCTUnwrap(turn.nextQuestions).draft.contains("Skip PDF page 3"))
+        turn.question = "Show me problem 8."
+        turn.answer = "## (b)(i)\nStep by step\n### Step 1: Choose the method\nUse the two triangles."
+        turn.inlineLinks = [InlineLink(text: "Problem 8", label: "Problem 8", targets: [page])]
+        let next = try XCTUnwrap(turn.nextQuestions)
+        XCTAssertFalse(next.directions.joined().contains("conditions for Problem"))
+        XCTAssertFalse(next.directions.joined().contains("use “Problem"))
+        XCTAssertFalse(next.directions.joined().contains("(b)(i)"))
+        XCTAssertFalse(next.directions.joined().contains("Choose the method"))
+        turn.answer = "**Triangle inequality.** Compare the side lengths."
+        XCTAssertTrue(turn.nextQuestions?.directions[1].contains("Triangle inequality") == true)
+    }
+
+    func testPageDirectionsUseReadableMathAndRetainTheExactSource() throws {
+        let page = Reference(record: UUID(), revision: "one", page: 5)
+        var turn = Turn(mode: .teach, question: "Explain these pages.",
+                        answer: #"## PDF page 5 — A worked example [[R2]]"# + "\n" + #"$\overrightarrow{AB}=\frac{1}{2}\overrightarrow{CD}$"#,
+                        passage: page, status: .finished)
+        let original = turn.answer
+        let choices = try XCTUnwrap(turn.nextQuestions)
+        XCTAssertTrue(choices.valid)
+        XCTAssertFalse(choices.directions.joined().contains("\\overrightarrow"))
+        XCTAssertTrue(choices.directions.joined().contains("page 5"))
+        XCTAssertEqual(turn.answer, original)
+        turn.answer = "## 4(a)\n**Local coordinates.** Write $x=r\\cos\\theta, y=r\\sin\\theta$."
+        let clear = try XCTUnwrap(turn.nextQuestions)
+        XCTAssertTrue(clear.directions.first?.contains("\\cos") == true, clear.directions[0])
+        XCTAssertTrue(clear.directions.allSatisfy { !MathLabel.plain($0).contains("\\") })
+        XCTAssertFalse(clear.directions.joined().contains("“4(a)”"))
+    }
+
     func testAutomaticRequestsHaveCooldown() {
         var cadence = PredictionCadence()
         let now = ContinuousClock.now
