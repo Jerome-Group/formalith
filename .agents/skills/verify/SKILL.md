@@ -53,6 +53,8 @@ Run `swift test --filter ExerciseReadingTests` and the `exercise-preview ID` che
 
 Run `swift test --filter 'CourseDiscussionTests|ExerciseReadingTests'` and check `window practice-hint` in `bin/verify-learning --audit`. Confirm the step chat, the attached question pages and draft recovery after Back.
 
+In the mobile course fixture run `testAHintIsAnEditableQuestionInTheSameCourseChat` and `testCheckReasoningSelectsASavedAttemptWithoutSendingIt`. Check that both the plan and Mac routes restrict practice history to matching hints and send only the chosen attempt.
+
 For **Reading to practice**, check both the goal link and the PDF shortcut. Reveal two hints and a solution, hide it and reopen the exercise. Compare the disclosed help, the accessible text and the saved attempt. On Mac and both simulators, turn a page, zoom in and scroll before opening the exercise. Check the page, zoom and scroll position after both Back and the exercise’s page link. Open a PDF handout and follow the note icon to the exact saved version.
 
 Run `swift test --filter ArithmeticReviewTests` for local checks on exact arithmetic. Open the same exchange and its note at wide and narrow widths. Confirm the original expression, reported value, independent result, citations and three follow-ups. Use `window discussion TURN` from a flagged reply to a later answer citing it, then back again. Check the exact turn ID and the unsent draft. Exercise hints, code, approximations and modular arithmetic as controls. Absence of a notice says nothing about mathematical correctness.

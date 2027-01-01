@@ -21,7 +21,13 @@ extension Library {
         let passageError = Problem.message("Open the reading and select up to four page images or a text excerpt.")
         let reading = draft.chatReading
         guard reading.supportsPlan else { throw passageError }
-        if let ref = reading.passage, try !dereference(ref).contains(ref) { throw passageError }
+        if let ref = reading.passage {
+            let source = try dereference(ref)
+            guard source.contains(ref) else { throw passageError }
+            if source.kind == .exercise {
+                prompt.history = prompt.history.filter { $0.isHint(for: ref) && $0.status == .finished && !$0.answer.isEmpty }
+            }
+        }
         for ref in reading.images {
             let item = try dereference(ref)
             guard let number = ref.page, item.contains(ref), let source = item.record.content.source,

@@ -134,9 +134,20 @@ struct ExerciseReading: Codable, Sendable {
     }
 }
 
+extension Turn {
+    func isHint(for ref: Reference) -> Bool {
+        mode == .hint && passage?.record == ref.record && passage?.revision == ref.revision && passage?.block == ref.block
+    }
+}
+
 struct PracticeQuestion: Sendable {
     let selection: Reference
     let images: [Reference]
+    let excerpt: String
+
+    var reading: ChatReading {
+        ChatReading(passage: selection, companions: images, excerpt: excerpt)
+    }
 
     static let hint = "Give me one hint. Leave the conclusion for me to work out."
     static let check = "Check my argument and explain the first gap, if any. Let me repair it before giving a solution."
@@ -168,7 +179,9 @@ extension Library {
                 images.append(link)
             }
         }
-        return PracticeQuestion(selection: ref, images: images)
+        var excerpt = attempt?.question?.nonempty ?? exercise.prompt
+        if let attempt { excerpt += "\n\n**My attempt**\n\n" + attempt.work }
+        return PracticeQuestion(selection: ref, images: images, excerpt: excerpt)
     }
 
     func exerciseReadings(for ref: Reference) throws -> [ExerciseReading] {

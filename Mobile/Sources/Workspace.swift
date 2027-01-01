@@ -220,6 +220,13 @@ actor MobileDisk {
         return (try activate(library), saved)
     }
 
+    func practiceQuestion(_ ref: Reference) throws -> PracticeQuestion {
+        let library = try requireLibrary()
+        let current = try library.get(ref.record)
+        guard current.contains(ref) else { throw HostFailure.stale }
+        return try library.practiceQuestion(current, attempt: ref.block)
+    }
+
     func exerciseReadings(for ref: Reference) throws -> [ExerciseReading] {
         try requireLibrary().exerciseReadings(for: ref)
     }

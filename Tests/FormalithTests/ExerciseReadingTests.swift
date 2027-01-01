@@ -88,6 +88,7 @@ final class ExerciseReadingTests: XCTestCase {
         var exercise = Exercise(prompt: "Show your reasoning.", solution: "Answer key", source: ref)
         exercise.working.work = "My first approach"
         let first = try exercise.submit()
+        exercise.attempts[0].feedback = "Hidden feedback"
         exercise.working.work = "My later solution"
         _ = try exercise.submit()
         let item = try library.save(Record(title: "Q1", content: .exercise(exercise), goals: [goal.id]))
@@ -133,7 +134,61 @@ final class ExerciseReadingTests: XCTestCase {
         let check = try desk.nextContext.assemble(in: library, state: desk.state)
         XCTAssertTrue(check.text.contains(first.work))
         XCTAssertFalse(check.text.contains("My later solution"))
+        XCTAssertFalse(check.text.contains("Hidden feedback"))
         XCTAssertEqual(try library.get(item.id), item)
+    }
+
+    func testPlanHintKeepsOnlyHintsFromThisExerciseAndEdition() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let library = try Library(folder, create: true)
+        let bytes = try sheet([[("Problem 1", 360), ("Find the area.", 318), ("Solution: ten.", 210)]])
+        let unit = SourceUnit(title: "Problem 1", first: 1, last: 1)
+        let source = Source(filename: "worksheet.pdf", original: try library.vault.put(bytes), pages: 1, units: [unit])
+        let paper = try library.save(Record(title: "Worksheet", content: .source(source)))
+        let ref = paper.reference(page: 1, unit: unit.id)
+        let step = Milestone(title: "Tutorial 1", source: ref)
+        let course = try library.save(Record(title: "Geometry", content: .goal(Goal(kind: .course, path: [step]))))
+        var exercise = Exercise(prompt: "Find the area.", hints: ["A built-in hint"], solution: "Secret answer", source: ref)
+        exercise.working.work = "My first approach"
+        let first = try exercise.submit()
+        exercise.attempts[0].feedback = "Feedback from an earlier review"
+        exercise.working.work = "Another attempt"
+        _ = try exercise.submit()
+        let item = try library.save(Record(title: "Question 1", content: .exercise(exercise), goals: [course.id]))
+        let plan = try XCTUnwrap(CourseDiscussion.practice(item, goal: course.id, in: library.read()))
+        let chat = plan.record.id
+        func answer(_ mode: TutorMode, _ selection: Reference, _ text: String) -> Turn {
+            Turn(mode: mode, question: "Help", answer: text, passage: selection, status: .finished, chatID: chat)
+        }
+        var previous = item.ref
+        previous.revision = String(repeating: "0", count: 64)
+        let answers = [answer(.teach, item.ref, "Complete solution"), answer(.hint, paper.ref, "Different exercise"),
+                       answer(.hint, previous, "Previous edition"), answer(.hint, item.ref, "Choose a base"),
+                       answer(.hint, item.reference(block: first.id), "What is perpendicular?")]
+        var base: String?
+        for attempt in [nil, first.id] as [UUID?] {
+            let question = try library.practiceQuestion(item, attempt: attempt)
+            let material = question.reading
+            let excerpt = try XCTUnwrap(material.excerpt)
+            XCTAssertTrue(excerpt.contains(exercise.prompt))
+            XCTAssertEqual(excerpt.contains(first.work), attempt != nil)
+            for hidden in [first.id.uuidString, "Another attempt", "Feedback from an earlier review", "Secret answer", "A built-in hint"] {
+                XCTAssertFalse(excerpt.contains(hidden), hidden)
+            }
+            XCTAssertTrue(material.supportsPlan)
+            let draft = material.draft(question.prompt, mode: question.mode, chat: chat, sketch: nil, previous: nil)
+            var record = plan.record
+            record.content.conversation?.turns = answers + [draft]
+            let saved = try library.save(record, base: base)
+            base = saved.revision
+            let lesson = try library.planLesson(draft, in: saved)
+            XCTAssertEqual(lesson.prompt.history.map(\.answer), [attempt == nil ? "Choose a base" : "What is perpendicular?"])
+            XCTAssertEqual(lesson.prompt.pages.map(\.png), try library.exerciseReadings(for: ref).map(\.png))
+            XCTAssertEqual(lesson.draft.passage?.block, attempt)
+            XCTAssertTrue(lesson.draft.isSavedQuestion)
+            XCTAssertEqual(try library.get(item.id).revision, item.revision)
+        }
     }
 
     func testMultiplePagesKeepRevisionAndUnitWithNoWritesDuringPreview() throws {

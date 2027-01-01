@@ -26,7 +26,7 @@ struct ContextManifest: Codable, Sendable {
     var inventoryRecords: [UUID]?
     var linkedWorkspaces: [WorkspaceBrief]?
     var focusedExercise: Bool?
-    var policyVersion: Int? = 15
+    var policyVersion: Int? = 16
     var textDigest: String?
     var citations: [Citation]?
 
@@ -339,8 +339,10 @@ extension LibraryState {
                 text = chosen == nil ? exercise.prompt : work?.question ?? exercise.prompt
                 if active && practice { text = "Use the selected question and any attached work." }
                 if let work, work.question == nil || work.question == exercise.prompt || chosen != nil {
-                    if !active || !practice { text += "\n" + work.summary }
-                    if !work.feedback.isEmpty { text += "\nLearner’s reflection: " + work.feedback }
+                    if !active || !practice {
+                        text += "\n" + work.summary
+                        if !work.feedback.isEmpty { text += "\nLearner’s reflection: " + work.feedback }
+                    }
                 }
                 if let source = work?.source ?? exercise.source {
                     text += "\nExercise source \(source.record) @ \(source.revision) \(source.locator)"

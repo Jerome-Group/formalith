@@ -45,6 +45,10 @@ struct Practice: View {
                 Subtitle(attempt.date.formatted(date: .abbreviated, time: .shortened) + " · " + (attempt.support ?? .unspecified).label)
                 MathText(parts: reading(attempt))
                 if let source = attempt.source, source != exercise.source { ReferenceLink(reference: source) }
+                if current {
+                    Button("Check my reasoning", systemImage: "bubble.left.and.text.bubble.right") { ask(about: attempt) }
+                        .disabled(workspace.busy)
+                }
                 if current, exercise.working.work.trimmed.isEmpty {
                     Button("Continue this attempt") {
                         update { try $0.resume(attempt) }
@@ -79,6 +83,8 @@ struct Practice: View {
                 AttemptPage(saved: entry, exercise: question)
             }
         }
+        Button("Ask for a hint", systemImage: "lightbulb") { ask() }
+            .accessibilityHint("Prepare a question about this exercise without sending")
         if exercise.solution.nonempty != nil {
             Button(showingSolution ? "Hide solution" : "Show solution") {
                 if exercise.working.openedSolution { showingSolution.toggle() }
@@ -90,6 +96,28 @@ struct Practice: View {
         } else {
             Subtitle("Draft · " + exercise.working.support.label)
         }
+    }
+
+    private func ask(about attempt: Exercise.Attempt? = nil) {
+        do {
+            let state = workspace.state
+            guard state.current[saved.id]?.revision == saved.revision,
+                  state.waiting[saved.id] == nil, state.conflicts[saved.id] == nil else {
+                throw Problem.message("Open the current exercise before asking.")
+            }
+            let courses = saved.record.goals.filter { state.current[$0]?.record.content.goal?.kind == .course }
+            let previous = path.pages.reversed().compactMap { page -> UUID? in
+                guard case .record(let id, _) = page, courses.contains(id) else { return nil }
+                return id
+            }.first
+            let goal = previous ?? (courses.count == 1 ? courses.first : nil)
+            let course = try CourseDiscussion.practice(saved, goal: goal, in: state)
+            let record = course?.record ?? Record(title: saved.title,
+                content: .conversation(Dialogue(origin: saved.ref, mode: attempt == nil ? .hint : .proof)),
+                goals: saved.record.goals, subjects: saved.record.subjects)
+            path.newConversation = RecordDraft(record: record, base: course?.existing?.revision,
+                                               practice: saved.reference(block: attempt?.id))
+        } catch { workspace.alert = error.localizedDescription }
     }
 
     private func update(reveal: Bool = false, _ change: (inout Exercise) throws -> Void) {
