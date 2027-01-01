@@ -75,7 +75,7 @@ For local suggestions, run `swift test --filter 'ComposerTests|DiscussionHistory
 
 For chat contents, use `bin/verify-learning` and check the second exchange out of 16. Compare the turn ID in `observe` and the visible topic against the selected row. Check an older prediction, an unsent draft and an excluded source in ComposerTests. On iPad and iPhone search for a page in Contents and confirm that the active reply’s headings open.
 
-For a long discussion, run `swift test --filter 'DiscussionHistoryTests|PlanAnswerTests'`. Compare problem numbers and a companion page against old replies. Check that an omitted middle is visible and the correct final result survives. For solution checks, compare just the attached parts. Verify a continued question in the same edition, then try a crop, a gap, another edition and an explicit whole-paper request. Excluded, cancelled and unsent answers must stay out.
+For a long discussion, run `swift test --filter 'DiscussionHistoryTests|PlanAnswerTests'`. Compare problem numbers and a companion page against old replies. Check that an omitted middle is visible and the correct final result survives. For solution checks, compare just the attached parts. Match two long earlier answers differing in length, confirm their middle steps and inspect the total model rounds. Verify a continued question in the same edition, then try a crop, a gap, another edition and an explicit whole-paper request. Excluded, cancelled and unsent answers must stay out.
 
 Check a sheet with several attempts on the same page. Compare a focused unit, a direct exercise, an extra attachment and the whole page in `GuidanceTests/testFocusedQuestion`. Check both the visible excerpts and the record revisions.
 

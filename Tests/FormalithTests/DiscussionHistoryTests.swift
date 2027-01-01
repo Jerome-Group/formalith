@@ -81,6 +81,44 @@ final class DiscussionHistoryTests: XCTestCase {
         XCTAssertFalse(latest.contains("Method 1."))
     }
 
+    func testACrossPageComparisonCanReadBothArgumentsWithoutSearching() {
+        let prompt = "Check each part of the issued solution against our earlier walkthrough."
+        var turns = numbered(10)
+        for index in [1, 2] {
+            let side = String(repeating: "∇", count: index == 1 ? 1_400 : 2_350)
+            turns[index].answer = side + " justified move \(index + 1) " + side + " [[R1]]"
+            turns[index].inlineLinks = [InlineLink(text: "[[R1]]", label: "Equation from the exam",
+                                                   targets: [turns[index].passage].compactMap { $0 })]
+        }
+        func compare(_ question: String = prompt, excluding: Set<UUID> = []) -> String {
+            let chat = Saved(record: Record(title: "Test", content: .conversation(Dialogue(turns: turns))),
+                             revision: "exam", date: .now, author: "You")
+            let manifest = ContextManifest(workspace: UUID(), goal: nil, excluded: excluding)
+            var index = CitationIndex()
+            return manifest.discussion(chat, index: &index, question: question, problemsOnPages: [2, 3])
+        }
+        let body = compare()
+        XCTAssertTrue(body.contains("justified move 2"))
+        XCTAssertTrue(body.contains("justified move 3"))
+        XCTAssertFalse(body.contains("middle omitted"))
+        XCTAssertFalse(body.contains("problem 10."))
+        XCTAssertFalse(body.contains("[[R1]]"))
+        XCTAssertTrue(body.contains("[[H1]] Learner: Tutorial 7, problem 3."))
+        XCTAssertLessThanOrEqual(body.utf8.count, 26_000)
+        XCTAssertTrue(compare(excluding: [paper]).isEmpty)
+        XCTAssertLessThanOrEqual(compare("Explain the substitution.").utf8.count, 10_000)
+        XCTAssertLessThanOrEqual(compare("Compare the whole paper against our earlier solutions.").utf8.count, 10_000)
+        turns[1].answer = String(repeating: "a", count: 40_000) + " first result"
+        turns[2].answer = String(repeating: "b", count: 40_000) + " second result"
+        let long = compare()
+        XCTAssertLessThanOrEqual(long.utf8.count, 26_000)
+        XCTAssertTrue(long.contains("first result"))
+        XCTAssertTrue(long.contains("second result"))
+        turns[2].status = .failed
+        XCTAssertLessThanOrEqual(compare().utf8.count, 10_000)
+        XCTAssertFalse(compare().contains("second result"))
+    }
+
     func testSolutionHeadingsChooseTheOriginalWorkWithinTheSameHistoryBudget() throws {
         var turns = numbered(12)
         for index in turns.indices {
