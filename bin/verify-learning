@@ -59,11 +59,13 @@ def seed(command, root, bundle):
     goal["record"]["shortTitle"] = "Coset multiplication"
     change(goal, path=[dict(id=identity(), title=t, stage=s, reason=r, author="Example", source=page) for t, s, r in path])
     statement = r"Lemma 2.1. If $H$ is normal in $G$, then $b^{-1}hb\in H$ for all $h\in H$ and $b\in G$."
-    note = create("note", "Conjugation and the normality criterion", *group, "--text", statement + "\n\nProof. Apply normality to the conjugate subgroup.")
-    change(note, sources=[page])
+    note = create("note", "Conjugation and the normality criterion", *group)
+    parts = [("Heading", "Lemma 2.1."), ("Paragraph", statement.removeprefix("Lemma 2.1. ")),
+             ("Proof", "Apply normality to the conjugate subgroup.")]
+    blocks = [dict(id=identity(), role=role, text=text, author="Example", citations=[], premises=[]) for role, text in parts]
+    change(note, sources=[page], blocks=blocks)
     note = command("show", note["id"])
-    ref = dict(record=note["id"], revision=note["revision"], quote=statement,
-               block=note["record"]["content"]["note"]["_0"]["blocks"][0]["id"])
+    ref = dict(record=note["id"], revision=note["revision"], quote="Lemma 2.1", block=blocks[0]["id"])
     change(create("exercise", "Change one representative in the symmetric group", *group),
            prompt="Can changing one representative change the product coset in S₃?", source=page)
     history = create("conversation", "Examples of nonnormal subgroups", *group)

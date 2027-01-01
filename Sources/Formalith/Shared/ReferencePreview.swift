@@ -38,6 +38,24 @@ struct ReferencePreview: Sendable {
         return Self(text: String(text[statement.range]), image: crop, source: source)
     }
 
+    private static func noteStatement(_ statement: NamedStatement, at index: Int, in blocks: [Block]) -> String {
+        let block = blocks[index]
+        let title = String(block.text[statement.range])
+        guard block.role == .heading, let label = NamedStatement.statementText(title), label.body.isEmpty,
+              block.text[statement.range.upperBound...].allSatisfy(\.isWhitespace),
+              let next = blocks.dropFirst(index + 1).first else { return title }
+        let kind = label.key.prefix(while: { $0 != " " })
+        switch next.role {
+        case .paragraph, .equation: break
+        case .definition where kind == "definition": break
+        case .theorem where ["lemma", "theorem", "proposition", "corollary"].contains(kind): break
+        default: return title
+        }
+        let joined = title + "\n\n" + (next.role == .equation ? next.markdown : next.text)
+        guard let first = NamedStatement.find(in: joined).first else { return title }
+        return String(joined[first.range])
+    }
+
     static func load(_ ref: Reference, in library: Library) throws -> Self {
         let saved = try library.dereference(ref)
         guard saved.contains(ref) else { throw Problem.message("The cited location is unavailable.") }
@@ -74,9 +92,10 @@ struct ReferencePreview: Sendable {
                 throw Problem.message("Page text unavailable. Open the original to read it.")
             }
         } else if let note = saved.record.content.note {
-            if let block = note.blocks.first(where: { $0.id == ref.block }) {
+            if let index = note.blocks.firstIndex(where: { $0.id == ref.block }) {
+                let block = note.blocks[index]
                 if block.role != .code, let statement = try NamedStatement.unique(in: block.text, matching: ref.quote) {
-                    excerpt = String(block.text[statement.range])
+                    excerpt = noteStatement(statement, at: index, in: note.blocks)
                 } else if NamedStatement.key(ref.quote) != nil,
                           NamedStatement.passage(ref.quote, in: block.text) == nil {
                     throw Problem.message("Open the cited note to check the exact statement.")

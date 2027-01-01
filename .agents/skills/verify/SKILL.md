@@ -33,7 +33,7 @@ For desktop interactions, run `bin/verify-learning "$app" --evidence "$evidence/
 | `--compile on` then `--compile off` | With TeX, inspect auto-build, edits, failure, recovery and manual-only behavior |
 | `--calculator` | With SymPy, inspect the formula, action, stored answer and narrow layout |
 
-In the desktop captures compare `hover` (the cited lemma), `hover-quoted` (the source and actions) and `hover-original` (the exact text on request). Verify both clicks preserve the conversation and open the same note. `ReferencePreviewTests` covers changed notation and repeated labels.
+In the desktop captures compare `hover` (the cited lemma), `hover-quoted` (the source and actions) and `hover-original` (the exact text on request). Verify both clicks preserve the conversation and open the same note. The heading and statement come from separate blocks in the same revision. `ReferencePreviewTests` also covers changed notation and repeated labels.
 
 For an authorized metered check, use `bin/verify-routing "$app" --live --desktop --typeset --evidence "$evidence/requests"`. Use `--cases` and `--profiles` for a subset. Compare `--cases lesson statement` to see the same named result applied and quoted. The driver checks the actual model and effort, actions, revision targets and paper links. Read the mathematical answers and hint stopping points separately. Keep all request files private.
 
