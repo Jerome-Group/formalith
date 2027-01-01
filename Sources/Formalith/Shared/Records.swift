@@ -70,10 +70,11 @@ struct ReadingCitation: Encodable, Equatable {
     let status: String
     let page: String?
     let coveredBy: [String]
+    let qualifiedBy: [String]
     let target: InlineLink
     var marker: Int?
 
-    enum CodingKeys: String, CodingKey { case text, label, status, page, coveredBy, marker }
+    enum CodingKeys: String, CodingKey { case text, label, status, page, coveredBy, qualifiedBy, marker }
 
     init(_ link: InlineLink, among links: [InlineLink] = [], in state: LibraryState) {
         // Old messages retain their saved bytes. Only a second, unambiguous
@@ -88,6 +89,7 @@ struct ReadingCitation: Encodable, Equatable {
                 page = ref.printedPage ?? ref.page.map(String.init)
                 target = InlineLink(text: text, label: label, targets: [ref])
                 coveredBy = []
+                qualifiedBy = []
                 return
             }
         }
@@ -99,6 +101,7 @@ struct ReadingCitation: Encodable, Equatable {
         let ref = link.resolved
         page = ref?.printedPage ?? ref?.page.map(String.init)
         coveredBy = availability == .current ? link.coveringNames(in: links) : []
+        qualifiedBy = link.pageQualifiers(in: links, state: state)
     }
 }
 
@@ -131,6 +134,23 @@ extension InlineLink {
               let source = item.record.content.source,
               !source.units.contains(where: { $0.sectionNumber == invalid.number }) else { return false }
         return ref.region == nil || ReadingRange(images: [ref]) != nil
+    }
+
+    func pageQualifiers(in links: [InlineLink], state: LibraryState) -> [String] {
+        guard targets.count > 1, !text.hasPrefix("[["), NamedStatement.key(text) == nil else { return [] }
+        let papers = targets.filter { target in
+            guard let item = state.current[target.record], item.kind == .source else { return false }
+            return target == item.ref && item.title.caseInsensitiveCompare(text) == .orderedSame
+        }
+        guard !papers.isEmpty else { return [] }
+        return links.compactMap { other in
+            guard other.text.hasPrefix("[[") || NamedStatement.key(other.text) != nil,
+                  let page = other.resolved, page.page != nil,
+                  papers.contains(where: { $0.record == page.record && $0.revision == page.revision }),
+                  other.status(in: state) == .current,
+                  links.lazy.filter({ $0.text == other.text }).prefix(2).count == 1 else { return nil }
+            return other.text
+        }
     }
 
     func coveringNames(in links: [InlineLink]) -> [String] {

@@ -50,7 +50,8 @@ function linkCitations(root, links, follow) {
     let start = 0;
     const sibling = node.previousSibling;
     const prior = sibling?.matches?.("strong, em, .statement-name") ? sibling.lastChild : sibling;
-    let previous = destinations.get(prior);
+    let previousButton = prior;
+    let previous = destinations.get(previousButton);
     const output = document.createDocumentFragment();
     while (start < source.length) {
       let position = -1;
@@ -71,7 +72,13 @@ function linkCitations(root, links, follow) {
       const before = source.slice(start, position);
       const { gap, covered } = key ? citationGap(previous, before, selected) : { gap: before };
       start = position + selected.text.length;
-      output.append(gap);
+      // Only disambiguate this occurrence, and only beside an actual page link.
+      const qualified = !code && previous?.qualifiedBy?.includes(selected.text);
+      const useTitle = qualified && key && /^[ \t\u00a0]*$/.test(gap);
+      if (qualified && !key && /^[ \t\u00a0]*[,·:–—]?[ \t\u00a0]*$/.test(gap)) {
+        previousButton.replaceWith(previous.text);
+      }
+      if (!useTitle) output.append(gap);
       if (covered) continue;
       const button = document.createElement("button");
       button.type = "button";
@@ -86,7 +93,9 @@ function linkCitations(root, links, follow) {
         button.addEventListener("keydown", event => { if (event.key === "Escape") hide(); });
         button.setAttribute("aria-description", selected.label);
       } else button.title = selected.label;
-      if (key) {
+      if (useTitle) {
+        button.textContent = previous.text;
+      } else if (key) {
         button.classList.add("marker");
         button.destination = selected.marker || selected;
         button.textContent = "[1]";
@@ -98,7 +107,11 @@ function linkCitations(root, links, follow) {
         button.classList.add("review");
         const status = document.createElement("span");
         status.className = "citation-status";
-        status.textContent = " · " + selected.status;
+        if (!key && selected.status === "Choose edition or passage") {
+          status.textContent = " ▾";
+          button.title = selected.status;
+          button.setAttribute("aria-label", selected.text + " · " + selected.status);
+        } else status.textContent = " · " + selected.status;
         button.append(status);
       }
       button.onclick = event => {
@@ -106,7 +119,9 @@ function linkCitations(root, links, follow) {
         follow(selected.text);
       };
       destinations.set(button, selected);
-      output.append(button);
+      if (useTitle) previousButton.replaceWith(button);
+      else output.append(button);
+      previousButton = button;
       previous = selected;
     }
     if (start > 0) {
