@@ -135,6 +135,7 @@ struct ReaderPage: View {
                 PDFHistoryActions(history: reader)
                 Divider()
                 Button("Ask about this page") { capturePage(ask: true) }
+                Button("Ask with page image") { capturePage(ask: true, image: true) }
                 if space.width < 560, !practice.isEmpty {
                     Menu("Practice this page") { practiceChoices(practice) }
                 }
@@ -328,7 +329,7 @@ struct ReaderPage: View {
         }
     }
 
-    private func capturePage(ask: Bool = false) {
+    private func capturePage(ask: Bool = false, image: Bool = false) {
         desk.attempt {
             try desk.flush()
             let saved = try desk.store().get(item.id)
@@ -337,8 +338,14 @@ struct ReaderPage: View {
                   reader.page > 0, reader.page <= source.pages else {
                 throw Problem.message("Reopen the page before attaching it.")
             }
-            let text = source.transcription(reader.page)?.passage ?? reader.document?.page(at: reader.page - 1)?.string?.pdfReadingText ?? ""
-            let clip = saved.reference(page: reader.page, unit: source.uniqueUnit(on: reader.page)?.id, quote: text.clipped(9000))
+            let unit = source.uniqueUnit(on: reader.page)?.id
+            let clip: Reference
+            if image {
+                clip = try desk.store().pageImages(saved.reference(page: reader.page, unit: unit)).first
+            } else {
+                let text = source.transcription(reader.page)?.passage ?? reader.document?.page(at: reader.page - 1)?.string?.pdfReadingText ?? ""
+                clip = saved.reference(page: reader.page, unit: unit, quote: text.clipped(9000))
+            }
             desk.clip = clip
             if ask { desk.askAbout(clip) }
             else { desk.tell("Page available in notes and links") }
