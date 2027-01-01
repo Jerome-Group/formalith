@@ -56,9 +56,34 @@ function nameSymbols(root, pointerTitle = false) {
     }
 }
 
+// Only retry failed displays, never change stored work, copied TeX or citations.
+function displayLayout(source) {
+    const match = source.trim().match(/^\\begin\{(aligned|gathered)\}([\s\S]+)\\end\{\1\}$/);
+    if (!match || /\\(?:begin|end)\{/.test(match[2])) return;
+    let [, environment, rows] = match;
+    // KaTeX permits one tag per row in align* and gather*, but only one per inner environment.
+    if (rows.includes("\\\\") && (rows.match(/\\tag\b/g) || []).length > 1) {
+        environment = environment === "aligned" ? "align*" : "gather*";
+    }
+    // An alignment tab inside the last boxed result is illegal. Drop only
+    // the misplaced tab before the relation, keeping the whole equality boxed.
+    if (match[1] === "aligned") {
+        rows = rows.replace(/(\\boxed\{[a-zA-Z0-9.+()^_ -]{1,80})&(?==)/g, "$1");
+    }
+    if (environment === match[1] && rows === match[2]) return;
+    return "\\begin{" + environment + "}" + rows + "\\end{" + environment + "}";
+}
+
 function renderEquation(source, display) {
     const html = katex.renderToString(source, { ...equationOptions(), displayMode: display });
-    return display ? html : '<span class="math-inline">' + html + '</span>';
+    if (!display) return '<span class="math-inline">' + html + '</span>';
+    if (!html.includes('class="katex-error"')) return html;
+    const layout = displayLayout(source);
+    if (!layout) return html;
+    const retry = katex.renderToString(layout, { ...equationOptions(), displayMode: true });
+    if (retry.includes('class="katex-error"')) return html;
+    return retry.replace(/(<annotation encoding="application\/x-tex">)[\s\S]*?(?=<\/annotation>)/,
+        (_, opening) => opening + markdown.utils.escapeHtml(source));
 }
 
 const delimiters = [
