@@ -93,6 +93,7 @@ struct ContextAttention {
               reading.revision == candidate.revision || (reading.sourceDigest != nil && reading.sourceDigest == candidate.sourceDigest)
         else { return false }
         if let block = reading.block { return block == candidate.block }
+        if let unit = reading.unit, let other = candidate.unit, unit != other { return false }
         if let page = reading.page { return page == candidate.page }
         if let unit = reading.unit { return unit == candidate.unit }
         if let file = reading.file { return file == candidate.file }

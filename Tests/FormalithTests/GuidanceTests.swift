@@ -141,6 +141,50 @@ final class GuidanceTests: XCTestCase {
         XCTAssertFalse(match("Tutorial 7").matched)
     }
 
+    func testFocusedQuestionKeepsNeighboringAttemptsOutOfTheLesson() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let lib = try Library(dir, create: true)
+        let goal = try lib.save(Record(title: "Vectors", content: .goal(Goal(kind: .course))))
+        let units = (1...3).map { SourceUnit(title: "Problem \($0)", first: 1, last: 1) }
+        let sheet = try lib.save(Record(title: "Tutorial", content: .source(Source(pages: 1, units: units)), goals: [goal.id]))
+        var rows = [Saved]()
+        for (i, unit) in units.enumerated() {
+            var exercise = Exercise(prompt: "Problem \(i + 1)", source: sheet.reference(page: 1, unit: unit.id))
+            exercise.working.work = "Working for exercise \(i + 1)"
+            _ = try exercise.submit()
+            rows.append(try lib.save(Record(title: exercise.prompt, content: .exercise(exercise), goals: [goal.id])))
+        }
+        let state = try lib.read()
+        let outside = try lib.save(Record(title: "Another goal", content: rows[1].record.content))
+        var request = ContextRequest(goal: goal.id, selection: sheet.reference(page: 1, unit: units[1].id),
+                                     question: "Check tutorial problem 2.", fullWorkspace: true)
+        let exact = try request.assemble(in: lib, state: state)
+        XCTAssertTrue(exact.text.contains("Working for exercise 2"))
+        XCTAssertFalse(exact.text.contains("Working for exercise 1"))
+        XCTAssertFalse(exact.text.contains("Working for exercise 3"))
+        XCTAssertFalse(exact.text.contains("On this page: Problem 3"))
+        XCTAssertNil(exact.revisions[rows[0].id])
+        XCTAssertEqual(exact.revisions[rows[1].id], rows[1].revision)
+        request.additional = [rows[2].id]
+        let attached = try request.assemble(in: lib, state: state)
+        XCTAssertTrue(attached.text.contains("Working for exercise 3"))
+        request.additional = []
+        request.selection = sheet.reference(page: 1)
+        let page = try request.assemble(in: lib, state: state)
+        for row in rows { XCTAssertEqual(page.revisions[row.id], row.revision) }
+        request.selection = rows[1].ref
+        let direct = try request.assemble(in: lib, state: state)
+        XCTAssertTrue(direct.text.contains("Working for exercise 2"))
+        XCTAssertNil(direct.revisions[rows[0].id])
+        XCTAssertNil(direct.revisions[rows[2].id])
+        request.selection = sheet.reference(page: 1, unit: units[1].id)
+        request.fullWorkspace = false
+        let scoped = try request.assemble(in: lib, state: lib.read())
+        XCTAssertNil(scoped.revisions[outside.id])
+        XCTAssertEqual(scoped.revisions[rows[1].id], rows[1].revision)
+    }
+
     func testPageLessonReachesLateStepsAndKeepsAttachedEvidence() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
