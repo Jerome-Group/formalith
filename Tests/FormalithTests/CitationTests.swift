@@ -1,4 +1,5 @@
 import Foundation
+import WebKit
 import XCTest
 @testable import Formalith
 
@@ -261,6 +262,96 @@ final class CitationTests: XCTestCase {
         XCTAssertEqual(reloaded.status(in: state), .earlier)
         XCTAssertEqual(reloaded.resolved?.revision, original.revision)
         XCTAssertEqual(index.links(in: "[[R2:b3]]")?.first?.targets, [])
+    }
+
+    func testPaperTitleAndDiscussionHistoryKeepTheirSeparateDestinations() throws {
+        let name = "Spring Paper"
+        let paper = save(name, .source(Source(pages: 4, units: [])))
+        let first = Turn(mode: .discuss, question: "Check the sign", answer: "Read the normal.", status: .finished)
+        let second = Turn(mode: .discuss, question: "Why?", answer: "Use the rim.", status: .finished)
+        let chat = save(name, .conversation(Dialogue(turns: [first, second])))
+        var index = CitationIndex([paper])
+        index.add(paper, at: paper.reference(page: 3), key: "R1")
+        index.add(chat, at: chat.reference(block: first.id), key: "H1")
+        index.add(chat, at: chat.reference(block: second.id), key: "H2")
+        let links = try XCTUnwrap(index.links(in: "Spring Paper [[R1]]. Compare [[H1]] with [[H2]]."))
+        let title = try XCTUnwrap(links.first { $0.text == name })
+        XCTAssertEqual(title.targets, [paper.ref, chat.ref])
+        XCTAssertEqual(links.first { $0.text == "[[H1]]" }?.resolved, chat.reference(block: first.id))
+        XCTAssertEqual(links.first { $0.text == "[[H2]]" }?.resolved, chat.reference(block: second.id))
+    }
+
+    func testOldAmbiguousTitlesCanOnlyUseAUniqueCurrentPageOfThatPaper() throws {
+        let name = "Autumn Paper"
+        let paper = save(name, .source(Source(pages: 4, units: [])))
+        let unrelated = save("Other paper", .source(Source(pages: 5, units: [])))
+        let chat = save(name, .conversation(Dialogue(turns: [])))
+        var state = LibraryState()
+        for item in [paper, unrelated, chat] { state.current[item.id] = item }
+        let title = InlineLink(text: name, label: name, targets: [paper.ref, chat.ref])
+        func link(_ text: String, _ ref: Reference) -> InlineLink {
+            InlineLink(text: text, label: name, targets: [ref])
+        }
+        let page = link("[[R1]]", paper.reference(page: 3))
+        let exercise = link("Question 6", paper.reference(page: 3, quote: "Question 6"))
+        let others = [link("[[R2]]", unrelated.reference(page: 3)), link("[[H1]]", chat.ref),
+                      link("[[R3]]", paper.ref), link("[[R4]]", paper.reference(page: 9)),
+                      link("Notes", paper.reference(page: 3))]
+        let links = [title, page, exercise] + others
+        let citation = try XCTUnwrap(links.readingCitations(in: state).first)
+        XCTAssertEqual(citation.qualifiedBy, ["[[R1]]", "Question 6"])
+        XCTAssertEqual(citation.target, title)
+        XCTAssertEqual(citation.status, InlineLink.Status.ambiguous.rawValue)
+        XCTAssertEqual(title.pageQualifiers(in: [page, page], state: state), [])
+        var lemma = title
+        lemma.text = "Lemma 3"
+        XCTAssertEqual(lemma.pageQualifiers(in: links, state: state), [])
+        let text = String(decoding: try Codec.encode(citation), as: UTF8.self)
+        XCTAssertTrue(text.contains("qualifiedBy"))
+        XCTAssertFalse(text.contains(paper.id.uuidString))
+        state.current.removeValue(forKey: paper.id)
+        XCTAssertEqual(title.pageQualifiers(in: links, state: state), [])
+    }
+
+    @MainActor func testThePageOnlyQualifiesTheAdjacentTitleInTheReader() async throws {
+        let name = "Spring Paper"
+        let paper = save(name, .source(Source(pages: 4, units: [])))
+        let other = save("Another paper", .source(Source(pages: 4, units: [])))
+        let chat = save(name, .conversation(Dialogue(turns: [])))
+        var state = LibraryState()
+        for item in [paper, other, chat] { state.current[item.id] = item }
+        let links = [
+            InlineLink(text: name, label: name, targets: [paper.ref, chat.ref]),
+            InlineLink(text: "[[R1]]", label: "Page 3", targets: [paper.reference(page: 3)]),
+            InlineLink(text: "Question 6", label: "Question 6", targets: [paper.reference(page: 3)]),
+            InlineLink(text: "[[R2]]", label: "Page 2", targets: [other.reference(page: 2)])
+        ]
+        let encoded = try Codec.encode(links.readingCitations(in: state))
+        let script = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Resources/Math/citations.js")
+        let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 314, height: 500))
+        let result = try await web.callAsyncJavaScript(try String(contentsOf: script, encoding: .utf8) + #"""
+
+        const root = document.createElement("div");
+        root.innerHTML = "<p>Spring Paper [[R1]]. Spring Paper alone.</p>" +
+          "<h3><strong>Spring Paper</strong> [[R1]]</h3>" +
+          "<p>Spring Paper, Question 6.</p><p>Spring Paper [[R2]].</p>" +
+          "<p>Spring Paper elsewhere [[R1]].</p>";
+        const clicks = [], previews = [];
+        window.previewCitation = (_, text) => previews.push(text);
+        linkCitations(root, links, value => clicks.push(value));
+        numberCitations(root);
+        for (const button of root.querySelectorAll('button')) {
+          button.dispatchEvent(new Event('pointerenter'));
+          button.click();
+        }
+        return [clicks.join('|'), previews.join('|'), root.firstChild.textContent, root.querySelector('h3').textContent];
+        """#, arguments: ["links": try JSONSerialization.jsonObject(with: encoded)], in: nil, contentWorld: .page)
+        XCTAssertEqual(result as? [String], [
+            "[[R1]]|Spring Paper|[[R1]]|Question 6|Spring Paper|[[R2]]|Spring Paper|[[R1]]",
+            "[[R1]]|[[R1]]|Question 6|[[R2]]|[[R1]]",
+            "Spring Paper. Spring Paper ▾ alone.", "Spring Paper"
+        ])
     }
 
     func testDeclarationChatAndRunAreExact() throws {

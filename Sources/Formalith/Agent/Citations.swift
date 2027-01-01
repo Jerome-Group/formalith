@@ -114,7 +114,8 @@ struct CitationIndex {
                         statement.text == title && statement.targets.contains { $0.record == item.id && $0.revision == item.revision }
                     }
                     if !matchesStatement {
-                        let ref = item.kind == .source ? item.ref : item.preciseTarget(entry.ref)
+                        // A bare chat title names the discussion. Only an issued key identifies a turn.
+                        let ref = item.kind == .source || item.kind == .conversation ? item.ref : item.preciseTarget(entry.ref)
                         record(title, label: title, targets: [ref])
                     }
                 }

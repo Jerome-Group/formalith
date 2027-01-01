@@ -45,7 +45,7 @@ For a multi-turn cost measurement, use `bin/verify-routing "$app" --live --sessi
 
 To exercise a live follow-up prediction and decline then approve a preference change in an isolated settings domain, run `FORMALITH_DIRECTIONS_LIVE_TEST=1 FORMALITH_SETTINGS_LIVE_TEST=1 swift test --filter RoutingTests`. These checks also use the signed-in Codex account.
 
-For page precision, run CitationTests and the Mac learning journey. Check that the unverified section never becomes a proof dependency and the fallback opens the supported page. Remove the other matching key and require an unavailable marker.
+For page precision, run CitationTests and the Mac learning journey. Check that the unverified section never becomes a proof dependency and the fallback opens the supported page. Remove the other matching key and require an unavailable marker. Verify the separate chooser, preview and page destinations for a paper and a chat with the same title.
 
 For notes and conversations, run the Typeset notes and replies journey. Compare a saved reference with its destination after following it in each reader. Check the chat offset in `observe` at the question and again after following the reply. For the Agent journey, check **Chats** in a tab and the title menu in the side pane while resizing a draft.
 
