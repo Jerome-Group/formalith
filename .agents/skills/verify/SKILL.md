@@ -59,6 +59,8 @@ For text readings, run `swift test --filter CatalogTests` and `bin/mobile verify
 
 For course conversations, run `swift test --filter CourseDiscussionTests`, `bin/verify` and `bin/mobile interact "$SIMULATOR_UDID"`. Check that two steps with the same name retain separate questions after a relaunch. Opening one must not send a message.
 
+For a long discussion, run `swift test --filter 'DiscussionHistoryTests|PlanAnswerTests'`. Compare problem numbers and a companion page against old replies. Check that an omitted middle is visible and the correct final result survives. Excluded, cancelled and unsent answers must stay out.
+
 For study context, run `swift test --filter 'GuidanceTests|RoutingTests'`. Compare a late selected page with a whole-plan request. Verify the nearby step, explicitly attached material, study preferences, exclusions and tool choices.
 
 For PDF lookups, run `swift test --filter 'WorkspaceAgentTests|GuidanceTests'`. Compare the page and edition of each batch citation. Skip a permission prompt between two authorized pages and check that the batch returns no text or citations.

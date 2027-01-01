@@ -11,14 +11,20 @@ struct PlanPrompt: Sendable {
     var history: [Turn] = []
 
     var recent: [Turn] {
-        var count = 0
-        var result = [Turn]()
-        for turn in history.reversed() where turn.status == .finished && !turn.answer.isEmpty {
-            count += turn.question.utf8.count + turn.answer.utf8.count
-            if count > 28_000 || result.count == 6 { break }
-            result.append(turn)
+        let window = DiscussionHistory(history, question: question) { $0.status == .finished && !$0.answer.isEmpty }
+        var available = 28_000
+        var result: [(Int, Turn)] = []
+        let focused = window.focused.prefix(5)
+        for position in focused + window.recent {
+            guard available > 200, result.count < 6 else { break }
+            var turn = history[position]
+            let limit = focused.contains(position) ? 22_000 / focused.count : available
+            turn.question = DiscussionHistory.excerpt(turn.question, bytes: limit / 3)
+            turn.answer = DiscussionHistory.excerpt(turn.answer, bytes: limit - turn.question.utf8.count)
+            available -= turn.question.utf8.count + turn.answer.utf8.count
+            result.append((position, turn))
         }
-        return result.reversed()
+        return result.sorted { $0.0 < $1.0 }.map(\.1)
     }
 
     func request(model: PlanModel, token: String) throws -> URLRequest {

@@ -80,7 +80,7 @@ struct Session: Sendable {
         let pick = question.requestedPick
         let tools = WorkspaceTools(library: library, task: question.id, context: manifest, mode: question.mode, options: options, hooks: hooks, question: question)
         var references = manifest.index(library: library, state: state)
-        let discussion = question.chore == nil ? manifest.discussion(chat, index: &references) : ""
+        let discussion = question.chore == nil ? manifest.discussion(chat, index: &references, question: prompt) : ""
         await tools.prepareCitations(references)
         var trace = AgentTrace(turn: question.id, manifest: manifest, access: options.access.rawValue,
                                reviewChanges: options.reviewChanges, reviewDrafts: options.reviewDrafts,
