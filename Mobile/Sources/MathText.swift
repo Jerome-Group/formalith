@@ -345,6 +345,16 @@ private struct MathWeb: UIViewRepresentable {
                                           ["[1]", "Example · p. 2"]] else {
             throw Problem.message("Citations need compact repeated links, full accessible destinations and visible warnings.")
         }
+        let pageMarker = try await web.callAsyncJavaScript("""
+        formalithRender([{text: "Check the bounds. [[R3:p11:s4]]", links: [
+            {text:"[[R3:p11:s4]]", label:"Examples · p. 11", status:"Page only", marker:1}
+        ]}], 18, null);
+        const button = document.querySelector('button.citation');
+        return [button.textContent, button.getAttribute('aria-label')];
+        """, contentWorld: .page)
+        guard pageMarker as? [String] == ["[1] · Page only", "Examples · p. 11 · Page only"] else {
+            throw Problem.message("The reader must distinguish a verified page from an unsupported section.")
+        }
         let numbering = try await web.callAsyncJavaScript("""
         formalithRender([
             {text: "[[R1]]", links: [{text:"[[R1]]", label:"Page 2", marker:12}]},

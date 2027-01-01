@@ -76,7 +76,7 @@ function linkCitations(root, links, follow) {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "citation";
-      if (window.previewCitation && (!selected.status || selected.status === "Earlier version")) {
+      if (window.previewCitation && (!selected.status || selected.status === "Earlier version" || selected.status === "Page only")) {
         const show = () => window.previewCitation(button, selected.text);
         const hide = () => window.previewCitation(null);
         button.addEventListener("pointerenter", show);

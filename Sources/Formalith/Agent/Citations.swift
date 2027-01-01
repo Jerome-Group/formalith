@@ -36,7 +36,15 @@ struct CitationIndex {
     }
 
     mutating func bind(_ body: inout String) -> [InlineLink]? {
-        guard let links = links(in: body) else { return nil }
+        guard var links = links(in: body) else { return nil }
+        var normalized = false
+        for link in links {
+            guard let invalid = link.unverifiedSection, let entry = keys[invalid.key],
+                  link.inspectedPage(entry.ref, in: entry.item) else { continue }
+            body = body.replacingOccurrences(of: link.text, with: "[[\(invalid.key)]]")
+            normalized = true
+        }
+        if normalized { links = self.links(in: body) ?? [] }
         body = links.displayText(body)
         return links.filter { body.contains($0.text) }
     }
@@ -208,13 +216,6 @@ extension Saved {
             }
         }
         return positions.map { reference(page: $0, unit: source.uniqueUnit(on: $0)?.id) }
-    }
-}
-
-private extension SourceUnit {
-    var sectionNumber: String? {
-        let heading = title.components(separatedBy: " › ").last ?? ""
-        return heading.firstMatch(of: #/^\s*§?\s*(\d+(?:\.\d+)*)\b/#).map { String($0.1) }
     }
 }
 

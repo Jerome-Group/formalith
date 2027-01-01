@@ -86,6 +86,9 @@ def seed(command, root, bundle):
     examples = [turn(i, "How does changing a representative affect this product?",
                      f"## Example {17-i} — Choosing representatives\n\nCompare both left cosets.")
                 for i in range(16, 0, -1)]
+    examples[1].update(answer=examples[1]["answer"] + " Compare the two choices. [[R3:p2:s8]] See the worked example. [[R3]]",
+                       inlineLinks=[dict(text="[[R3:p2:s8]]", label="Cosets · PDF 2 · §8", targets=[]),
+                                    dict(text="[[R3]]", label="Cosets · p. 2", targets=[page])])
     change(history, turns=examples)
     quoted = create("conversation", "Statement of the normality lemma", *group)
     claim = turn(1, "What does Lemma 2.1 say?", statement.replace("Lemma 2.1.", "**Lemma 2.1.**"))
@@ -501,6 +504,13 @@ def main():
                         capture("earlier")
                         place = command("observe")["transcript"]
                         assert place.get("readingTurn") == earlier and place["offset"] < place["range"] / 2, place
+                        command("window", "follow-page")
+                        time.sleep(0.45)
+                        witness = command("observe")
+                        assert witness["selection"] == discussion and witness["reference"]["record"] == source
+                        assert witness["reference"]["page"] == 2
+                        command("select", "--back")
+                        time.sleep(0.45)
                         command("window", "latest")
                         time.sleep(0.45)
                         assert command("observe")["transcript"]["following"]

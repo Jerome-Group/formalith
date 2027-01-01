@@ -150,6 +150,59 @@ final class CitationTests: XCTestCase {
         XCTAssertEqual(index.links(in: "[[R1:p2:s4]]")?.first?.targets, [])
     }
 
+    func testAnUnverifiedListNumberCanOnlyOpenItsOwnInspectedPage() throws {
+        let paper = save("Worked examples", .source(Source(pages: 13, units: [])))
+        let page = paper.reference(page: 11)
+        var index = CitationIndex()
+        index.add(paper, at: page, key: "R3")
+        let key = "[[R3:p11:s4]]"
+        var answer = "Check the bounds. \(key) Then change the order. [[R3]]"
+        let legacy = try XCTUnwrap(index.links(in: answer))
+        XCTAssertThrowsError(try index.exact(key))
+        XCTAssertNil(legacy.first { $0.text == key }?.resolved)
+
+        let saved = try XCTUnwrap(index.bind(&answer))
+        XCTAssertEqual(answer, "Check the bounds. [[R3]] Then change the order. [[R3]]")
+        XCTAssertEqual(saved.count, 1)
+        XCTAssertEqual(saved.first?.resolved, page)
+        XCTAssertThrowsError(try index.exact(key))
+
+        var state = LibraryState()
+        state.current[paper.id] = paper
+        let fallback = try XCTUnwrap(legacy.readingCitations(in: state).first { $0.text == key })
+        XCTAssertEqual(fallback.status, "Page only")
+        XCTAssertEqual(fallback.target.resolved, page)
+        XCTAssertTrue(fallback.label.contains("11"))
+        XCTAssertFalse(fallback.label.contains("§4"))
+        XCTAssertNil(legacy.first { $0.text == key }?.resolved)
+
+        for invalid in ["[[R3:p10:s4]]", "[[R3:s4]]", "[[R3:p11:s4:b1]]", "[[R3:p77:s4]]", "[[R8:p11:s4]]"] {
+            var text = "Compare \(invalid) with [[R3]]"
+            let bad = try XCTUnwrap(index.bind(&text))
+            XCTAssertTrue(text.contains(invalid))
+            XCTAssertNil(bad.readingCitations(in: state).first { $0.text == invalid }?.target.resolved)
+        }
+        let isolated = try XCTUnwrap(legacy.first { $0.text == key })
+        XCTAssertNil([isolated].readingCitations(in: state).first?.target.resolved)
+        XCTAssertNil(legacy.readingCitations(in: LibraryState()).first { $0.text == key }?.target.resolved)
+        let extra = InlineLink(text: "[[R3]]", label: "Other", targets: [paper.reference(page: 10)])
+        XCTAssertNil((legacy + [extra]).readingCitations(in: state).first { $0.text == key }?.target.resolved)
+    }
+
+    func testKnownSectionOnADifferentPageMustRemainUnresolved() throws {
+        let unit = SourceUnit(title: "4. Symmetry", first: 3, last: 4)
+        let paper = save("Worked examples", .source(Source(pages: 13, units: [unit])))
+        var index = CitationIndex()
+        index.add(paper, at: paper.reference(page: 11), key: "R3")
+        let key = "[[R3:p11:s4]]"
+        var body = "Wrong section \(key), correct page [[R3]]."
+        let links = try XCTUnwrap(index.bind(&body))
+        XCTAssertTrue(body.contains(key))
+        var state = LibraryState()
+        state.current[paper.id] = paper
+        XCTAssertNil(links.readingCitations(in: state).first { $0.text == key }?.target.resolved)
+    }
+
     func testObservedSubsectionsAndNamedResultsWithinPartialOutlines() throws {
         let section = SourceUnit(title: "6. Generators", first: 8, last: 11)
         let other = SourceUnit(title: "Lemma 6.1 · A panel", first: 9, last: 9)
