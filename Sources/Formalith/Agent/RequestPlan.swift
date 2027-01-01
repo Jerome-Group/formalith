@@ -123,9 +123,9 @@ extension Question {
             }
             lines.append("Use the selection directly. Cite only inspected evidence. Attach the exact [[R1]], [[H1]] or [[T1]] key once at its claim, including in saved work. Narrow with :p2:s4 for PDF page 2 section 4 or :b2 for note block b2. Write plain labels like Lemma 6.1 [[R1:p9]]. The app makes the links. Never add a workspace URL, Markdown link, or record ID for these keys. The link previews the original statement. Quote it verbatim when asked for the statement or when introducing a definition that needs its exact wording. Never invent wording or keys. Omit unnecessary proofs and repeated document titles.")
             if selection?.region != nil {
-                lines.append("Each image follows its caption. Use the pixels and cite that caption’s key. Reread only unclear pages. Group missing pages of the same PDF in one read_passage call.")
+                lines.append("Each image follows its caption. Inspect the diagram and writing directly and cite that caption’s key. Reread only unclear pages. Group missing pages of the same PDF in one read_passage call.")
                 if mode == .teach, companions.contains(where: { $0.region != nil }) {
-                    lines.append("For a walkthrough, use one short heading per topic or page with its key. Group related steps underneath. Keep a simple slide to a short paragraph or worked calculation. Spend detail on the difficult steps and complete every requested example. Skip summaries of the task and reports on clear images. Follow explicit length or format requests.")
+                    lines.append("Default walkthrough format unless the learner asks otherwise: start with the point in one sentence. Use at most one Markdown heading per page with its citation, or one per requested problem part. No title, nested headings, quiz, recap or repeated conclusion. Aim for 100–200 words of prose per slide and put the working beside it. Give more space to a dense proof or a requested derivation. Work all given examples, without adding new topics. Mention legibility only where a detail is unclear.")
                 }
             }
             if offered.contains("edit_text") {
