@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Check the static tour, user guide and study planner without a server."""
+
+import argparse
+from html.parser import HTMLParser
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+from urllib.parse import unquote, urljoin, urlsplit
+from xml.etree import ElementTree
+
+ROOT = Path(__file__).resolve().parents[1]
+DOCS = ROOT / "docs"
+SITE = "https://jerome-group.github.io/formalith/"
+
+
+class Page(HTMLParser):
+    def __init__(self, path):
+        super().__init__()
+        self.ids = set()
+        self.links = []
+        self.meta = {}
+        self.path = path
+        self.feed(path.read_text())
+        self.close()
+
+    def require(self, ok, reason):
+        if not ok:
+            raise SystemExit(f"{self.path.name} · {reason}")
+
+    def handle_starttag(self, tag, attrs):
+        data = dict(attrs)
+        if "id" in data:
+            value = data["id"]
+            self.require(value and value not in self.ids, f"Missing or duplicate id {value}")
+            self.ids.add(value)
+        if tag == "img":
+            self.require("alt" in data, f"Missing alt text on {data.get('src')}")
+        if tag == "meta":
+            self.meta[data.get("property", data.get("name"))] = data.get("content")
+        if data.get("rel") == "canonical":
+            self.meta["canonical"] = data.get("href")
+        for key in ("href", "src"):
+            if key in data:
+                self.links.append(data[key])
+        if "data-view" in data:
+            self.links.append("assets/" + data["data-view"] + ".webp")
+        for key in ("aria-controls", "aria-labelledby", "aria-describedby", "for"):
+            self.links.extend("#" + value for value in data.get(key, "").split())
+
+
+def check_link(pages, page, link):
+    url = urlsplit(urljoin(SITE + page.path.name, link))
+    page.require(url.scheme == "https", f"Invalid destination {link}")
+    if url.netloc != urlsplit(SITE).netloc:
+        return
+    prefix = urlsplit(SITE).path
+    page.require(url.path.startswith(prefix), f"Outside the deployed site at {link}")
+    path = unquote(url.path[len(prefix):]) or "index.html"
+    page.require((DOCS / path).is_file(), f"Missing local file at {link}")
+    if url.fragment:
+        page.require(path in pages and unquote(url.fragment) in pages[path].ids, f"No target for {link}")
+
+
+def check_site():
+    pages = {path.name: Page(path) for path in DOCS.glob("*.html")}
+    canonical = set()
+    for name, page in pages.items():
+        target = SITE + ("" if name == "index.html" else name)
+        canonical.add(target)
+        for key in ("canonical", "og:url"):
+            page.require(page.meta.get(key) == target, f"Expected {key} to point to {target}")
+        for key in ("description", "og:image", "og:title", "og:description"):
+            page.require(page.meta.get(key), f"Missing {key}")
+        for link in page.links + [page.meta["og:image"]]:
+            check_link(pages, page, link)
+    for sheet in DOCS.glob("*.css"):
+        for link in re.findall(r"""url\(["']?([^"')]+)""", sheet.read_text()):
+            if not (DOCS / link).is_file():
+                raise SystemExit(f"{sheet.name} · Missing asset {link}")
+    tree = ElementTree.parse(DOCS / "sitemap.xml")
+    indexed = [node.text for node in tree.iter("{http://www.sitemaps.org/schemas/sitemap/0.9}loc")]
+    if sorted(canonical) != sorted(indexed):
+        raise SystemExit("The sitemap must contain each canonical URL once.")
+    for script in DOCS.glob("*.js"):
+        subprocess.run(["node", "--check", script], check=True)
+    subprocess.run(["node", "--test", "Verification/StudyPlanner.test.cjs"], cwd=ROOT, check=True)
+    print(f"Validated {len(pages)} pages, navigation, guide anchors, social cards, assets and sitemap.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--webkit", action="store_true", help="Exercise interactive pages in macOS WebKit.")
+    args = parser.parse_args()
+    check_site()
+    if args.webkit:
+        with tempfile.TemporaryDirectory() as folder:
+            binary = Path(folder) / "pages"
+            subprocess.run(["xcrun", "swiftc", "-parse-as-library",
+                            ROOT / "Verification/PublishedPages.swift", "-o", binary], check=True)
+            subprocess.run([binary, DOCS], check=True)
+
+
+if __name__ == "__main__":
+    main()
