@@ -25,6 +25,16 @@ final class RoutingTests: XCTestCase {
                  workspaceChat: workspace)
     }
 
+    func testGroupRelatedChecksOnlyWhenOfferingTheCalculator() throws {
+        let q = question("Verify both components of this vector.", mode: .teach, workspace: false)
+        let calculator = try XCTUnwrap(q.offeredTools(preferences: false).first { $0.name == "calculate" })
+        XCTAssertTrue(calculator.description.contains("list"))
+        XCTAssertTrue(q.guidance(goal: nil, offered: ["calculate"]).contains("one calculation"))
+        XCTAssertFalse(q.guidance(goal: nil, offered: ["read_passage"]).contains("one calculation"))
+        let hint = question("Give a hint", mode: .hint, workspace: false)
+        XCTAssertFalse(hint.guidance(goal: nil, offered: ["calculate"]).contains("one calculation"))
+    }
+
     func testTiersChangeMathOnlyAndExplicitChoiceTakesPrecedence() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

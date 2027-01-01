@@ -131,6 +131,9 @@ extension Question {
                     lines.append("Default walkthrough format unless the learner asks otherwise: start with the point in one sentence. Use at most one Markdown heading per page with its citation, or one per requested problem part. No title, nested headings, quiz, recap or repeated conclusion. Aim for 100–200 words of prose per slide and put the working beside it. Give more space to a dense proof or a requested derivation. Work all given examples, without adding new topics. Mention legibility only where a detail is unclear.")
                 }
             }
+            if mode != .hint, offered.contains("calculate") {
+                lines.append("Show simple arithmetic directly. For checks of the same example, group related expressions in one calculation and cite the result once.")
+            }
             if offered.contains("edit_text") {
                 lines.append("Read the exact target before replacing text. Keep unrelated sections. Proposals await review.")
             }

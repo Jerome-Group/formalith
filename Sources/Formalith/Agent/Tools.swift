@@ -93,8 +93,8 @@ actor WorkspaceTools {
                  optional: ["page", "file", "block", "revision"]),
             tool("search_workspace", "Find cited passages in authorized records by words or an exact symbol.",
                  ["query": "Phrase", "literal": "yes for exact mathematical notation"], optional: ["literal"]),
-            tool("calculate", "Evaluate a single mathematical expression with the local symbolic calculator. No scripts.",
-                 ["expression": "A symbolic expression, e.g. factor(x**4-1)"]),
+            tool("calculate", "Evaluate a symbolic expression or a list of related checks locally. Each call saves one linked result. No scripts.",
+                 ["expression": "An expression such as factor(x**4-1), or a list such as [sqrt(3^2+4^2), N(sin(pi/3))]"]),
             tool("edit_text", "Replace one complete note section or project file after reading it. Keep unrelated text intact.",
                  ["record": id, "revision": "Exact revision hash that was read", "text": "Full replacement",
                   "file": "relative filename", "block": "block UUID", "why": why], optional: ["file", "block"]),
@@ -355,7 +355,9 @@ actor WorkspaceTools {
             return "\(response) · \(source.pages) PDF pages · Licence: \(source.licence.nonempty ?? "unknown")"
         case "calculate":
             let output = try await Runner(library).calculate(value("expression"), goal: goalID)
-            return try await result(output)
+            let receipt = try await result(output)
+            guard output.result.state == .completed else { throw Problem.message(receipt) }
+            return receipt
         case "create_project", "add_file", "cite_source", "lean_goals", "run_project":
             return try await projectTask(tool, input: arguments, reason: reason)
         default: throw Problem.message("Unknown workspace operation.")

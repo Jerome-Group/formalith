@@ -28,6 +28,39 @@ final class WorkspaceAgentTests: XCTestCase {
                                      arguments: .object(fields.mapValues(ProviderJSON.string))))
     }
 
+    func testGroupedChecksShareOneResultAndFailedBatchStaysFailed() async throws {
+        guard ProcessInfo.processInfo.environment["FORMALITH_TEST_PYTHON"] != nil else {
+            throw XCTSkip("Configure the Mac SymPy engine.")
+        }
+        let tools = try toolset()
+        let expression = "[sqrt(3^2 + 4^2), integrate(x, (x, 0, 1))]"
+        let response = try await call(tools, "calculate", ["expression": expression])
+        XCTAssertTrue(response.success, response.text)
+        XCTAssertTrue(response.text.contains("[5, 1/2]"), response.text)
+        XCTAssertTrue(response.text.hasPrefix("[[T1]]"))
+        let records = try library.read().records(.result)
+        XCTAssertEqual(records.count, 1)
+        let saved = try XCTUnwrap(records.first)
+        guard case .result(let calculation) = saved.record.content else { return XCTFail() }
+        XCTAssertEqual(calculation.source, expression)
+        XCTAssertEqual(calculation.state, .completed)
+        XCTAssertEqual(calculation.output, "[5, 1/2]")
+        let receipts = await tools.receipts
+        XCTAssertEqual(receipts.map(\.saved.record), [saved.id])
+        let citations = await tools.citations
+        XCTAssertEqual(try citations.exact("[[T1]]").revision, saved.revision)
+
+        let failed = try await call(tools, "calculate", ["expression": "[3+4, missing_function(1)]"])
+        XCTAssertFalse(failed.success, failed.text)
+        XCTAssertTrue(failed.text.hasPrefix("[[T2]]"), failed.text)
+        let updated = await tools.citations
+        let failure = try library.dereference(updated.exact("[[T2]]"))
+        guard case .result(let attempt) = failure.record.content else { return XCTFail() }
+        XCTAssertEqual(attempt.state, .failed)
+        XCTAssertTrue(attempt.output.isEmpty)
+        XCTAssertEqual(try updated.exact("[[T1]]").revision, saved.revision)
+    }
+
     private func manager(_ chat: Saved, excluded: Set<UUID> = [], review: Bool = false, preferences: StudyPreferences? = nil,
                          approve: @escaping @Sendable (Addition) async -> Bool = { _ in false }) throws -> WorkspaceTools {
         let options = AgentOptions(access: .full, reviewChanges: review)
