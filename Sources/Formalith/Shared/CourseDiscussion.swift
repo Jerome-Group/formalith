@@ -1,0 +1,89 @@
+import CryptoKit
+import Foundation
+
+extension UUID {
+    func derived(_ name: String) -> UUID {
+        let bytes = SHA256.hash(data: Data("\(name)/\(self)".utf8))
+        return bytes.withUnsafeBytes { UUID(uuid: $0.loadUnaligned(as: uuid_t.self)) }
+    }
+}
+
+struct CourseDiscussion {
+    let step: Milestone
+    let existing: Saved?
+    let record: Record
+
+    init(goal: UUID, step id: UUID, in state: LibraryState) throws {
+        guard let item = state.current[goal], !item.record.archived,
+              let course = item.record.content.goal, course.kind == .course,
+              let step = course.path.first(where: { $0.id == id }) else {
+            throw Problem.message("Choose a current step in this course.")
+        }
+        func check(_ key: UUID) throws {
+            guard state.conflicts[key] == nil, state.waiting[key] == nil else {
+                throw Problem.message("Resolve the pending course or chat changes before continuing.")
+            }
+        }
+        try check(goal)
+        self.step = step
+        var key = goal.derived("course-chat/\(id)")
+        func matches(_ entry: Saved) -> Bool {
+            guard !entry.record.archived, entry.record.goals.contains(goal),
+                  let chat = entry.record.content.conversation, chat.workspace != true,
+                  let anchor = chat.origin else { return false }
+            return anchor.record == goal && anchor.block == id
+        }
+        // A rename, reorder or progress update changes the goal revision but keeps the step's identity.
+        while let occupied = state.current[key], !matches(occupied) {
+            try check(key)
+            key = key.derived("replacement")
+        }
+        try check(key)
+        if let chat = state.current[key] ?? state.current.values.filter(matches).max(by: {
+            $0.date == $1.date ? $0.id.uuidString < $1.id.uuidString : $0.date < $1.date
+        }) {
+            try check(chat.id)
+            existing = chat
+            record = chat.record
+        } else {
+            existing = nil
+            let origin = item.reference(block: id)
+            record = Record(id: key, title: step.title, shortTitle: step.shortTitle,
+                            content: .conversation(Dialogue(origin: origin, mode: .teach)),
+                            goals: [goal], subjects: item.record.subjects)
+        }
+    }
+
+    var passage: Reference? {
+        let previous = existing?.record.content.conversation?.turns.last {
+            $0.status == .finished && $0.passage != nil
+        }
+        return previous?.passage ?? step.source
+    }
+
+    var opening: String {
+        "Teach me \(step.title) in the order of the reading. Start with the idea behind the first part and show the working."
+    }
+
+    var buttonTitle: String { existing == nil ? "Start chat" : "Resume chat" }
+}
+
+extension Saved {
+    func resumeStep(in state: LibraryState) -> Milestone? {
+        guard let goal = record.content.goal else { return nil }
+        guard goal.kind == .course else { return goal.resumeStep }
+        let pending = goal.path.filter { $0.stage != .done && $0.stage != .discussed }
+        let steps = Set(pending.map(\.id))
+        let last = state.current.values.lazy.filter { item in
+            guard !item.record.archived, item.record.goals.contains(id),
+                  state.conflicts[item.id] == nil, state.waiting[item.id] == nil,
+                  let chat = item.record.content.conversation, chat.workspace != true,
+                  let origin = chat.origin, origin.record == id, let step = origin.block else { return false }
+            return steps.contains(step)
+        }.max { a, b in
+            a.date == b.date ? a.id.uuidString < b.id.uuidString : a.date < b.date
+        }
+        let key = last?.record.content.conversation?.origin?.block
+        return pending.first { $0.id == key } ?? goal.resumeStep
+    }
+}

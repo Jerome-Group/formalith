@@ -20,6 +20,7 @@ struct ChatDraft: View {
     @State private var initial = false
     @State private var pairing = false
     @State private var direct = false
+    @State private var fetching = false
     @State private var source: Reference?
     @State private var excerpt: String?
     private var usingPlan: Bool { direct && !global }
@@ -38,7 +39,7 @@ struct ChatDraft: View {
     private var answering: Bool {
         prior.map { workspace.link.directory?.answering?.contains($0.id) == true } ?? false
     }
-    private var disabled: Bool { workspace.busy || question.nonempty == nil || request != nil || answering }
+    private var disabled: Bool { fetching || workspace.busy || question.nonempty == nil || request != nil || answering }
 
     private var scope: Saved? { draft.record.goals.first.flatMap { workspace.state.current[$0] } }
 
@@ -52,7 +53,7 @@ struct ChatDraft: View {
                     }.id(drawing.id)
                 } else {
                     Page(maxWidth: 720) {
-                        if continuing {
+                        if continuing || draft.record.content.conversation?.origin != nil {
                             Label(MathLabel.plain(draft.record.title), systemImage: "bubble.left.and.bubble.right")
                                 .font(.headline).foregroundStyle(Theme.accent)
                         } else if let scope {
@@ -66,10 +67,19 @@ struct ChatDraft: View {
                         Text(continuing ? "Continue the conversation" : global ? "What needs doing in \(workspace.folder?.name ?? "this workspace")?" : "What would you like to understand?")
                             .font(.system(.title2, design: .serif, weight: .semibold))
                         Panel {
-                            if let excerpt {
-                                DisclosureGroup("Attached passage") {
-                                    MathText(excerpt)
-                                    Button("Remove passage", role: .destructive) { self.excerpt = nil; source = nil }
+                            if fetching {
+                                ProgressView("Opening reading")
+                            } else if let source {
+                                let detail = source.locator.nonempty.map { " · " + $0 } ?? ""
+                                if let excerpt {
+                                    DisclosureGroup("Attached passage" + detail) {
+                                        MathText(excerpt)
+                                        Button("Remove passage", role: .destructive) { self.excerpt = nil; self.source = nil }
+                                    }
+                                } else {
+                                    Label("Course reading" + detail, systemImage: "book")
+                                    Subtitle("No excerpt is available. Ask through your Mac or remove the reading to ask without it.")
+                                    Button("Remove reading") { self.source = nil }
                                 }
                             }
                             if let sketch, let page = sketch.record.content.note?.sketch {
@@ -141,7 +151,7 @@ struct ChatDraft: View {
                     direct = true
                 }
                 if let prefill = draft.prefill { question = prefill }
-                else if continuing, let last = draft.record.content.conversation?.turns.last, last.isSavedQuestion {
+                if draft.prefill == nil, continuing, let last = draft.record.content.conversation?.turns.last, last.isSavedQuestion {
                     mode = last.mode
                     question = last.question
                     source = last.passage
@@ -150,6 +160,14 @@ struct ChatDraft: View {
                         do { sketch = try await workspace.disk.exact(image) }
                         catch { failure = "The saved drawing is unavailable. Reattach it before sending." }
                     }
+                } else if let origin = draft.record.content.conversation?.origin, let step = origin.block,
+                          let chat = try? CourseDiscussion(goal: origin.record, step: step, in: workspace.state),
+                          chat.record.id == draft.record.id, let passage = chat.passage {
+                    fetching = true
+                    defer { fetching = false }
+                    source = passage
+                    do { excerpt = try await workspace.disk.courseExcerpt(passage) }
+                    catch { failure = error.localizedDescription }
                 }
             }
             .toolbar(drawing == nil ? .visible : .hidden, for: .navigationBar)
@@ -202,7 +220,7 @@ struct ChatDraft: View {
                 Spacer()
                 Button(workspace.plan.limitReached ? "Try again" : "Send", systemImage: "arrow.up") { submit(send: true) }
                     .buttonStyle(ActionStyle(.primary)).keyboardShortcut(.return, modifiers: .command)
-                    .disabled(workspace.plan.choice == nil || workspace.plan.working)
+                    .disabled(workspace.plan.choice == nil || workspace.plan.working || (source != nil && excerpt == nil))
             }.disabled(disabled)
         } else if hosted {
             Subtitle("Uses Codex on \(workspace.link.name). " + (workspace.services?.review == true
@@ -242,7 +260,7 @@ struct ChatDraft: View {
             return
         }
         var record = previous?.record ?? draft.record
-        if previous == nil {
+        if previous == nil && record.content.conversation?.origin == nil {
             record.title = global ? "Workspace chat" : Dialogue.initialTitle(text)
             record.content = .conversation(Dialogue(workspace: global ? true : nil, mode: mode))
         }

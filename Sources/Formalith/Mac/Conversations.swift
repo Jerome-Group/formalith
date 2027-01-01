@@ -35,6 +35,32 @@ extension Desk {
         }
     }
 
+    func openCourseChat(_ goal: UUID, step: UUID) {
+        attempt {
+            try flush()
+            let discussion = try CourseDiscussion(goal: goal, step: step, in: state)
+            let saved = try discussion.existing ?? add(discussion.record, navigate: false)
+            panel = nil
+            visit(.item(saved.id), goal: goal)
+            let untouched = composer.isEmpty && attachment == nil && sketch == nil && drawing == nil &&
+                replyingTo == nil && retryOf == nil && extraContext.isEmpty && readAlong.isEmpty
+            if untouched, activity[saved.id] == nil {
+                if let passage = discussion.passage, !excludedContext.contains(passage.record), state.available(passage) {
+                    attachment = passage
+                }
+                if saved.record.content.conversation?.turns.isEmpty == true {
+                    mode = .teach
+                    composer = discussion.opening
+                }
+            }
+            if let ref = attachment, state.available(ref), !excludedContext.contains(ref.record),
+               state.current[ref.record]?.kind == .source {
+                openReference(ref)
+            }
+            focusAgent()
+        }
+    }
+
     func newChat(expanded: Bool = false) {
         attempt {
             try flush()

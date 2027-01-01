@@ -19,6 +19,7 @@ enum CLI {
     new sage TITLE [--template permutations|field|matrix|blank]
     new notebook TITLE [--template investigation|sequence|blank]
     new note TITLE [--template reading|concept|lemma|paper|counterexample|experiment|journal | --outline NOTE --revision HASH]
+    new goal TITLE --course | course-chat GOAL --step ID
     path GOAL --base HASH --readings JSON_ARRAY [--together] [--reason TEXT]
     Each reading has record and revision. Supply optional unit and page.
     readings SOURCE [--page N | --unit ID]

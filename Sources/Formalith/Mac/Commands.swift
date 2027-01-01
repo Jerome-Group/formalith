@@ -186,6 +186,11 @@ struct CommandService: Sendable {
             var record = try Record.make(kind: kind, title: args.argument(2), goal: goal, template: template,
                                          author: author ?? "", abstract: abstract ?? "", introduction: introduction ?? "")
             record.id = op
+            if args.values.contains("--course") {
+                guard var course = record.content.goal else { throw Problem.message("Use --course with a new goal.") }
+                course.kind = .course
+                record.content = .goal(course)
+            }
             if kind == .note {
                 let outline = choice ?? "blank"
                 guard let layout = NoteOutline(rawValue: outline) else { throw Problem.message("Choose a known note template.") }
@@ -342,6 +347,12 @@ struct CommandService: Sendable {
             var ref = try item().ref
             ref.revision = try args.required("revision")
             return try saved(library.dereference(ref).record, args.required("base"), "Restored")
+        case "course-chat":
+            let target = try item()
+            let step = try args.id(args.required("step"))
+            let discussion = try CourseDiscussion(goal: target.id, step: step, in: state)
+            if let chat = discussion.existing { return try .success(RecordSummary(chat, full: true)) }
+            return try saved(discussion.record)
         case "path":
             let target = try item()
             let base = try args.required("base")

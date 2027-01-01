@@ -239,6 +239,8 @@ extension Saved {
                 }
             } else if let question = record.content.conversation?.turns.first(where: { $0.id == block })?.question {
                 detail = question.clipped(56)
+            } else if let step = record.content.goal?.path.first(where: { $0.id == block }) {
+                detail = step.displayTitle
             } else if record.content.exercise != nil { detail = "Attempt" }
         } else if let unit = record.content.source?.units.first(where: { $0.id == ref.unit }) {
             detail = [detail, unit.title].compactMap { $0 }.joined(separator: " · ")

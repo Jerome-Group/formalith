@@ -156,17 +156,18 @@ struct GoalRoadmap: View {
     var full = false
     private var steps: ArraySlice<Milestone> {
         guard !full else { return goal.path[...] }
-        let index = goal.resumeStep.flatMap { step in goal.path.firstIndex { $0.id == step.id } } ?? goal.path.count
+        let index = item.resumeStep(in: desk.state).flatMap { step in goal.path.firstIndex { $0.id == step.id } } ?? goal.path.count
         let first = max(0, min(index - 1, goal.path.count - 4))
         return goal.path.dropFirst(first).prefix(4)
     }
 
     var body: some View {
+        let resume = item.resumeStep(in: desk.state)
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: full) {
                 HStack(alignment: .top, spacing: 0) {
                     ForEach(steps) { step in
-                        let current = step.id == goal.resumeStep?.id
+                        let current = step.id == resume?.id
                         let color = step.stage == .revisit ? Color.rust : current || step.stage == .done ? Color.jade : .secondary
                         Button {
                             desk.visit(.item(item.id), anchor: item.reference(block: step.id))
@@ -186,7 +187,7 @@ struct GoalRoadmap: View {
                         }.buttonStyle(.plain).help(step.title).id(step.id).accessibilityLabel(step.stage.rawValue + " · " + step.title)
                     }
                 }.padding(.vertical, 6)
-            }.onAppear { if let next = goal.resumeStep { proxy.scrollTo(next.id, anchor: .center) } }
+            }.onAppear { if let next = resume { proxy.scrollTo(next.id, anchor: .center) } }
         }
     }
 

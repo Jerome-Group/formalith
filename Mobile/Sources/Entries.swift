@@ -486,6 +486,10 @@ struct GoalReader: View {
                     LearningStepRow(step: milestone, number: steps.count > 1 ? index + 1 : nil,
                                     showsStage: !allNext, showsReason: introduction == nil,
                                     sharedBook: common != nil, exercises: practice.at(milestone.source))
+                    if goal.kind == .course, workspace.state.current[saved.id]?.revision == saved.revision {
+                        CourseChatLink(item: saved, step: milestone)
+                            .buttonStyle(ActionStyle()).font(.subheadline.weight(.medium))
+                    }
                     if let readings = milestone.companions, !readings.isEmpty {
                         Subtitle("Read alongside")
                         ForEach(readings, id: \.self) { ReferenceLink(reference: $0) }
@@ -693,6 +697,30 @@ struct SourceMetadata: View {
                 Link("Publication link", destination: url)
             }
             if source.abstract.nonempty != nil { Divider(); MathText(source.abstract) }
+        }
+    }
+}
+
+struct CourseChatLink: View {
+    @Environment(MobileWorkspace.self) private var workspace
+    @Environment(ReadingPath.self) private var path
+    let item: Saved
+    let step: Milestone
+
+    var body: some View {
+        if let discussion = try? CourseDiscussion(goal: item.id, step: step.id, in: workspace.state) {
+            if let chat = discussion.existing, chat.record.content.conversation?.turns.isEmpty == false {
+                NavigationLink(value: Destination.record(chat.id)) {
+                    Text(discussion.buttonTitle)
+                }.accessibilityHint("Open the discussion for " + step.title)
+            } else {
+                Button(discussion.buttonTitle) {
+                    path.newConversation = RecordDraft(record: discussion.record, base: discussion.existing?.revision,
+                                                       prefill: discussion.opening)
+                }.accessibilityHint("Prepare a question about " + step.title)
+            }
+        } else {
+            NavigationLink(value: Destination.record(item.id)) { Text("Review course") }
         }
     }
 }

@@ -31,8 +31,12 @@ extension MobileDisk {
             abstract: "Two short pages on group actions, orbits, and stabilizers.", provenance: "Built-in sample", pages: 2, units: units
         )), subjects: [groups.id]))
         let reference = paper.reference(page: 2, unit: units[1].id, quote: "An orbit has one point for each left coset of the stabilizer.")
+        var kind = Goal.Kind.study
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--formalith-course") { kind = .course }
+        #endif
         let goal = try store.save(Record(title: "Understand orbit–stabilizer", content: .goal(Goal(
-            objective: "Explain why the orbit of $x$ has one point for each coset of its stabilizer.",
+            kind: kind, objective: "Explain why the orbit of $x$ has one point for each coset of its stabilizer.",
             notation: "$G_x$ denotes the subgroup of elements fixing $x$.",
             questions: "How does the counting argument change when the group is infinite?",
             progress: "Identified the fibers of the orbit map.",

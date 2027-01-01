@@ -643,6 +643,21 @@ final class WorkspaceAgentTests: XCTestCase {
         XCTAssertFalse(plan.outline(includeReferences: false).contains(first.id.uuidString))
     }
 
+    func testAgentCanPrepareCourseChatsWithoutStartingLessons() async throws {
+        let fields = ["goal": "Symmetry", "objective": "Count orbits", "steps": "Lecture 1\nTutorial 1", "kind": "Course"]
+        let tools = try toolset()
+        let result = try await call(tools, "organize_study", fields)
+        XCTAssertTrue(result.success, result.text)
+        let state = try library.read()
+        let goal = try XCTUnwrap(state.records(.goal).first)
+        XCTAssertEqual(goal.record.content.goal?.kind, .course)
+        let steps = try XCTUnwrap(goal.record.content.goal?.path)
+        XCTAssertEqual(steps.count, 2)
+        XCTAssertTrue(state.records(.conversation).isEmpty)
+        XCTAssertNotEqual(try CourseDiscussion(goal: goal.id, step: steps[0].id, in: state).record.id,
+                          try CourseDiscussion(goal: goal.id, step: steps[1].id, in: state).record.id)
+    }
+
     func testUnsourcedNumberedStepsAreNotReferencesToAnImaginaryPDF() async throws {
         let tools = try toolset()
         let setup = try await call(tools, "organize_study", ["goal": "Lines", "steps": "1 | Count vectors\n2 | Divide into lines",

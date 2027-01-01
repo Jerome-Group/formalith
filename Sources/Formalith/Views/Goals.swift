@@ -72,7 +72,7 @@ struct GoalPage: View {
             } else {
                 MathPaper(goal.objective, size: 16, reading: true)
             }
-            if let first = goal.resumeStep {
+            if let first = item.resumeStep(in: desk.state) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(first.stage.rawValue).subhead()
                     Text(mathLabel: first.title).serif(19)
@@ -80,7 +80,7 @@ struct GoalPage: View {
                     HStack {
                         if let source = first.source { ReferenceButton(ref: source, title: "Read") }
                         Spacer()
-                        Button("Teach me") { start(first) }
+                        teach(first)
                         Button("View path") { section = "Path" }
                     }
                     exercises(ReadingExercises(desk.state, goal: item.id).at(first.source))
@@ -137,6 +137,7 @@ struct GoalPage: View {
             Picker("Goal type", selection: $goal.kind) {
                 ForEach(Goal.Kind.allCases, id: \.self) { Text($0.rawValue) }
             }
+            if goal.kind == .course { Text("Give each lecture, tutorial or past paper one step. Its questions and follow-ups stay in one chat.").foregroundStyle(.secondary) }
             RecordPicker(label: "Part of", entries: desk.state.records(.goal).filter { !desk.state.ancestry($0.id).contains(item.id) }, selection: $goal.parent)
             RecordPicker(label: "Main reference", entries: sources, selection: $goal.primarySource)
             HStack {
@@ -235,7 +236,7 @@ struct GoalPage: View {
                         if let ref = step.source { ReferenceButton(ref: ref, title: shared == nil ? nil : "Read") }
                         if step.author != "You" { Badge(step.author, .lake) }
                         Spacer()
-                        Button("Teach me") { start(step) }
+                        teach(step)
                     }
                     exercises(practice.at(step.source))
                     ForEach(step.companions ?? [], id: \.self) { reading in
@@ -266,6 +267,14 @@ struct GoalPage: View {
                 desk.inspector = .chat
                 desk.inspect = true
             }.buttonStyle(.link)
+        }
+    }
+
+    @ViewBuilder private func teach(_ step: Milestone) -> some View {
+        if goal.kind == .course {
+            CourseChatButton(item: item, step: step)
+        } else {
+            Button("Teach me") { start(step) }
         }
     }
 
@@ -407,5 +416,21 @@ struct SubjectPage: View {
             defer { loading = false }
             catalog = try await MSCCatalog.load()
         }
+    }
+}
+
+struct CourseChatButton: View {
+    @EnvironmentObject private var desk: Desk
+    let item: Saved
+    let step: Milestone
+
+    var body: some View {
+        let chat = try? CourseDiscussion(goal: item.id, step: step.id, in: desk.state)
+        Button {
+            desk.openCourseChat(item.id, step: step.id)
+        } label: {
+            Label(chat?.buttonTitle ?? "Course chat", systemImage: "bubble.left.and.text.bubble.right")
+        }
+        .help("Keep the reading and follow-up questions for \(step.title) together.")
     }
 }
