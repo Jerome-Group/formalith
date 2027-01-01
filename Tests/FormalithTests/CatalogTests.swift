@@ -420,6 +420,8 @@ final class CatalogTests: XCTestCase {
         var single = question
         single.companions = []
         XCTAssertTrue(single.guidance(goal: nil, offered: []).contains("at most 1 topic heading"))
+        single.selection?.region = nil
+        XCTAssertTrue(single.guidance(goal: nil, offered: []).contains("Group a text reading"))
         single.text = "Only a hint, please."
         XCTAssertFalse(single.guidance(goal: nil, offered: []).contains("topic heading"))
         single.mode = .proof
