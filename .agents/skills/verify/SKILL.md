@@ -79,7 +79,7 @@ Check a sheet with several attempts on the same page. Compare a focused unit, a 
 
 For study context, run `swift test --filter 'GuidanceTests|RoutingTests'`. Compare a late selected page with a whole-plan request. Verify the nearby step, explicitly attached material, study preferences, exclusions and tool choices.
 
-For PDF lookups, run `swift test --filter 'WorkspaceAgentTests|GuidanceTests'`. Compare the page and edition of each batch citation. Skip a permission prompt between two authorized pages and check that the batch returns no text or citations.
+For tutor lookups, run `FORMALITH_TEST_SEARCH="$PWD/dist/Formalith.app/Contents/MacOS/formalith-search" swift test --filter 'WorkspaceAgentTests|GuidanceTests'` after building. Check that the invalid query still fails in the search field and recovers through the tutor. Reopen a result by key and check its scope. Compare the page and edition of each batch citation. Skip a permission prompt between two authorized pages and check that the batch returns no text or citations.
 
 For scanned readings, run `swift test --filter CatalogTests` and the Scanned readings journey. Confirm that image-only pages are recognized in a batch and a saved transcript stays labelled separately from the page image.
 

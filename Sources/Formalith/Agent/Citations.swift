@@ -26,6 +26,14 @@ struct CitationIndex {
         if !entries.contains(where: { $0.ref == ref }) { entries.append(entry) }
     }
 
+    func issuedPassage(_ token: String) throws -> Reference {
+        guard let key = token.wholeMatch(of: #/\[\[([RT]\d{1,4})\]\]/#),
+              let entry = keys[String(key.1)] else {
+            throw Problem.message("Use an issued [[R1]] or [[T1]] key without a suffix, or search_workspace by title.")
+        }
+        return entry.ref
+    }
+
     func exact(_ token: String) throws -> Reference {
         var lookup = self
         guard token.hasPrefix("[["), token.hasSuffix("]]"),
