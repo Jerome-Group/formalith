@@ -5,7 +5,16 @@ struct DiscussionHistory {
     let focused: [Int]
     let recent: [Int]
 
-    init(_ turns: [Turn], question: String, source: UUID? = nil, eligible: (Turn) -> Bool) {
+    static func comparesSolutions(_ question: String) -> Bool {
+        let text = question.lowercased()
+        guard !text.contains(#/\b(?:(?:whole|entire|full|complete) (?:paper|document|exam|answer key|solutions?|worksheet)|all (?:the )?(?:questions|problems|pages))\b/#) else { return false }
+        return text.contains(#/\b(?:solutions?|answer key|mark(?:ing)? scheme)\b/#) &&
+               text.contains(#/\b(?:earlier|previous|prior|our work|walkthroughs?|in this chat)\b/#) &&
+               text.contains(#/\b(?:check|compare|comparing|verify|review|reconcile|against)\b/#)
+    }
+
+    init(_ turns: [Turn], question: String, source: UUID? = nil, problemsOnPages: Set<Int> = [],
+         eligible: (Turn) -> Bool) {
         let prompt = question.lowercased()
         var problems = Set<Int>()
         var pages = Set<Int>()
@@ -29,12 +38,16 @@ struct DiscussionHistory {
             if found.count < 6 && !found.contains(first) { found.append(first) }
             pages.removeAll()
         }
+        let compare = Self.comparesSolutions(question)
+        let fromPages = compare && problems.isEmpty && pages.isEmpty && found.isEmpty && !problemsOnPages.isEmpty
+        if fromPages { problems = problemsOnPages }
         for i in turns.indices.reversed() {
             if (pages.isEmpty && problems.isEmpty) || found.count == 6 { break }
             let turn = turns[i]
             guard eligible(turn) else { continue }
             var matched = false
-            if !problems.isEmpty, let n = turn.problemNumber, problems.remove(n) != nil { matched = true }
+            if !problems.isEmpty, let n = turn.problemNumber,
+               !(compare && Self.comparesSolutions(turn.question)), problems.remove(n) != nil { matched = true }
             if !pages.isEmpty {
                 for ref in [turn.passage].compactMap({ $0 }) + (turn.companions ?? []) {
                     guard source == nil || ref.record == source else { continue }
@@ -44,7 +57,8 @@ struct DiscussionHistory {
             if matched && !found.contains(i) { found.append(i) }
         }
         focused = found
-        recent = turns.indices.suffix(12).reversed().filter { !found.contains($0) && eligible(turns[$0]) }
+        let others = turns.indices.suffix(12).reversed().filter { !found.contains($0) && eligible(turns[$0]) }
+        recent = fromPages && problems.isEmpty ? [] : others
     }
 
     private static func numbers(_ phrase: Substring) -> Set<Int> {

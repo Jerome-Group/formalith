@@ -12,10 +12,49 @@ extension Turn {
 }
 
 extension ContextManifest {
-    func discussion(_ previous: Saved?, index: inout CitationIndex, question: String = "") -> String {
+    func problemHeadings(for request: String, after turns: [Turn], text: (Int) -> String?) -> Set<Int> {
+        let blocked = excluded ?? []
+        guard DiscussionHistory.comparesSolutions(request), let selection, !blocked.contains(selection.record),
+              let assigned = ReadingRange(images: [selection] + (companions ?? [])) else { return [] }
+
+        func headings(_ page: Int) -> [Int] {
+            guard let content = text(page) else { return [] }
+            return content.prefix(32_000).matches(of: #/(?im)^[ \t]*(?:problem|question|exercise)[ \t]+#?(\d{1,4})\b(?!\.\d)/#)
+                .prefix(8).compactMap { Int($0.1) }.filter { $0 > 0 }
+        }
+        let first = headings(assigned.pages.lowerBound)
+        var numbers = Set(first)
+        // A continuation may start with "(b)". Inspect just the last previously
+        // supplied page, only if it directly precedes this run in the same edition.
+        if first.isEmpty, let previous = turns.last, previous.status == .finished, !previous.intersects(blocked),
+           let last = previous.readings.last, let page = last.page, page == assigned.pages.lowerBound - 1,
+           last.record == selection.record, last.revision == selection.revision, last.unit == selection.unit,
+           last.sourceDigest == selection.sourceDigest, ReadingRange(images: previous.readings) != nil,
+           let number = headings(page).last {
+            numbers.insert(number)
+        }
+        for page in assigned.pages.dropFirst() { numbers.formUnion(headings(page)) }
+        return numbers.count <= 6 ? numbers : []
+    }
+
+    func discussion(_ previous: Saved?, index: inout CitationIndex, question: String = "",
+                    library: Library? = nil) -> String {
+        var reader: SourceReader?
+        let problems = problemHeadings(for: question, after: previous?.record.content.conversation?.turns ?? []) { page in
+            if reader == nil, let library, let selection,
+               let source = try? library.dereference(selection).record.content.source {
+                reader = try? SourceReader(library: library, source: source)
+            }
+            return try? reader?.text(page: page)
+        }
+        return discussion(previous, index: &index, question: question, problemsOnPages: problems)
+    }
+
+    func discussion(_ previous: Saved?, index: inout CitationIndex, question: String,
+                    problemsOnPages: Set<Int>) -> String {
         guard let previous, let chat = previous.record.content.conversation else { return "" }
         let turns = chat.turns
-        let history = DiscussionHistory(turns, question: question, source: selection?.record) {
+        let history = DiscussionHistory(turns, question: question, source: selection?.record, problemsOnPages: problemsOnPages) {
             ($0.status == .finished || $0.status == .stale) && !$0.answer.isEmpty && !$0.intersects(excluded ?? [])
         }
         var remaining = 10_000

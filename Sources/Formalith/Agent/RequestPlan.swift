@@ -125,9 +125,13 @@ extension Question {
             if selection?.region != nil {
                 lines.append("Each image follows its caption. Inspect the diagram and writing directly and cite that caption’s key. Reread only unclear pages. Group missing pages of the same PDF in one read_passage call.")
             }
+            let assigned = [selection].compactMap { $0 } + companions.filter { !excluded.contains($0.record) }
+            let range = ReadingRange(images: assigned)
+            if let range, DiscussionHistory.comparesSolutions(text) {
+                lines.append("Compare only the parts on \(range.label) with their earlier answers. ‘Each part’ means each visible part. Do not fetch the rest of the paper or discuss unrelated answers unless explicitly asked. Flag any missing comparison for these parts.")
+            }
             if mode == .teach, let selection, !text.asksForHint {
-                let assigned = [selection] + companions.filter { !excluded.contains($0.record) }
-                if let range = ReadingRange(images: assigned) {
+                if let range {
                     lines.append("Assigned reading: \(range.label). For ‘these pages’, teach only this range and stop after PDF page \(range.pages.upperBound). A chapter or section name identifies the reading. Do not fetch or explain neighboring pages unless the learner asks for them.")
                 }
                 if selection.region != nil {

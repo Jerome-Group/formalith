@@ -81,6 +81,83 @@ final class DiscussionHistoryTests: XCTestCase {
         XCTAssertFalse(latest.contains("Method 1."))
     }
 
+    func testSolutionHeadingsChooseTheOriginalWorkWithinTheSameHistoryBudget() throws {
+        var turns = numbered(12)
+        for index in turns.indices {
+            turns[index].answer = String(repeating: "a", count: 1_300) + " critical line \(index + 1) " +
+                                 String(repeating: "b", count: 1_300)
+        }
+        let prompt = "Check each part of the issued solution against our earlier walkthrough."
+        turns += [Turn(mode: .discuss, question: "Check the solution for problem 2 against our earlier work.",
+                       answer: padding, status: .finished)]
+        let chat = Saved(record: Record(title: "Midterm", content: .conversation(Dialogue(turns: turns))),
+                         revision: "exam", date: .now, author: "You")
+        let manifest = ContextManifest(workspace: UUID(), goal: nil)
+        var index = CitationIndex()
+        let body = manifest.discussion(chat, index: &index, question: prompt, problemsOnPages: [2, 3])
+        XCTAssertLessThanOrEqual(body.utf8.count, 10_000)
+        XCTAssertTrue(body.contains("critical line 2 "))
+        XCTAssertTrue(body.contains("critical line 3 "))
+        XCTAssertFalse(body.contains("critical line 11 "))
+        XCTAssertFalse(body.contains("problem 12."))
+        XCTAssertEqual(body.matches(of: #/\[\[H\d+\]\]/#).count, 2)
+        let whole = DiscussionHistory(turns, question: "Compare the entire answer key with our earlier work.",
+                                      problemsOnPages: [2, 3]) { _ in true }
+        XCTAssertTrue(whole.focused.isEmpty)
+        XCTAssertTrue(whole.recent.contains(11))
+        XCTAssertTrue(try body.matches(of: #/\[\[H\d+\]\]/#).contains {
+            try index.exact(String($0.0)).block == turns[1].id
+        })
+        let explicit = DiscussionHistory(turns, question: "Check problem 7 against our earlier solution.",
+                                         problemsOnPages: [2, 3]) { _ in true }
+        XCTAssertEqual(explicit.focused, [6])
+        let unrequested = DiscussionHistory(turns, question: "Teach this next page.", problemsOnPages: [2, 3]) { _ in true }
+        XCTAssertTrue(unrequested.focused.isEmpty)
+        let excluded = DiscussionHistory(turns, question: prompt, problemsOnPages: [2, 3]) { $0.id != turns[1].id }
+        XCTAssertEqual(excluded.focused, [2])
+    }
+
+    func testAContinuedSolutionOnlyUsesAlreadyAttachedHeadingsFromTheSameEdition() throws {
+        let full = SelectionRegion(x: 0, y: 0, width: 1, height: 1, snapshot: "seen")
+        func page(_ n: Int) -> Reference { Reference(record: paper, revision: "one", page: n, region: full) }
+        let previous = Turn(mode: .discuss, question: "Read the solutions.", answer: "Previous text.",
+                            passage: page(4), companions: [page(5)], status: .finished)
+        let prompt = "Check the issued solutions against our earlier walkthrough."
+        var manifest = ContextManifest(workspace: UUID(), goal: nil, selection: page(6), companions: [page(7), page(8)])
+        var read = Set<Int>()
+        func selected(_ prior: Turn, _ question: String = "Check the issued solutions against our earlier walkthrough.") -> Set<Int> {
+            read = []
+            return manifest.problemHeadings(for: question, after: [prior]) { number in
+                read.insert(number)
+                return [4: "QUESTION 1", 5: "PROBLEM 2\nPoint value", 6: "(b) Continued", 7: "See Problem 99 here.",
+                        8: "Question 3 (10 marks)\nExercise 1.4\n4. Incorrect bounds"][number]
+            }
+        }
+        XCTAssertEqual(selected(previous, prompt), [2, 3])
+        XCTAssertEqual(read, [5, 6, 7, 8])
+        var other = previous
+        other.passage?.revision = "older"
+        other.companions?[0].revision = "older"
+        XCTAssertEqual(selected(other), [3])
+        XCTAssertFalse(read.contains(5))
+        other = previous
+        other.status = .cancelled
+        XCTAssertEqual(selected(other), [3])
+        XCTAssertEqual(manifest.problemHeadings(for: prompt, after: [previous, other]) { $0 == 5 ? "QUESTION 2" : nil }, [])
+        other = previous
+        other.passage?.region?.height = 0.5
+        XCTAssertEqual(selected(other), [3])
+        XCTAssertEqual(selected(previous, "Read the new pages."), [])
+        XCTAssertTrue(read.isEmpty)
+        manifest.excluded = [paper]
+        XCTAssertEqual(selected(previous), [])
+        XCTAssertTrue(read.isEmpty)
+        manifest.excluded = nil
+        manifest.selection?.region?.width = 0.5
+        XCTAssertEqual(selected(previous), [])
+        XCTAssertTrue(read.isEmpty)
+    }
+
     func testEarlierDirectionPointsToItsOwnExchangeEvenWhenTheWorksheetNumbersRepeat() throws {
         var turns = numbered(30)
         turns[1].question = "Problem 8 is unclear."
