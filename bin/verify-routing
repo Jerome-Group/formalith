@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Live, opt-in Codex checks using one synthetic workspace per question."""
+"""Live, opt-in Codex checks using isolated questions or multi-turn study sessions."""
 import argparse
 import base64
 import json
@@ -63,10 +63,10 @@ class Trial:
         check(result.returncode == 0, f"{args[:2]} {result.stderr[:500]}")
         return json.loads(result.stdout)
 
-    def seed(self):
+    def seed(self, goal="Multiplication on cosets", title=SOURCE, text=TEXT):
         self.call("init")
-        self.goal = self.call("new", "goal", "Multiplication on cosets")["id"]
-        self.source = self.call("new", "note", SOURCE, "--goal", self.goal, "--text", TEXT)["id"]
+        self.goal = self.call("new", "goal", goal)["id"]
+        self.source = self.call("new", "note", title, "--goal", self.goal, "--text", text)["id"]
         note = self.call("show", self.source)
         self.block = content(note, "note")["blocks"][0]["id"]
         self.revision = note["revision"]
@@ -180,6 +180,34 @@ print("Pages \(pages.count), internal links \(links.count)")
         check(inspection.returncode == 0, "Check PDF text, references and destinations. " + inspection.stderr[:180])
         (self.folder / "pdf.txt").write_text(inspection.stdout)
 
+    def check_route(self, turn, trace):
+        check(turn["status"] == "finished", "Incomplete turn")
+        check(trace["profile"].lower() == self.profile, "Profile missing")
+        check(trace["execution"]["model"] == self.model == turn["usage"]["model"], "Unexpected provider model")
+        check(trace["execution"]["effort"] == turn["usage"]["effort"] == self.effort, "Unexpected reasoning effort")
+        check(turn["usage"]["route"] == "subscription", "Unexpected billing route")
+
+    def study(self, session):
+        self.seed(session["subject"], "Selected results", session["source"])
+        started = time.monotonic()
+        for number, (mode, text) in enumerate(session["steps"], 1):
+            self.mode, self.text = mode, text
+            turn = self.run()
+            write(self.folder / f"turn-{number}.json", turn)
+            self.check_route(turn, self.call("trace", self.chat, turn["id"]))
+            report = self.call("usage")
+            write(self.folder / "usage.json", report)
+            metrics = report["workspace"]
+            check(not report["api"]["requests"] and metrics["requests"] == number, "Unexpected or missing request")
+            check(not metrics["unpriced"] and not metrics["incomplete"], "Incomplete usage")
+            print(self.profile, session["subject"], number, metrics["equivalentUSD"], flush=True)
+        rows = [self.call("show", row["id"]) for row in self.call("list")]
+        notes = [row for row in rows if row["kind"] == "note" and row["id"] != self.source
+                 and not content(row, "note").get("sessionRecord")]
+        write(self.folder / "notes.json", notes)
+        return dict(profile=self.profile, subject=session["subject"], model=self.model, effort=self.effort,
+                    seconds=round(time.monotonic() - started, 2), notes=len(notes), **metrics)
+
     def verify(self, turn):
         report = self.call("usage")
         metrics = report["workspace"]
@@ -190,10 +218,7 @@ print("Pages \(pages.count), internal links \(links.count)")
         write(self.folder / "records.json", rows)
         write(self.folder / "usage.json", report)
         write(self.folder / "route.json", {k: trace.get(k) for k in ("profile", "chore", "requested")})
-        check(turn["status"] == "finished", "Incomplete turn")
-        check(trace["profile"].lower() == self.profile, "Profile missing")
-        check(trace["execution"]["model"] == self.model == turn["usage"]["model"], "Unexpected provider model")
-        check(trace["execution"]["effort"] == turn["usage"]["effort"] == self.effort, "Unexpected reasoning effort")
+        self.check_route(turn, trace)
         check(report["api"]["requests"] == 0 and all(x["route"] == "subscription" for x in entries), "Unexpected billing route")
         check(len(entries) == metrics["requests"] == 1 + int("suggestionUsage" in turn), "Missing or repeated usage")
         check(not metrics["unpriced"] and metrics["total"] > 0 and metrics["equivalentUSD"] > 0, "Usage or price missing")
@@ -248,14 +273,29 @@ def main():
     parser.add_argument("--typeset", action="store_true", help="After checking for unwanted builds, compile the synthetic paper and inspect its PDF links")
     parser.add_argument("--refine", action="store_true", help="Include an optional, metered Luna follow-up")
     parser.add_argument("--profiles", choices=MODELS, nargs="+", default=["light"])
-    parser.add_argument("--cases", choices=CASES, nargs="+", default=list(CASES))
+    runs = parser.add_mutually_exclusive_group()
+    runs.add_argument("--cases", choices=CASES, nargs="+", default=list(CASES))
+    runs.add_argument("--sessions", action="store_true", help="Measure two six-turn study sessions per profile")
     args = parser.parse_args()
     if not args.live:
         parser.error("This check uses Codex quota. Pass --live to opt in.")
+    if args.sessions and (args.desktop or args.refine or args.typeset):
+        parser.error("Session measurements use the CLI, local suggestions and no paper build.")
     os.umask(0o077)
     args.evidence = args.evidence.absolute()
     args.evidence.mkdir(parents=True, exist_ok=False)
     results = []
+    if args.sessions:
+        sessions = json.loads((Path(__file__).resolve().parents[1] / "Verification/StudySessions.json").read_text())
+        for profile in args.profiles:
+            for index, session in enumerate(sessions, 1):
+                folder = args.evidence / f"{profile}-{index}"
+                folder.mkdir()
+                with tempfile.TemporaryDirectory(prefix="formalith-study-") as tmp:
+                    trial = Trial(args, profile, "lesson", Path(tmp) / "Study", folder)
+                    results.append(trial.study(session))
+                    write(args.evidence / "results.json", results)
+        return
     for profile in args.profiles:
         for case in args.cases:
             folder = args.evidence / f"{profile}-{case}"
