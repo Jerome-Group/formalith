@@ -31,13 +31,15 @@ extension Saved {
 }
 
 enum PassageSearch {
+    enum Intent { case strict, tutor }
+
     private struct Batch: Codable {
         var schema = 2
         let workspace: UUID
         var passages: [Passage] = []
     }
 
-    static func run(_ query: String, library: Library, entries: [Saved], literal: Bool,
+    static func run(_ query: String, library: Library, entries: [Saved], literal: Bool, intent: Intent = .strict,
                     pending: Int = 0, progress: @Sendable (String) -> Void = { _ in },
                     partial: (@Sendable (SearchResults) -> Void)? = nil) throws -> SearchResults {
         var result = SearchResults(query: query, engine: literal ? "Literal scan" : "Tantivy")
@@ -54,7 +56,7 @@ enum PassageSearch {
                     guard let url = Device.search else { throw Problem.message("Passage search is unavailable. Reinstall the helper or try a literal scan.") }
                     let helper = SearchHelper(url: url, cache: folder.appendingPathComponent("search-v1"))
                     let batch = try collect(batch, entries: entries, library: library, folder: folder, result: &result)
-                    try ranked(batch, entries: entries, helper: helper, result: &result, progress: progress, partial: partial)
+                    try ranked(batch, entries: entries, helper: helper, intent: intent, result: &result, progress: progress, partial: partial)
                 }
             }
             if !result.unavailable.isEmpty { result.coverage = .partial }
@@ -68,7 +70,7 @@ enum PassageSearch {
         }
     }
 
-    private static func ranked(_ batch: Batch, entries: [Saved], helper: SearchHelper, result: inout SearchResults,
+    private static func ranked(_ batch: Batch, entries: [Saved], helper: SearchHelper, intent: Intent, result: inout SearchResults,
                                progress: @Sendable (String) -> Void, partial: (@Sendable (SearchResults) -> Void)?) throws {
         try Task.checkCancellation()
         let bytes = try Codec.encode(batch)
@@ -98,7 +100,30 @@ enum PassageSearch {
                     }
                 }
                 progress("Searching saved passages")
-                let response = try helper.execute("query", generation: hash, input: result.query.utf8Data)
+                let response: SearchHelper.Response
+                do {
+                    response = try helper.execute("query", generation: hash, input: result.query.utf8Data)
+                } catch SearchHelper.Failure.syntax where intent == .tutor {
+                    let query = result.query
+                    result.generation = hash
+                    result.passages = []
+                    for row in batch.passages {
+                        try Task.checkCancellation()
+                        guard row.text.contains(query) || row.title.contains(query) else { continue }
+                        result.passages.append(snippet(row, query: query))
+                        if result.passages.count == 100 { break }
+                    }
+                    if !result.passages.isEmpty {
+                        result.engine = "Exact text"
+                        return
+                    }
+                    let terms = query.split { !$0.isLetter && !$0.isNumber }
+                    guard !terms.isEmpty, terms.count <= 64 else { return }
+                    let words = terms.map { "\"\($0)\"" }.joined(separator: " ")
+                    guard words.utf8.count <= 8192 else { return }
+                    result.engine = "All words"
+                    response = try helper.execute("query", generation: hash, input: words.utf8Data)
+                }
                 guard response.count == batch.passages.count else { throw Problem.message("Incomplete search reply.") }
                 try? manager.setAttributes([.modificationDate: Date()], ofItemAtPath: location.path)
                 result.generation = hash

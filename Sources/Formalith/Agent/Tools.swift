@@ -89,7 +89,7 @@ actor WorkspaceTools {
             tool("change_setting", "Offer a global setting change for approval. Only for an explicit request about this preference.",
                  ["key": "Exact key in setting_catalog", "value": "Exact new value, no units", "why": why]),
             tool("read_passage", "Read a project file, note block or missing PDF text. Group pages of one PDF in a single call. Each page gets its own citation.",
-                 ["record": id, "page": "1-based PDF page or up to six pages, e.g. 3-5,9", "file": "relative filename", "block": "block UUID", "revision": "Exact selected revision when consulting a historical reading", "why": why],
+                 ["record": "Issued key like [[R1]] or [[T2]] to reopen that passage, or record UUID", "page": "1-based PDF page or up to six pages, e.g. 3-5,9", "file": "relative filename", "block": "block UUID", "revision": "Exact selected revision when consulting a historical reading", "why": why],
                  optional: ["page", "file", "block", "revision"]),
             tool("search_workspace", "Find cited passages in authorized records by words or an exact symbol.",
                  ["query": "Phrase", "literal": "yes for exact mathematical notation"], optional: ["literal"]),
@@ -216,6 +216,22 @@ actor WorkspaceTools {
         return item
     }
 
+    private func passageArguments(_ input: ProviderJSON) throws -> ProviderJSON {
+        guard case .object(var fields) = input, let token = input["record"].string,
+              token.hasPrefix("[[") else { return input }
+        let ref = try citations.issuedPassage(token)
+        fields["record"] = .string(ref.record.uuidString)
+        for (key, value) in [("revision", ref.revision), ("block", ref.block?.uuidString), ("file", ref.file)] {
+            guard let value else { continue }
+            if let requested = input[key].string, requested != value {
+                throw Problem.message("That field differs from the cited passage. Reuse its key alone.")
+            }
+            fields[key] = .string(value)
+        }
+        if let page = ref.page, input["page"] == .null { fields["page"] = .integer(Int64(page)) }
+        return .object(fields)
+    }
+
     private func readPages(_ pages: [Int], from item: Saved) throws -> String {
         guard let source = item.record.content.source, source.isPDF,
               pages.allSatisfy({ $0 <= source.pages }) else {
@@ -237,7 +253,8 @@ actor WorkspaceTools {
         return "\(item.title.clipped(180)) · \(item.id) @ \(item.revision)\n" + rows.joined(separator: "\n\n")
     }
 
-    private func execute(_ tool: String, _ arguments: ProviderJSON) async throws -> String {
+    private func execute(_ tool: String, _ input: ProviderJSON) async throws -> String {
+        let arguments = try tool == "read_passage" ? passageArguments(input) : input
         let value = arguments.requiredValue
         func id(_ name: String = "record") throws -> UUID { try arguments.recordID(name) }
         let reason = arguments["why"].string?.nonempty ?? "Requested for this turn."
@@ -277,6 +294,16 @@ actor WorkspaceTools {
                 }
                 content = note.blocks.filter { arguments["block"].string == nil || arguments["block"].string?.uppercased() == $0.id.uuidString }
                     .map { "\($0.id) · \($0.role.rawValue)\n\($0.text)" }.joined(separator: "\n\n")
+            case .conversation(let chat) where arguments["block"].string != nil:
+                let key = try id("block")
+                guard let turn = chat.turns.first(where: { $0.id == key }) else { throw Problem.message("Choose an existing reply.") }
+                target = item.reference(block: key)
+                content = turn.question + "\n" + turn.answer
+            case .exercise(let exercise) where arguments["block"].string != nil:
+                let key = try id("block")
+                guard let attempt = exercise.attempts.first(where: { $0.id == key }) else { throw Problem.message("Choose an existing attempt.") }
+                target = item.reference(block: key)
+                content = attempt.summary + "\n" + attempt.feedback
             case .goal(let goal): content = goal.summaryWithPath
             default: content = item.record.text
             }
@@ -286,13 +313,22 @@ actor WorkspaceTools {
             let entries = try library.read().active.filter {
                 available($0.id) && $0.kind != .proposal && !$0.record.refers(to: context.excluded ?? []) && (options.access == .full || observed[$0.id] == $0.revision)
             }
-            let results = try PassageSearch.run(value("query"), library: library, entries: entries, literal: arguments["literal"].string == "yes")
+            let results = try PassageSearch.run(value("query"), library: library, entries: entries, literal: arguments["literal"].string == "yes", intent: .tutor)
             let byID = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
-            let rows = results.passages.prefix(10).compactMap { hit -> String? in
+            var rows = results.passages.prefix(10).compactMap { hit -> String? in
                 guard let item = byID[hit.reference.record] else { return nil }
                 observations[item.id] = item.revision
                 return cite(item, ref: hit.reference) + "\(hit.title) · \(item.id) @ \(item.revision) \(hit.reference.locator)\n\(hit.text)"
             }
+            if rows.isEmpty {
+                for ref in results.metadata.prefix(10) {
+                    guard let item = byID[ref.record] else { continue }
+                    observations[item.id] = item.revision
+                    rows.append(cite(item) + "\(item.title) · metadata match only")
+                }
+            }
+            if rows.isEmpty { rows.append("No matching passages in the available material. Try fewer terms.") }
+            else if results.engine == "All words" { rows.insert("Matched words. Check notation against the passage.", at: 0) }
             return (rows + results.unavailable.map { "Unavailable: " + $0 }).joined(separator: "\n\n")
         case "edit_text":
             let item = try await read(id(), reason: reason)

@@ -889,6 +889,89 @@ final class WorkspaceAgentTests: XCTestCase {
         return try library.save(Record(title: "Lecture", content: .source(book)))
     }
 
+    func testTutorRecoversAnInvalidQueryWithoutWeakeningTheSearchField() async throws {
+        guard let path = ProcessInfo.processInfo.environment["FORMALITH_TEST_SEARCH"] else {
+            throw XCTSkip("Set FORMALITH_TEST_SEARCH to the built search helper.")
+        }
+        UserDefaults.standard.register(defaults: ["tool.formalith-search": path])
+        let section = Block(text: "Expanded at (x + y")
+        let note = try library.save(Record(title: "Taylor", content: .note(Note(blocks: [section, Block(text: "Other private detail")]))))
+        let hidden = try library.save(Record(title: "Hidden", content: .note(Note(blocks: [Block(text: "Another (x + y")]))))
+        let syntax = "(x + y"
+        let strict = try PassageSearch.run(syntax, library: library, entries: [note], literal: false)
+        XCTAssertEqual(strict.coverage, .unavailable)
+        XCTAssertTrue(strict.message?.contains("syntax") == true, strict.message ?? "")
+        let tools = try toolset(ContextRequest(excluded: [hidden.id]))
+        let reply = try await call(tools, "search_workspace", ["query": syntax])
+        XCTAssertTrue(reply.text.contains("Expanded at"), reply.text)
+        XCTAssertFalse(reply.text.contains("Another"))
+        XCTAssertFalse(reply.text.contains("syntax"))
+        let excerpt = try await call(tools, "read_passage", ["record": "[[T1]]"])
+        XCTAssertTrue(excerpt.text.contains(section.text), excerpt.text)
+        XCTAssertFalse(excerpt.text.contains("Other private detail"))
+        let words = try await call(tools, "search_workspace", ["query": "Taylor: Expanded"])
+        XCTAssertTrue(words.text.contains(section.text), words.text)
+        XCTAssertFalse(words.text.contains("syntax"))
+        let none = try await call(tools, "search_workspace", ["query": "notatrace"])
+        XCTAssertTrue(none.text.contains("No matching"), none.text)
+    }
+
+    func testIssuedPageKeysRespectScopeEditionAndSelection() async throws {
+        let book = try pagedBook()
+        let request = ContextRequest(companions: [book.reference(page: 3)])
+        let manifest = try request.assemble(in: library, state: library.read())
+        let tools = WorkspaceTools(library: library, task: UUID(), context: manifest, mode: .teach, options: AgentOptions(), hooks: AgentHooks())
+        var index = CitationIndex()
+        index.add(book, at: book.reference(page: 3), key: "R3")
+        await tools.prepareCitations(index)
+        let page = try await call(tools, "read_passage", ["record": "[[R3]]"])
+        XCTAssertTrue(page.success, page.text.clipped(90))
+        XCTAssertTrue(page.text.contains("Line on 3"))
+        let pinned = try await call(tools, "read_passage", ["record": "[[T1]]"])
+        XCTAssertTrue(pinned.text.contains("Line on 3"), pinned.text.clipped(90))
+        for fields in [["record": "[[R3]]", "page": "2,3"], ["record": "[[R3]]", "revision": "other"],
+                       ["record": "[[T1:p2]]"], ["record": "[[T56]]"], ["record": "[[H1]]"]] {
+            let denied = try await call(tools, "read_passage", fields)
+            XCTAssertFalse(denied.success, denied.text.clipped(90))
+            XCTAssertFalse(denied.text.contains("Line on"))
+        }
+    }
+
+    func testMetadataMatchDoesNotInventAPassageOrFollowAChangedNote() async throws {
+        var record = Record(title: "Taylor", content: .note(Note(blocks: [Block(text: "First draft")])))
+        record.tags = ["Series"]
+        let note = try library.save(record)
+        let tools = try toolset()
+        let reply = try await call(tools, "search_workspace", ["query": "Series", "literal": "yes"])
+        XCTAssertTrue(reply.text.contains("metadata match only"), reply.text)
+        XCTAssertFalse(reply.text.contains("First draft"))
+        record.content = .note(Note(blocks: [Block(text: "Different draft")]))
+        try library.save(record, base: note.revision)
+        let stale = try await call(tools, "read_passage", ["record": "[[T1]]"])
+        XCTAssertFalse(stale.success)
+        XCTAssertFalse(stale.text.contains("Different draft"))
+    }
+
+    func testSearchPassageKeyReadsOnlyMatchingReply() async throws {
+        let first = Turn(mode: .discuss, question: "About pullbacks", answer: "Chosen answer", status: .finished)
+        let other = Turn(mode: .discuss, question: "Later", answer: "Unrelated answer", status: .finished)
+        let chat = try library.save(Record(title: "Geometry", content: .conversation(Dialogue(turns: [first, other]))))
+        let tools = try toolset()
+        let result = try await call(tools, "search_workspace", ["query": "pullbacks", "literal": "yes"])
+        XCTAssertTrue(result.text.contains("[[T1]]"))
+        let read = try await call(tools, "read_passage", ["record": "[[T1]]"])
+        XCTAssertTrue(read.text.contains(first.answer), read.text)
+        XCTAssertFalse(read.text.contains(other.answer))
+        let mismatch = try await call(tools, "read_passage", ["record": "[[T1]]", "block": other.id.uuidString])
+        XCTAssertFalse(mismatch.success)
+        let restricted = try toolset(ContextRequest(selection: chat.reference(block: first.id, quote: "Chosen")))
+        var index = CitationIndex()
+        index.add(chat, at: chat.reference(block: first.id), key: "R1")
+        await restricted.prepareCitations(index)
+        let part = try await call(restricted, "read_passage", ["record": "[[R1]]"])
+        XCTAssertEqual(part.text, "Chosen")
+    }
+
     func testPassagesShareOneReadAndKeepIndependentCitations() async throws {
         let book = try pagedBook()
         let tools = try toolset(ContextRequest(selection: book.reference(page: 1)))
