@@ -296,6 +296,101 @@ final class CourseDiscussionTests: XCTestCase {
         XCTAssertNil(desk.pendingCourseChat)
     }
 
+    private func assign(_ list: [CourseReading]) throws {
+        var updated = course.record
+        updated.content.goal?.path[0].assignments = list
+        course = try library.save(updated, base: course.revision)
+    }
+
+    private func discussionTurn(_ pages: ClosedRange<Int>, chat: UUID) -> Turn {
+        var region = SelectionRegion(x: 0, y: 0, width: 1, height: 1)
+        region.snapshot = String(repeating: "a", count: 64)
+        let refs = pages.map { paper.reference(page: $0, region: region) }
+        return Turn(mode: .teach, question: "Explain", answer: "Working", passage: refs[0],
+                    companions: Array(refs.dropFirst()), status: .finished, chatID: chat)
+    }
+
+    func testNextPagesStopAtTheAssignedBoundaryAndNeverJumpToAnotherSection() throws {
+        let saved = try library.save(discussion(0).record)
+        let first = CourseReading(title: "Lines", start: paper.reference(page: 1), through: 3, stopBefore: "1.1 Exercises")
+        let second = CourseReading(title: "Planes", start: paper.reference(page: 5), through: 6)
+        let turn = discussionTurn(1...2, chat: saved.id)
+        XCTAssertEqual(turn.nextPages(in: try library.read())?.pages, 3...4)
+        try assign([first, second])
+        let state = try library.read()
+        XCTAssertEqual(try discussion(0).record.id, saved.id)
+        let next = try XCTUnwrap(turn.nextPages(in: state))
+        XCTAssertEqual(next.pages, 3...3)
+        XCTAssertTrue(next.question.contains("stop before the heading “1.1 Exercises” on PDF page 3"))
+        let choices = ReadingRange.choices(from: paper.reference(page: 2), in: paper, within: .section(first))
+        XCTAssertEqual(choices.map(\.pages), [2...2, 2...3])
+        XCTAssertNil(choices.first?.stopBefore)
+        XCTAssertEqual(choices.last?.stopBefore, first.stopBefore)
+        XCTAssertNil(discussionTurn(2...3, chat: saved.id).nextPages(in: state))
+        XCTAssertNil(discussionTurn(4...4, chat: saved.id).nextPages(in: state))
+        XCTAssertEqual(discussionTurn(5...5, chat: saved.id).nextPages(in: state)?.pages, 6...6)
+        let other = try library.save(discussion(1).record)
+        XCTAssertEqual(discussionTurn(1...2, chat: other.id).nextPages(in: try library.read())?.pages, 3...4)
+        XCTAssertEqual(course.record.content.goal?.path[0].stage, .next)
+        XCTAssertNil(course.record.content.goal?.path[0].companions)
+        XCTAssertEqual(try discussion(0).reading.references, [steps[0].source!])
+        XCTAssertTrue(state.previousReadings(paper.reference(page: 3)).contains {
+            $0.document.record == course.id && $0.document.block == steps[0].id && $0.source.page == 3
+        })
+    }
+
+    func testSelectedPagesIncludeOnlyTheMatchingSectionAndDoNotAttachAReadingList() throws {
+        let lines = CourseReading(title: "Line equation", start: paper.reference(page: 1), through: 3)
+        let planes = CourseReading(title: "Plane equation", start: paper.reference(page: 4), through: 6)
+        try assign([lines, planes])
+        let question = ContextRequest(goal: course.id, selection: paper.reference(page: 2),
+                                      question: "Explain the notation", fullWorkspace: true)
+        let value = try question.assemble(in: library, state: library.read())
+        XCTAssertTrue(value.text.contains(lines.title))
+        XCTAssertFalse(value.text.contains(planes.title))
+        XCTAssertTrue(value.companions?.isEmpty ?? true)
+        XCTAssertFalse(course.record.content.goal!.outline(includeReferences: true, excluding: [paper.id]).contains(lines.title))
+        let index = try library.read().previousReadings(paper.ref)
+        XCTAssertEqual(index.filter { $0.document.block == steps[0].id }.count, 1)
+    }
+
+    func testReviewingTheSameBookUsesTheOpenLecturesOwnAssignment() throws {
+        let page = paper.reference(page: 2)
+        let lecture = CourseReading(title: "First pass", start: page, through: 6)
+        let review = CourseReading(title: "Exam revision", start: page, through: 3)
+        var updated = course.record
+        updated.content.goal?.path[0].assignments = [lecture]
+        updated.content.goal?.path[1].assignments = [review]
+        course = try library.save(updated, base: course.revision)
+        let saved = try library.save(discussion(1).record)
+        for full in [true, false] {
+            let request = ContextRequest(goal: course.id, selection: page, chat: saved.id,
+                                         question: "How do I apply this?", fullWorkspace: full)
+            let manifest = try request.assemble(in: library, state: library.read())
+            XCTAssertTrue(manifest.text.contains(review.title))
+            XCTAssertFalse(manifest.text.contains(lecture.title))
+        }
+    }
+
+    func testAssignmentValidationKeepsAnExactEditionAndNeverTreatsACropAsAPage() throws {
+        let reading = CourseReading(title: "Plane", start: paper.reference(page: 2), through: 4)
+        try assign([reading])
+        XCTAssertNotNil(reading.source(in: try library.read()))
+        let invalid = [CourseReading(title: " ", start: paper.reference(page: 2), through: 3),
+                       CourseReading(title: "No start", start: paper.ref, through: 2),
+                       CourseReading(title: "Backwards", start: paper.reference(page: 2), through: 1),
+                       CourseReading(title: "Crop", start: discussionTurn(2...2, chat: UUID()).passage!, through: 2)]
+        for value in invalid { XCTAssertThrowsError(try assign([value])) }
+        XCTAssertThrowsError(try assign([reading, CourseReading(title: "Overlap", start: paper.reference(page: 4), through: 6)]))
+        XCTAssertThrowsError(try assign([reading, reading]))
+        XCTAssertNil(CourseReading(title: "Outside", start: paper.reference(page: 5), through: 7).source(in: try library.read()))
+        var changed = paper.record
+        changed.title = "Another edition"
+        _ = try library.save(changed, base: paper.revision)
+        XCTAssertNil(reading.source(in: try library.read()))
+        XCTAssertEqual(try discussion(0).step.assignments, [reading])
+    }
+
     func testRequiresCurrentCourseStep() throws {
         let ordinary = try library.save(Record(title: "Study", content: .goal(Goal(path: steps))))
         XCTAssertThrowsError(try CourseDiscussion(goal: ordinary.id, step: steps[0].id, in: library.read()))

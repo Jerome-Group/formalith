@@ -1,5 +1,27 @@
 import Foundation
 
+struct ReadingAssignment: Decodable {
+    let title: String
+    let record: UUID
+    let revision: String
+    var page: Int?
+    var through: Int?
+    var stopBefore: String?
+    var unit: UUID?
+
+    func resolve(in state: LibraryState) throws -> CourseReading {
+        guard let item = state.current[record], item.revision == revision else {
+            throw Problem.message("Reopen the current edition before assigning a reading.")
+        }
+        let start = item.reference(page: page, unit: unit)
+        let entry = CourseReading(title: title.trimmed, start: start, through: through, stopBefore: stopBefore?.nonempty)
+        guard entry.source(in: state) != nil else {
+            throw Problem.message("Check the title, source and assigned pages. PDFs need a first and last page, text needs neither.")
+        }
+        return entry
+    }
+}
+
 struct ReadingPart: Codable, Hashable, Identifiable {
     var record: UUID
     var revision: String
@@ -54,6 +76,17 @@ extension LibraryState {
         var rows: [ReadingEntry] = []
         for item in active {
             let start = rows.count
+            for step in item.record.content.goal?.path ?? [] {
+                for entry in step.assignments ?? [] where entry.start.record == target.record {
+                    guard let book = entry.source(in: self), book.revision == target.revision else { continue }
+                    if let unit, entry.pages?.overlaps(unit.first...unit.last) != true { continue }
+                    if target.page != nil && !entry.contains(target) { continue }
+                    let ref = target.page.map { book.reference(page: $0, unit: entry.start.unit) } ?? entry.start
+                    rows.append(ReadingEntry(title: step.title + " · " + entry.title, document: item.reference(block: step.id),
+                                             source: ref, goals: item.record.goals, origin: nil, earlierEdition: false))
+                    break
+                }
+            }
             for group in item.record.readingGroups {
                 if group.fallback && rows.count > start { continue }
                 guard let ref = group.refs.first(where: { link in
@@ -78,16 +111,22 @@ extension LibraryState {
 extension Goal {
     var summaryWithPath: String { outline(includeReferences: true) }
 
-    func outline(includeReferences: Bool) -> String {
+    func outline(includeReferences: Bool, excluding: Set<UUID> = []) -> String {
         let overview = [objective, notation, decisions, progress, questions, guidance].compactMap(\.nonempty)
         let steps = path.enumerated().map { index, step in
             let heading = "\(index + 1). \(step.title) · \(step.stage.rawValue) · \(step.author)" +
                 (includeReferences ? " · \(step.id)" : "")
-            let readings = ([step.source].compactMap { $0 } + (step.companions ?? [])).map {
+            let refs = [step.source].compactMap { $0 } + (step.companions ?? [])
+            let readings = refs.filter { !excluding.contains($0.record) }.map {
                 "\($0.sourceTitle ?? (includeReferences ? $0.record.uuidString : "Source")) \($0.locator)" +
                     (includeReferences ? " @ \($0.revision)" : "")
             }
-            return ([heading] + [step.reason].compactMap(\.nonempty) + readings).joined(separator: "\n")
+            let list = (step.assignments ?? []).filter { !excluding.contains($0.start.record) }.map { entry in
+                "Assigned · \(entry.title) · \(entry.location)" + (entry.stopBefore.map { " · Stop before “\($0)”" } ?? "") +
+                    (includeReferences ? " · \(entry.start.record) @ \(entry.start.revision)" : "")
+            }
+            let details = [heading] + [step.reason].compactMap(\.nonempty)
+            return (details + readings + list).joined(separator: "\n")
         }
         return (overview + steps).joined(separator: "\n\n")
     }

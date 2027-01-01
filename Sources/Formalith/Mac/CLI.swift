@@ -21,6 +21,8 @@ enum CLI {
     new note TITLE [--template reading|concept|lemma|paper|counterexample|experiment|journal | --outline NOTE --revision HASH]
     new goal TITLE --course | course-chat GOAL --step ID
     path GOAL --base HASH --readings JSON_ARRAY [--together] [--reason TEXT]
+    assign-readings GOAL --base HASH --step ID --readings JSON_ARRAY
+        Replace one step's reading list. Use title, record, revision and for PDFs page, through and optional unit and stopBefore.
     Each reading has record and revision. Supply optional unit and page.
     exercise-preview EXERCISE
     readings SOURCE [--page N | --unit ID]

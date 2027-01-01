@@ -347,6 +347,18 @@ struct CommandService: Sendable {
             var ref = try item().ref
             ref.revision = try args.required("revision")
             return try saved(library.dereference(ref).record, args.required("base"), "Restored")
+        case "assign-readings":
+            let target = try item()
+            let step = try args.id(args.required("step"))
+            var record = target.record
+            guard !record.archived, var course = record.content.goal, course.kind == .course,
+                  let index = course.path.firstIndex(where: { $0.id == step }) else {
+                throw Problem.message("Choose a step in a current course.")
+            }
+            let list = try Codec.decode([ReadingAssignment].self, args.required("readings").utf8Data)
+            course.path[index].assignments = list.isEmpty ? nil : try list.map { try $0.resolve(in: state) }
+            record.content = .goal(course)
+            return try saved(record, args.required("base"))
         case "course-chat":
             let target = try item()
             let step = try args.id(args.required("step"))

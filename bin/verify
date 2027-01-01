@@ -157,6 +157,18 @@ def run():
             assert lecture["id"] != tutorial["id"]
             assert chat_for(first_step)["revision"] == lecture["revision"]
             assert tutorial["record"]["content"]["conversation"]["_0"]["origin"]["block"] == second_step["id"]
+            def assign(step, base, rows, expect=0):
+                return invoke("assign-readings", course["id"], "--base", base, "--step", step["id"],
+                              "--readings", json.dumps(rows), expect=expect)
+            entry = dict(reading, title="Quotient groups", page=1, through=2, stopBefore="Practice")
+            assigned = assign(first_step, plan["revision"], [entry])
+            listed = assigned["record"]["content"]["goal"]["_0"]["path"][0]["assignments"]
+            assert len(listed) == 1 and listed[0]["through"] == 2 and listed[0]["stopBefore"] == "Practice"
+            assert listed[0]["start"]["revision"] == source["revision"] and listed[0]["start"]["page"] == 1
+            assert chat_for(first_step)["revision"] == lecture["revision"]
+            assert "changed" in assign(first_step, plan["revision"], [], expect=1)["error"]
+            assert "pages" in assign(first_step, assigned["revision"], [dict(entry, through=900)], expect=1)["error"]
+            assert invoke("show", course["id"])["revision"] == assigned["revision"]
             assert invoke("usage")["workspace"]["requests"] == 0
             assert not invoke("doctor")["jobs"]
         finally:

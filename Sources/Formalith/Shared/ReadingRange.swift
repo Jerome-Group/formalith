@@ -5,11 +5,13 @@ struct ReadingRange: Equatable {
     static let maximum = 4
     let first: Reference
     let pages: ClosedRange<Int>
+    let stopBefore: String?
 
-    init?(_ ref: Reference, through last: Int) {
+    init?(_ ref: Reference, through last: Int, stopBefore: String? = nil) {
         guard let page = ref.page, page > 0, last >= page, last - page < Self.maximum else { return nil }
         first = ref
         pages = page...last
+        self.stopBefore = stopBefore
     }
 
     init?(images: [Reference]) {
@@ -29,33 +31,38 @@ struct ReadingRange: Equatable {
     }
 
     var question: String {
-        "Teach me \(label) in order. Explain the idea, notation and assumptions, then work through the examples. Link each page and stop after PDF page \(pages.upperBound)."
+        let stop = stopBefore.map { "stop before the heading “\($0)” on PDF page \(pages.upperBound)" }
+            ?? "stop after PDF page \(pages.upperBound)"
+        return "Teach me \(label) in order. Explain the idea, notation and assumptions, then work through the examples. Link each page and \(stop)."
     }
 
-    static func choices(from ref: Reference, in item: Saved) -> [Self] {
+    static func choices(from ref: Reference, in item: Saved, within limit: ReadingLimit = .book) -> [Self] {
         guard let page = ref.page, ref.region == nil, ref.quote.isEmpty, item.contains(ref),
               !item.record.archived, let source = item.record.content.source, source.isPDF,
               source.original != nil, page <= source.pages else { return [] }
-        let count = min(maximum, source.pages - page + 1)
+        let end = limit.end(at: source.pages)
+        guard page <= end else { return [] }
+        let count = min(maximum, end - page + 1)
         return (0..<count).compactMap { offset in
             let last = page + offset
             guard item.contains(item.reference(page: last, unit: ref.unit)) else { return nil }
-            return Self(ref, through: last)
+            return Self(ref, through: last, stopBefore: limit.heading(on: last))
         }
     }
 
-    func next(in item: Saved) -> Self? {
+    func next(in item: Saved, within limit: ReadingLimit = .book) -> Self? {
         guard item.id == first.record, item.revision == first.revision, !item.record.archived,
               let source = item.record.content.source, source.isPDF, source.original != nil,
               item.contains(first) else { return nil }
-        let end: Int
+        var end = limit.end(at: source.pages)
         if let id = first.unit {
             guard let unit = source.units.first(where: { $0.id == id }) else { return nil }
-            end = min(unit.last, source.pages)
-        } else { end = source.pages }
+            end = min(unit.last, end)
+        }
         let last = pages.upperBound
         guard last < end else { return nil }
-        return Self(item.reference(page: last + 1, unit: first.unit), through: last + min(pages.count, end - last))
+        let nextEnd = last + min(pages.count, end - last)
+        return Self(item.reference(page: last + 1, unit: first.unit), through: nextEnd, stopBefore: limit.heading(on: nextEnd))
     }
 }
 
@@ -114,7 +121,8 @@ extension Turn {
         guard mode == .teach, status == .finished, !isSavedQuestion, submittedExcerpt?.nonempty == nil,
               let current = ReadingRange(images: readings), let item = state.current[current.first.record],
               state.waiting[item.id] == nil, state.conflicts[item.id] == nil else { return nil }
-        return current.next(in: item)
+        let chat = chatID.flatMap { state.current[$0]?.record }
+        return current.next(in: item, within: chat?.readingLimit(for: current.first, in: state) ?? .book)
     }
 
     var chatReading: ChatReading {

@@ -112,6 +112,7 @@ extension Record {
         case .goal(let goal):
             try unique(goal.path)
             for step in goal.path {
+                if let list = step.assignments { try CourseReading.validate(list) }
                 let extra = step.companions ?? []
                 guard extra.count <= 3, Set(extra).count == extra.count, !extra.contains(where: { $0 == step.source }) else {
                     throw Problem.message("Choose up to three different companion readings for each step.")

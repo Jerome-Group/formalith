@@ -204,7 +204,8 @@ struct ChatDraft: View {
               draft.record.content.conversation?.turns.last?.isSavedQuestion != true,
               let item = workspace.state.current[source.record],
               workspace.state.conflicts[item.id] == nil, workspace.state.waiting[item.id] == nil else { return [] }
-        return ReadingRange.choices(from: source, in: item)
+        let limit = draft.record.readingLimit(for: source, in: workspace.state)
+        return ReadingRange.choices(from: source, in: item, within: limit)
     }
 
     @ViewBuilder private var attachmentControls: some View {

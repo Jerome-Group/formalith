@@ -304,7 +304,7 @@ actor WorkspaceTools {
                 guard let attempt = exercise.attempts.first(where: { $0.id == key }) else { throw Problem.message("Choose an existing attempt.") }
                 target = item.reference(block: key)
                 content = attempt.summary + "\n" + attempt.feedback
-            case .goal(let goal): content = goal.summaryWithPath
+            case .goal(let goal): content = goal.outline(includeReferences: true, excluding: context.excluded ?? [])
             default: content = item.record.text
             }
             let targetInfo = item.record.content.project?.proofTarget.map { "\nPreserve the target: " + $0 } ?? ""
