@@ -279,8 +279,10 @@ struct Session: Sendable {
         let tools = question.offeredTools(preferences: hooks.preferences != nil)
         let instructions = question.guidance(goal: manifest.goal, offered: Set(tools.map(\.name)))
         let pick = question.requestedPick
+        let walkthrough = question.mode == .teach && question.selection != nil &&
+            settings.route == .codexChatGPT && pick.model == MathProfile.deep.model && settings.instructions.nonempty == nil
         return ProviderRequest(id: question.id, route: settings.route, model: pick.model, effort: pick.effort,
-                               instructions: instructions, input: input, tools: tools)
+                               instructions: instructions, input: input, tools: tools, verbosity: walkthrough ? .low : nil)
     }
 
     private func finish(_ turn: Turn, in started: Saved, goal: UUID?) throws -> Saved {
