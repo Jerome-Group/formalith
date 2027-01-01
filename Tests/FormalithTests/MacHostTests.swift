@@ -268,6 +268,9 @@ final class MacHostTests: XCTestCase {
             let mac = try Library(root.appendingPathComponent("Counting"), create: true)
             let project = Project.starter(.script, title: "Check")
             let script = try mac.save(Record(title: "Check", content: .project(project)))
+            let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            let sample = repo.appendingPathComponent("Resources/Examples/Orbit.pdf")
+            let paper = try mac.save(XCTUnwrap(Catalog.importFile(sample, into: mac.vault, kind: .paper).first))
             try service.share(mac)
             service.options = { AgentOptions(access: .scoped, model: "gpt-6-luna", effort: "max") }
             service.approve = { $0.grant.revision == script.revision && $0.code == project.reviewSource }
@@ -290,6 +293,15 @@ final class MacHostTests: XCTestCase {
             XCTAssertEqual(turns.count, 1)
             XCTAssertNotNil(turns.first?.usage)
             XCTAssertEqual(turns.first?.status, .finished)
+            let hosted = try XCTUnwrap(turns.first)
+            XCTAssertEqual(hosted.readings, direct.readings)
+            XCTAssertEqual(ReadingRange(images: hosted.readings)?.pages, 1...2)
+            XCTAssertEqual(direct.context, hosted.readings)
+            for ref in hosted.readings {
+                XCTAssertEqual(ref.revision, paper.revision)
+                let png = try mac.vault.data(XCTUnwrap(ref.region?.snapshot))
+                XCTAssertNotNil(CalculationImage.preview(png))
+            }
             XCTAssertEqual(try mac.history(chat.id).filter { $0.revision == report["draft"] }.count, 1)
             XCTAssertEqual(chat.revision, report["answer"])
             XCTAssertEqual(received.records(.result).map(\.revision), [try XCTUnwrap(report["result"])])

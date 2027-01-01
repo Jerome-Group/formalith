@@ -53,7 +53,7 @@ extension MobileWorkspace {
         let question = HostQuestion(chat: chat.id, base: chat.revision, goal: chat.record.goals.first,
                                     text: draft.question, mode: draft.mode, selection: draft.passage,
                                     companions: draft.companions ?? [], sketch: draft.sketch,
-                                    fullAccess: fullAccess && services?.fullAccess == true, model: link.override)
+                                    fullAccess: fullAccess && services?.fullAccess == true, model: link.override, draft: draft.id)
         progress.phase = "Sending to " + link.name
         let saved = try await link.perform(HostWork(id: draft.id, workspace: id, action: .ask(question))) { event in
             await progress.observe(event)
@@ -166,13 +166,17 @@ extension MobileWorkspace {
             guard grant.client == "oaiapp_test", let selection = plan.choice else { throw PlanError.callback }
             report["step"] = "independent lesson"
             let personal = Record(title: "Pairs", content: .conversation(Dialogue()))
-            let local = Turn(mode: .discuss, question: "Count the pairs from four items.", status: .finished, chatID: personal.id)
+            guard let paper = state.records(.source).first,
+                  let range = ReadingRange(paper.reference(page: 1), through: 2) else { throw HostFailure.stale }
+            let pages = try await disk.capture(range)
+            let local = pages.draft("Count the pairs of vertices of the square.", mode: .discuss,
+                                    chat: personal.id, sketch: nil, previous: nil)
             let pending = try await saveQuestion(personal, base: nil, question: local)
             let direct = try await submitDirect(local, in: pending, using: selection, progress: WorkProgress())
             report["plan"] = direct.revision
             let chat = Record(title: "Combinations", content: .conversation(Dialogue()))
-            let turn = Turn(mode: .teach, question: "How many two-element subsets does a four-element set have? Explain in one sentence. No tools.",
-                            status: .finished, chatID: chat.id)
+            let turn = pages.draft("How many two-element subsets of the square’s four vertices are there? Explain in one sentence. No tools.",
+                                   mode: .teach, chat: chat.id, sketch: nil, previous: nil)
             let draft = try await saveQuestion(chat, base: nil, question: turn)
             report["draft"] = draft.revision
             report["step"] = "reconnect"

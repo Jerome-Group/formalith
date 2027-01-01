@@ -73,3 +73,32 @@ extension Library {
         return try (capture(first), (first..<end).map { try capture($0 + 1) })
     }
 }
+
+/// Keep the displayed attachments, persisted question and direct request in the same order.
+struct ChatReading: Equatable, Sendable {
+    var passage: Reference?
+    var companions: [Reference] = []
+    var excerpt: String?
+
+    var references: [Reference] { [passage].compactMap { $0 } + companions }
+    var range: ReadingRange? { ReadingRange(images: references) }
+
+    // An editable excerpt replaces the first image. Never send a hidden screenshot with it.
+    var images: [Reference] { excerpt?.nonempty == nil ? references : companions }
+
+    var supportsPlan: Bool {
+        (passage != nil || companions.isEmpty) && images.count <= ReadingRange.maximum &&
+            images.allSatisfy { $0.page != nil && $0.region?.snapshot != nil }
+    }
+
+    func draft(_ text: String, mode: TutorMode, chat: UUID, sketch: Reference?, previous: Turn?) -> Turn {
+        Turn(mode: mode, question: text, passage: passage, companions: companions.isEmpty ? nil : companions,
+             status: .finished, chatID: chat, sketch: sketch, submittedExcerpt: excerpt).resumingDraft(previous)
+    }
+}
+
+extension Turn {
+    var chatReading: ChatReading {
+        ChatReading(passage: passage, companions: companions ?? [], excerpt: submittedExcerpt)
+    }
+}

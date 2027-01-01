@@ -91,7 +91,7 @@ For changes to PDF reading, follow the Reader row on Mac, phone and tablet. Use 
 
 Run `bin/mobile verify "$SIMULATOR_UDID"` on both device classes. Check the linked PDF, rendered question, three next questions, local keyboard insertions, saved ink, revision conflict and linked folder merge. Run `bin/mobile shared "$IPAD_UDID" "$IPHONE_UDID"` for a Mac sketch edited by two mobile copies. Exercise `bin/mobile paired "$SIMULATOR_UDID"` with SymPy for the two-step calculation. Use `bin/mobile review "$SIMULATOR_UDID" "$evidence/mobile" --all` for the complete surface inventory. Judge Pencil pressure, squeeze and microphone input on hardware. A simulator image alone cannot establish these.
 
-Run `swift test --filter 'Plan(SignIn|Accounts|Answer|Conversation)Tests'` for local ChatGPT plan fixtures. Check signed identity, refresh, revoke, stale input and concurrent responses. Verify the callback and returning account on a physical installation before claiming a real account connection.
+Run `swift test --filter 'Plan(SignIn|Accounts|Answer|Conversation)Tests'` for local ChatGPT plan fixtures. Run `swift test --filter 'CatalogTests.testPlanQuestion|CatalogTests.testAnEditedExcerpt'` for page requests. Check both images still appear after saving and reopening the draft in `bin/mobile interact`. Check signed identity, refresh, revoke, stale input and concurrent responses. Verify the callback and returning account on a physical installation before claiming a real account connection.
 
 Run `swift test --filter MacHostTests.testTwoDesks` to check image delivery to a paired Mac. Compare both rendered pages at the host with the local originals. An unsent crop must remain local.
 

@@ -376,6 +376,89 @@ final class CatalogTests: XCTestCase {
         return (folder, try Library(folder.appendingPathComponent("workspace"), create: true))
     }
 
+    func testPlanQuestionPreservesAllPagesAndOpensTheExactAnswerMarker() throws {
+        let workspace = try makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: workspace.folder) }
+        let library = workspace.library
+        let url = workspace.folder.appendingPathComponent("Slides.pdf")
+        try makePDF().write(to: url)
+        let record = try XCTUnwrap(Catalog.importFile(url, into: library.vault, kind: .lecture).first)
+        let paper = try library.save(record)
+        let images = try library.pageImages(paper.reference(page: 2), through: 4)
+        let id = UUID()
+        let draft = Turn(mode: .teach, question: "Explain each of these.", passage: images.first,
+                         companions: images.rest, status: .finished, chatID: id)
+        let prior = Turn(mode: .teach, question: "Last week", answer: "Earlier [[R2]] and [[T3:p5]].",
+                         status: .finished, chatID: id)
+        let chat = try library.save(Record(id: id, title: "Reading",
+                                           content: .conversation(Dialogue(turns: [prior, draft]))))
+        let lesson = try library.planLesson(draft, in: chat)
+        let choice = PlanModel(slug: "gpt-6.2-sol", display_name: "Sol", visibility: "list")
+        let request = try lesson.prompt.request(model: choice, token: "test")
+        let data = try XCTUnwrap(request.httpBody)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let messages = try XCTUnwrap(json["input"] as? [[String: Any]])
+        let previous = try XCTUnwrap(messages[1]["content"] as? String)
+        XCTAssertFalse(previous.contains("[["))
+        let parts = try XCTUnwrap(messages.last?["content"] as? [[String: String]])
+        XCTAssertEqual(parts.compactMap { $0["type"] }, Array(repeating: ["input_text", "input_image"], count: 3).flatMap { $0 } + ["input_text"])
+        for (i, ref) in draft.readings.enumerated() {
+            let text = try XCTUnwrap(parts[i * 2]["text"])
+            XCTAssertTrue(text.contains("[[R\(i + 1)]]"))
+            XCTAssertTrue(text.contains("PDF page \(i + 2)"))
+            let bytes = try library.vault.data(XCTUnwrap(ref.region?.snapshot))
+            XCTAssertEqual(parts[i * 2 + 1]["image_url"], "data:image/png;base64," + bytes.base64EncodedString())
+        }
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains(paper.id.uuidString))
+        var changed = draft
+        changed.companions = Array(images.rest.reversed())
+        XCTAssertThrowsError(try library.planLesson(changed, in: chat))
+
+        let response = PlanAnswer(text: "Check the last page [[R3]]. Do not infer the first page [[R1:p1]].", model: choice.id, usage: nil)
+        let saved = try library.savePlanAnswer(response, for: lesson, seconds: 12)
+        let final = try XCTUnwrap(saved.record.content.conversation?.turns.last)
+        XCTAssertEqual(final.inlineLinks?.compactMap(\.resolved), images.rest.last.map { [$0] })
+        XCTAssertFalse(final.inlineLinks?.contains { $0.resolved?.page == 1 } ?? false)
+        XCTAssertEqual(final.readings, draft.readings)
+        XCTAssertEqual(Array(final.context.prefix(3)), draft.readings)
+    }
+
+    func testAnEditedExcerptReplacesItsImageAndUnsupportedCompanionsNeverDisappear() throws {
+        let workspace = try makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: workspace.folder) }
+        let library = workspace.library
+        let url = workspace.folder.appendingPathComponent("Notes.pdf")
+        try makePDF().write(to: url)
+        let paper = try library.save(XCTUnwrap(Catalog.importFile(url, into: library.vault, kind: .lecture).first))
+        let pages = try library.pageImages(paper.reference(page: 1), through: 2)
+        let id = UUID()
+        func lesson(_ attachment: ChatReading) throws -> PlanLesson {
+            let turn = attachment.draft("Check this.", mode: .teach, chat: id, sketch: nil, previous: nil)
+            let record = Record(id: id, title: "Pages", content: .conversation(Dialogue(turns: [turn])))
+            let saved = try library.save(record, base: (try? library.get(id))?.revision)
+            return try library.planLesson(turn, in: saved)
+        }
+        let edited = ChatReading(passage: pages.first, excerpt: "Only this edited text")
+        let text = try lesson(edited)
+        XCTAssertTrue(text.prompt.pages.isEmpty)
+        XCTAssertEqual(text.prompt.passage, edited.excerpt)
+        let images = ChatReading(passage: pages.first, companions: pages.rest)
+        let first = try lesson(images)
+        let restored = first.draft.chatReading
+        XCTAssertEqual(restored, images)
+        XCTAssertEqual(restored.range?.pages, 1...2)
+        XCTAssertEqual(first.draft, restored.draft("Check this.", mode: .teach, chat: id, sketch: nil, previous: first.draft))
+        XCTAssertNotEqual(first.draft.id, edited.draft("Check this.", mode: .teach, chat: id, sketch: nil, previous: first.draft).id)
+        XCTAssertThrowsError(try lesson(ChatReading(passage: pages.first, companions: [paper.reference(page: 2)])))
+        XCTAssertFalse(ChatReading(passage: pages.first, companions: Array(repeating: pages.first, count: 4)).supportsPlan)
+        let model = PlanModel(slug: "test", display_name: "Model", visibility: "list")
+        var prompt = first.prompt
+        prompt.pages = [.init(number: 1, png: Data("Not an image".utf8))]
+        XCTAssertThrowsError(try prompt.request(model: model, token: "test"))
+        prompt.pages = Array(repeating: try XCTUnwrap(first.prompt.pages.first), count: 5)
+        XCTAssertThrowsError(try prompt.request(model: model, token: "test"))
+    }
+
     func testExplicitPageImagesStayInOrderAndKeepTheirSourceRevision() throws {
         let workspace = try makeWorkspace()
         defer { try? FileManager.default.removeItem(at: workspace.folder) }

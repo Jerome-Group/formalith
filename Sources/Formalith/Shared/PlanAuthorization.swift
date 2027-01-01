@@ -15,7 +15,7 @@ enum PlanError: LocalizedError, Equatable {
         case .unavailable: "Can’t reach ChatGPT. Check your connection and try again. Your Mac connection is separate."
         case .limit: "You’ve reached a ChatGPT usage limit. Check plan and app limits before trying again."
         case .interrupted: "The answer didn’t finish. Your question is saved. No partial answer was added."
-        case .large: "This request is too large. Select a shorter passage or remove the drawing."
+        case .large: "This request is too large. Select fewer pages, shorten the passage or remove the drawing."
         case .model: "This account has no available model for this request. Refresh models or choose a different one."
         }
     }
