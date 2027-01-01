@@ -32,6 +32,18 @@ struct ReadingRange: Equatable {
         "Teach me \(label) in order. Explain the idea, notation and assumptions, then work through the examples. Link each page and stop after PDF page \(pages.upperBound)."
     }
 
+    static func choices(from ref: Reference, in item: Saved) -> [Self] {
+        guard let page = ref.page, ref.region == nil, ref.quote.isEmpty, item.contains(ref),
+              !item.record.archived, let source = item.record.content.source, source.isPDF,
+              source.original != nil, page <= source.pages else { return [] }
+        let count = min(maximum, source.pages - page + 1)
+        return (0..<count).compactMap { offset in
+            let last = page + offset
+            guard item.contains(item.reference(page: last, unit: ref.unit)) else { return nil }
+            return Self(ref, through: last)
+        }
+    }
+
     func next(in item: Saved) -> Self? {
         guard item.id == first.record, item.revision == first.revision, !item.record.archived,
               let source = item.record.content.source, source.isPDF, source.original != nil,
@@ -98,6 +110,13 @@ struct ChatReading: Equatable, Sendable {
 }
 
 extension Turn {
+    func nextPages(in state: LibraryState) -> ReadingRange? {
+        guard mode == .teach, status == .finished, !isSavedQuestion, submittedExcerpt?.nonempty == nil,
+              let current = ReadingRange(images: readings), let item = state.current[current.first.record],
+              state.waiting[item.id] == nil, state.conflicts[item.id] == nil else { return nil }
+        return current.next(in: item)
+    }
+
     var chatReading: ChatReading {
         ChatReading(passage: passage, companions: companions ?? [], excerpt: submittedExcerpt)
     }

@@ -9,6 +9,7 @@ enum WindowReviewAction: String, CaseIterable {
     case workspaceChat = "workspace-chat"
     case compose, submit, manuscript, completion, calculator, latest, direction
     case discussion, outline, openExchange = "open-exchange", practiceHint = "practice-hint", prepareRetry = "prepare-retry"
+    case resumeCourse = "resume-course", nextPages = "next-pages"
     case sources, openSource = "open-source"
     case hoverPDF = "hover-pdf", model, attachDrawing = "attach-drawing"
     case hoverCitation = "hover-citation", followCitation = "follow-citation", followPage = "follow-page"
@@ -188,6 +189,36 @@ extension Desk {
                   visibleReadings == turn.companions ?? [], sketch == turn.sketch, self.chat == chat,
                   activity[chat.id] == nil else { throw Problem.message("The exact retry draft was not restored.") }
             return try .success(["turn": id.uuidString, "companions": String(visibleReadings.count), "access": access.rawValue])
+        case .resumeCourse:
+            guard let route, let step = UUID(uuidString: route), let course = selected, course.kind == .goal,
+                  let prior = try CourseDiscussion(goal: course.id, step: step, in: state).existing,
+                  let last = prior.record.content.conversation?.turns.last, let range = last.chatReading.range else {
+                throw Problem.message("Expand a course step with a previous page range.")
+            }
+            try await window.pressReviewButton("course-chat-" + step.uuidString)
+            let deadline = ContinuousClock.now + .seconds(4)
+            while activeChat != prior.id || attachment != last.passage || visibleReadings != (last.companions ?? []),
+                  .now < deadline { try await Task.sleep(for: .milliseconds(60)) }
+            guard chat == prior, activity[prior.id] == nil, composer.isEmpty, attachment == last.passage,
+                  visibleReadings == (last.companions ?? []) else {
+                throw Problem.message("The course did not reopen its last reading in the same chat.")
+            }
+            return try .success(["chat": prior.id.uuidString, "reading": range.label])
+        case .nextPages:
+            guard let chat, let last = chat.record.content.conversation?.turns.last,
+                  let range = nextReading(after: last) else {
+                throw Problem.message("Open a completed lesson with more pages and an empty draft.")
+            }
+            try await window.pressReviewButton("next-pages")
+            let deadline = ContinuousClock.now + .seconds(4)
+            while composer.isEmpty, .now < deadline { try await Task.sleep(for: .milliseconds(60)) }
+            let images = [attachment].compactMap { $0 } + visibleReadings
+            guard self.chat == chat, activity[chat.id] == nil, composer == range.question, mode == .teach,
+                  let prepared = ReadingRange(images: images), prepared.pages == range.pages,
+                  prepared.first.sharesReadingPage(with: range.first), prepared.first.unit == range.first.unit else {
+                throw Problem.message("The next pages did not reach the editable draft.")
+            }
+            return try .success(["chat": chat.id.uuidString, "reading": prepared.label])
         case .practiceHint:
             guard let item = selected, item.kind == .exercise, composer.isEmpty else {
                 throw Problem.message("Open an exercise with an empty composer.")

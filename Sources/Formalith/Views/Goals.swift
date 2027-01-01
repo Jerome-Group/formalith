@@ -468,6 +468,7 @@ struct CourseChatButton: View {
         } label: {
             Label(chat?.buttonTitle ?? "Course chat", systemImage: "bubble.left.and.text.bubble.right")
         }
+        .reviewControl("course-chat-" + step.id.uuidString)
         .help("Keep the reading and follow-up questions for \(step.title) together.")
     }
 }

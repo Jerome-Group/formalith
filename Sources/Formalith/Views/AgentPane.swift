@@ -241,6 +241,7 @@ struct AgentPane: View {
                             Label("Continue with \(range.label)", systemImage: "book.pages")
                         }
                         .buttonStyle(.link)
+                        .reviewControl("next-pages")
                         .help("Attach the next pages and prepare a question to edit before sending")
                     }
                     if running && turns.last?.status != .started {

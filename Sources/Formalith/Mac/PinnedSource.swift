@@ -47,16 +47,17 @@ extension Library {
 
 extension Desk {
     func nextReading(after turn: Turn) -> ReadingRange? {
-        guard turn.mode == .teach, turn.status == .finished, !turn.isSavedQuestion,
-              let current = ReadingRange(images: turn.readings),
-              !excludedContext.contains(current.first.record), let item = state.current[current.first.record],
-              composer.trimmed.isEmpty, readAlong.isEmpty, preparedQuestion == nil, retryOf == nil,
-              replyingTo == nil, attachment == nil || attachment == turn.passage else { return nil }
-        return current.next(in: item)
+        let empty = attachment == nil && readAlong.isEmpty
+        let restored = attachment == turn.passage && readAlong == (turn.companions ?? [])
+        guard empty || restored, let source = turn.passage?.record, !excludedContext.contains(source),
+              composer.trimmed.isEmpty, preparedQuestion == nil, retryOf == nil, replyingTo == nil,
+              sketch == nil, drawing == nil, extraContext.isEmpty else { return nil }
+        return turn.nextPages(in: state)
     }
 
     func prepareReading(_ range: ReadingRange, reveal: Bool = false) throws {
-        guard preparedQuestion == nil, retryOf == nil, replyingTo == nil, readAlong.isEmpty else {
+        let advancing = chat?.record.content.conversation?.turns.last.flatMap { nextReading(after: $0) } == range
+        guard preparedQuestion == nil, retryOf == nil, replyingTo == nil, readAlong.isEmpty || advancing else {
             throw Problem.message("Finish or detach the current reading before choosing another range.")
         }
         guard !excludedContext.contains(range.first.record) else {

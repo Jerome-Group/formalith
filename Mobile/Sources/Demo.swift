@@ -31,10 +31,15 @@ extension MobileDisk {
             abstract: "Two short pages on group actions, orbits, and stabilizers.", provenance: "Built-in sample", pages: 2, units: units
         )), subjects: [groups.id]))
         let reference = paper.reference(page: 2, unit: units[1].id, quote: "An orbit has one point for each left coset of the stabilizer.")
+        var reading = reference
         var kind = Goal.Kind.study
         #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("--formalith-course") ||
-            ProcessInfo.processInfo.arguments.contains("--formalith-course-pages") { kind = .course }
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("--formalith-course") || arguments.contains("--formalith-course-pages") ||
+            arguments.contains("--formalith-course-start") || arguments.contains("--formalith-course-next") {
+            kind = .course
+            if !arguments.contains("--formalith-course") { reading = paper.reference(page: 1) }
+        }
         #endif
         let goal = try store.save(Record(title: "Understand orbit–stabilizer", content: .goal(Goal(
             kind: kind, objective: "Explain why the orbit of $x$ has one point for each coset of its stabilizer.",
@@ -43,7 +48,7 @@ extension MobileDisk {
             progress: "Identified the fibers of the orbit map.",
             path: [
                 Milestone(title: "Define an action and identify an orbit", stage: .done),
-                Milestone(title: "Construct the coset map", reason: "The fibers identify precisely which group elements move x to the same point.", source: reference, stage: .reading),
+                Milestone(title: "Construct the coset map", reason: "The fibers identify precisely which group elements move x to the same point.", source: reading, stage: .reading),
                 Milestone(title: "Read Burnside’s lemma after the counting proof")
             ], primarySource: paper.id
         )), subjects: [groups.id]))
@@ -121,8 +126,16 @@ extension MobileDisk {
             try store.save(Record(title: "An example to check", content: .proposal(Proposal(target: goal.ref,
                 title: "An example to check", change: "Try the symmetries of a triangle.", explanation: "Compare stabilizers.")), goals: [goal.id]))
         }
-        if ProcessInfo.processInfo.arguments.contains("--formalith-course-pages"),
-           let step = goal.record.content.goal?.path[1] {
+        if arguments.contains("--formalith-course-next"), let step = goal.record.content.goal?.path[1] {
+            var chat = try CourseDiscussion(goal: goal.id, step: step.id, in: store.read()).record
+            let first = try store.pageImages(paper.reference(page: 1)).first
+            chat.content.conversation?.turns = [
+                Turn(mode: .teach, question: "Explain the motions.", answer: "A reflection reverses orientation.",
+                     passage: first, status: .finished, provider: "Built-in sample", chatID: chat.id)
+            ]
+            try store.save(chat)
+        }
+        if arguments.contains("--formalith-course-pages"), let step = goal.record.content.goal?.path[1] {
             var draft = try CourseDiscussion(goal: goal.id, step: step.id, in: store.read()).record
             let pages = try store.pageImages(paper.reference(page: 1), through: 2)
             let attachment = ChatReading(passage: pages.first, companions: pages.rest)

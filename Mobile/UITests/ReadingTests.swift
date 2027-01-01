@@ -213,6 +213,56 @@ final class ReadingTests: XCTestCase {
         XCTAssertFalse(home.buttons["Resume chat"].exists)
     }
 
+    func testOfflineSuggestedDirectionStaysInTheSameChat() {
+        let app = open("chat")
+        let text = "Show where a right coset gives the wrong destination."
+        let suggestion = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+        XCTAssertTrue(suggestion.waitForExistence(timeout: 12))
+        for _ in 0..<5 where !suggestion.isHittable { app.webViews.firstMatch.swipeUp() }
+        suggestion.tap()
+        let prompt = app.descendants(matching: .any)["chat-prompt"].firstMatch
+        XCTAssertTrue(prompt.waitForExistence(timeout: 8))
+        XCTAssertEqual(prompt.value as? String, text)
+        tap("Save question", in: app)
+        tap("Open saved question", in: app)
+        XCTAssertTrue(prompt.waitForExistence(timeout: 8))
+        XCTAssertEqual(prompt.value as? String, text)
+        XCTAssertTrue(app.staticTexts["Why the coset matters"].exists)
+    }
+
+    func testChooseAWholeRangeForANewLectureAndReopenIt() {
+        let app = open("course-start")
+        tap("Start chat", in: app)
+        tap("Use page images", in: app)
+        tap("PDF pages 1–2", in: app)
+        XCTAssertTrue(app.buttons["PDF pages 1–2"].waitForExistence(timeout: 8))
+        tap("Save question", in: app)
+        tap("Open saved question", in: app)
+        XCTAssertTrue(app.buttons["PDF pages 1–2"].waitForExistence(timeout: 8))
+        let prompt = app.descendants(matching: .any)["chat-prompt"].firstMatch
+        XCTAssertTrue((prompt.value as? String)?.contains("stop after PDF page 2") == true)
+        XCTAssertFalse(app.buttons["Use page images"].exists)
+    }
+
+    func testContinueAReadingKeepsTheLectureAndStagesOnlyTheNextPage() {
+        let app = open("course-next")
+        tap("Resume chat", in: app)
+        tap("Reply in chat", in: app)
+        XCTAssertTrue(app.buttons["PDF page 1"].waitForExistence(timeout: 8))
+        tap("Continue with PDF page 2", in: app)
+        XCTAssertTrue(app.buttons["PDF page 2"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["Continue with PDF page 2"].exists)
+        tap("Save question", in: app)
+        XCTAssertTrue(app.buttons["Open saved question"].waitForExistence(timeout: 8))
+        app.terminate()
+        let reopened = open("course-next")
+        tap("Resume chat", in: reopened)
+        tap("Open saved question", in: reopened)
+        XCTAssertTrue(reopened.buttons["PDF page 2"].waitForExistence(timeout: 8))
+        let prompt = reopened.descendants(matching: .any)["chat-prompt"].firstMatch
+        XCTAssertTrue((prompt.value as? String)?.contains("Teach me PDF page 2") == true)
+    }
+
     func testReopenedQuestionRetainsBothPageImages() {
         for _ in 0...1 {
             let app = open("course-pages")

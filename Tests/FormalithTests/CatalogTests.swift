@@ -560,6 +560,60 @@ final class CatalogTests: XCTestCase {
         }
     }
 
+    @MainActor func testResumingACourseRetainsTheExactPagesAndOnlyAdvancesTheMatchingDraft() throws {
+        let workspace = try makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: workspace.folder) }
+        let library = workspace.library
+        let url = workspace.folder.appendingPathComponent("Lecture.pdf")
+        try makePDF().write(to: url)
+        let paper = try library.save(XCTUnwrap(Catalog.importFile(url, into: library.vault, kind: .lecture).first))
+        let step = Milestone(title: "Group actions", source: paper.reference(page: 1))
+        let goal = try library.save(Record(title: "Groups", content: .goal(Goal(kind: .course, path: [step]))))
+        var record = try CourseDiscussion(goal: goal.id, step: step.id, in: library.read()).record
+        let pages = try library.pageImages(paper.reference(page: 1), through: 2)
+        let turn = Turn(mode: .teach, question: "Explain these.", answer: "Two examples.",
+                        passage: pages.first, companions: pages.rest, status: .finished, chatID: record.id)
+        record.content.conversation?.turns = [turn]
+        let saved = try library.save(record)
+        let desk = Desk()
+        desk.library = library
+        desk.state = try library.read()
+        desk.visit(.item(goal.id))
+        desk.openCourseChat(goal.id, step: step.id)
+        XCTAssertEqual(desk.activeChat, saved.id)
+        XCTAssertEqual(desk.attachment, pages.first)
+        XCTAssertEqual(desk.visibleReadings, pages.rest)
+        let next = try XCTUnwrap(desk.nextReading(after: turn))
+        XCTAssertEqual(next.pages, 3...4)
+        var draft = turn
+        draft.answer = ""
+        XCTAssertNil(draft.nextPages(in: desk.state))
+        var edited = turn
+        edited.submittedExcerpt = "Just this part"
+        XCTAssertNil(edited.nextPages(in: desk.state))
+        var stale = desk.state
+        stale.waiting[paper.id] = ["pending"]
+        XCTAssertNil(turn.nextPages(in: stale))
+        desk.readAlong = [paper.reference(page: 4)]
+        XCTAssertNil(desk.nextReading(after: turn))
+        XCTAssertThrowsError(try desk.prepareReading(next))
+        desk.readAlong = pages.rest
+        desk.composer = "Wait for my attempt."
+        XCTAssertNil(desk.nextReading(after: turn))
+        XCTAssertThrowsError(try desk.prepareReading(next))
+        XCTAssertEqual(desk.visibleReadings, pages.rest)
+        desk.composer = ""
+        desk.sketch = paper.ref
+        XCTAssertNil(desk.nextReading(after: turn))
+        desk.sketch = nil
+        try desk.prepareReading(next, reveal: true)
+        XCTAssertEqual(desk.attachment?.page, 3)
+        XCTAssertEqual(desk.visibleReadings.compactMap(\.page), [4])
+        XCTAssertEqual(desk.composer, next.question)
+        XCTAssertEqual(desk.activeChat, saved.id)
+        XCTAssertEqual(try library.get(saved.id), saved)
+    }
+
     @MainActor func testStudyNextPagesStagesOnlyADraftAndKeepsRangesOnFailure() throws {
         let workspace = try makeWorkspace()
         defer { try? FileManager.default.removeItem(at: workspace.folder) }
@@ -625,6 +679,15 @@ final class CatalogTests: XCTestCase {
         let pdf = Source(filename: "book.pdf", original: "abc", pages: 6, units: [unit])
         let item = Saved(record: Record(id: id, title: "Book", content: .source(pdf)),
                          revision: "v", date: .now, author: "Reader")
+        let start = item.reference(page: 2, unit: unit.id)
+        XCTAssertEqual(ReadingRange.choices(from: start, in: item).map(\.pages), [2...2, 2...3])
+        XCTAssertEqual(ReadingRange.choices(from: item.reference(page: 1), in: item).last?.pages, 1...4)
+        XCTAssertEqual(ReadingRange.choices(from: item.reference(page: 6), in: item).map(\.pages), [6...6])
+        XCTAssertTrue(ReadingRange.choices(from: item.reference(page: 2, quote: "Only this"), in: item).isEmpty)
+        XCTAssertTrue(ReadingRange.choices(from: crop, in: item).isEmpty)
+        var superseded = start
+        superseded.revision = "old"
+        XCTAssertTrue(ReadingRange.choices(from: superseded, in: item).isEmpty)
         let last = item.reference(page: 3, unit: unit.id, region: original)
         XCTAssertNil(try XCTUnwrap(ReadingRange(images: [last])).next(in: item))
     }
