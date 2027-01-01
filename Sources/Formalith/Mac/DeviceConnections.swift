@@ -1,5 +1,37 @@
 import Foundation
 
+extension Library {
+    /// The host syncs assets reachable from saved revisions. A newly cropped
+    /// page exists only on this Mac until Send gives it an owner.
+    func stageHostImages(_ request: Question, in chat: Saved) throws -> Saved {
+        let readings = [request.selection].compactMap { $0 } + request.companions
+        let images = Set(readings.compactMap(\.region?.snapshot))
+        guard !images.isEmpty else { return chat }
+        guard request.chat == chat.id, !chat.record.archived,
+              var dialogue = chat.record.content.conversation,
+              readings.allSatisfy({ !request.excluded.contains($0.record) }) else { throw HostFailure.stale }
+        var message = Turn(id: request.id, mode: request.mode, question: request.text,
+                           passage: request.selection, companions: request.companions.isEmpty ? nil : request.companions,
+                           status: .finished, chatID: chat.id, sketch: request.sketch)
+        if let original = request.draft {
+            guard original.record == chat.id, original.revision == chat.revision,
+                  let saved = dialogue.turns.first(where: { $0.id == original.block }),
+                  saved.isSavedQuestion, saved.passage == request.selection else { throw HostFailure.stale }
+            message.submittedExcerpt = saved.submittedExcerpt
+        }
+        if let existing = dialogue.turns.first(where: { $0.id == request.id }) {
+            guard existing.matchesDraft(message) else { throw HostFailure.stale }
+            return chat
+        }
+        guard message.isSavedQuestion else { throw HostFailure.stale }
+        for digest in images { _ = try vault.data(digest) }
+        dialogue.turns.append(message)
+        var next = chat.record
+        next.content = .conversation(dialogue)
+        return try save(next, base: chat.revision)
+    }
+}
+
 extension Desk {
     func startDevices() {
         host.approve = { [weak self] addition in

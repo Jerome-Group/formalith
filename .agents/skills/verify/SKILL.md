@@ -89,6 +89,8 @@ Run `bin/mobile verify "$SIMULATOR_UDID"` on both device classes. Check the link
 
 Run `swift test --filter 'Plan(SignIn|Accounts|Answer|Conversation)Tests'` for local ChatGPT plan fixtures. Check signed identity, refresh, revoke, stale input and concurrent responses. Verify the callback and returning account on a physical installation before claiming a real account connection.
 
+Run `swift test --filter MacHostTests.testTwoDesks` to check image delivery to a paired Mac. Compare both rendered pages at the host with the local originals. An unsent crop must remain local.
+
 With installed Python in `FORMALITH_TEST_PYTHON` and authorized Codex usage, run `bin/mobile hosted "$IPAD_UDID" "$IPHONE_UDID"`. Each simulator makes one live host request. Standalone plan replies use a local provider fixture. Verify the question stays visible while disconnected, exact revisions return on reconnect and an approved program is run once. Exercise two active Mac desks with `swift test --filter MacHostTests.testTwoDesks`. Compare a real LAN connection and background recovery separately.
 
 Run `bin/mobile interact "$SIMULATOR_UDID"` on dedicated iPhone and iPad simulators. The native UI tests start at Home, follow the roadmap, reopen the workspace chat, create a goal and subfield, filter usage and switch between notebook cells and source. Check the attached passage and drawing after relaunch, all three follow-ups with the local plan fixture, and the exact offline result and its source in Calculator. Inspect the Xcode test report.

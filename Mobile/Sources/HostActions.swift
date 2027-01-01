@@ -52,7 +52,8 @@ extension MobileWorkspace {
               chat.record.content.conversation?.turns.contains(where: { $0.matchesDraft(draft) }) == true else { throw HostFailure.stale }
         let question = HostQuestion(chat: chat.id, base: chat.revision, goal: chat.record.goals.first,
                                     text: draft.question, mode: draft.mode, selection: draft.passage,
-                                    sketch: draft.sketch, fullAccess: fullAccess && services?.fullAccess == true, model: link.override)
+                                    companions: draft.companions ?? [], sketch: draft.sketch,
+                                    fullAccess: fullAccess && services?.fullAccess == true, model: link.override)
         progress.phase = "Sending to " + link.name
         let saved = try await link.perform(HostWork(id: draft.id, workspace: id, action: .ask(question))) { event in
             await progress.observe(event)

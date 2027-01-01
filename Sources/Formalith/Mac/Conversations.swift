@@ -206,6 +206,9 @@ extension Desk {
                                     retryOf: chat.record.content.conversation?.turns.first { $0.id == retryOf && $0.question == text }?.id,
                                     workspaceChat: isWorkspaceChat, linkedWorkspaces: outlines, sketch: sketch)
                 .resuming(prepared, in: chat)
+            let outbound = remote ? try store().stageHostImages(question, in: chat) : chat
+            if outbound.revision != chat.revision { accept(outbound) }
+            let staged = outbound.record.content.conversation?.turns.first { $0.id == question.id && $0.isSavedQuestion }
             retryOf = nil
             let id = chat.id
             composer = ""
@@ -247,9 +250,9 @@ extension Desk {
             }) { [self] library in
                 let answer: Answer
                 if remote {
-                    do { answer = try await askOnHost(question, base: chat.revision, hooks: hooks) }
+                    do { answer = try await askOnHost(question, base: outbound.revision, hooks: hooks) }
                     catch {
-                        if !Task.isCancelled { restoreFailedQuestion(question, prepared: prepared) }
+                        if !Task.isCancelled { restoreFailedQuestion(question, prepared: staged ?? prepared) }
                         throw error
                     }
                 } else { answer = try await Session(library: library, hooks: hooks).ask(question) }
