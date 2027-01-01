@@ -10,6 +10,7 @@
   <link rel="apple-touch-icon" href="assets/icon.png">
   <meta name="robots" content="max-image-preview:large">
   <link rel="stylesheet" href="site.css">
+  <link rel="stylesheet" href="home.css">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Formalith · Mathematics workspace for Mac, iPad and iPhone">
   <meta property="og:description" content="Study a PDF with a source-linked AI tutor, test examples in Python or SageMath, check Lean 4 proofs and write LaTeX papers. Keep your work in local folders.">
@@ -38,7 +39,7 @@
   </script>
   <script defer src="tour.js"></script>
 </head>
-<body>
+<body class="home">
 <a href="#main" class="skip">Skip to content</a>
 <header>
   <a class="brand" href="./"><img alt="" width="34" height="34" src="assets/icon.png">Formalith</a>
@@ -49,55 +50,121 @@
     <a href="https://github.com/Jerome-Group/formalith">GitHub ↗</a>
   </nav>
 </header>
-<main id="main">
-  <section class="hero" id="tour" aria-labelledby="pitch">
+<main id="main" tabindex="-1">
+  <section class="hero home-hero" id="tour" aria-labelledby="pitch">
     <div class="intro">
       <p class="eyebrow">A mathematics workspace</p>
-      <h1 id="pitch">Why does this <br>step <em>follow?</em></h1>
-      <p class="lead">Ask about a line in a paper. Read the exact lemma beside the explanation, test a counterexample and write up your own proof.</p>
+      <h1 id="pitch">Why does this step <em>follow?</em></h1>
+      <p class="lead">Ask a tutor about a line in a paper. Follow its answer to the exact definition and try the step yourself. Your sources, notes and proofs stay together in a local folder.</p>
       <div class="actions">
-        <a class="primary" href="https://github.com/Jerome-Group/formalith#install-on-mac">Install on Mac <span>↗</span></a>
-        <a href="https://github.com/Jerome-Group/formalith/blob/main/Mobile/README.md">iPad and iPhone</a>
+        <a class="primary" href="guide.html#install">Install on Mac <span aria-hidden="true">→</span></a>
+        <a href="guide.html">Read the guide <span aria-hidden="true">→</span></a>
       </div>
-      <p class="fine">Native SwiftUI · Local folders · Optional Codex tutor</p>
+      <p class="fine"><a href="guide.html#mobile">iPad and iPhone setup</a> · Optional Codex tutor</p>
     </div>
-    <figure>
-      <div class="switch" role="group" aria-label="Explore the workspace" hidden>
-        <button aria-pressed="true" data-view="mac">Mac</button>
-        <button aria-pressed="false" data-view="preview">Hover</button>
-        <button aria-pressed="false" data-view="home">Dashboard</button>
-        <button aria-pressed="false" data-view="ipad">iPad</button>
-        <button aria-pressed="false" data-view="iphone">iPhone</button>
+    <figure class="workspace">
+      <div class="workspace-mat">
+        <a class="stage" href="assets/mac.webp">
+          <img id="screen" width="1672" height="1371" src="assets/mac.webp" alt="A worked proof beside the highlighted definition on page two of a PDF." fetchpriority="high">
+        </a>
       </div>
-      <a class="stage" href="assets/mac.webp">
-        <img id="screen" width="1672" height="1371" src="assets/mac.webp" alt="A worked proof beside the highlighted definition on page two of a PDF.">
-      </a>
+      <div class="switch" role="group" aria-label="Explore the workspace" hidden>
+        <button type="button" aria-pressed="true" data-view="mac">Mac</button>
+        <button type="button" aria-pressed="false" data-view="preview">Source preview</button>
+        <button type="button" aria-pressed="false" data-view="home">Dashboard</button>
+        <button type="button" aria-pressed="false" data-view="ipad">iPad</button>
+        <button type="button" aria-pressed="false" data-view="iphone">iPhone</button>
+      </div>
       <figcaption aria-live="polite">Follow Definition 2 without leaving the proof.</figcaption>
     </figure>
   </section>
-  <section class="features" aria-label="How it works">
-    <article>
-      <h2>Read with a tutor</h2>
-      <p>Ask for a hint on one line. Dictate a question, draw a solution or send a marked passage from your iPad to a paired Mac.</p>
-      <a href="usage.html">Compare lesson costs →</a>
+
+  <section class="home-section study" id="study" aria-labelledby="study-title">
+    <div class="section-intro">
+      <p class="eyebrow">From the built-in lesson</p>
+      <h2 id="study-title">Follow the reference. Try the step.</h2>
+      <p>A proof can turn on one definition. In Formalith you can preview its exact wording inside a note or open the cited page beside your work.</p>
+      <a class="text-link" href="guide.html#reader">See how source links work <span aria-hidden="true">→</span></a>
+    </div>
+    <article class="study-sheet">
+      <h3>When can we multiply cosets?</h3>
+      <p>Take a subgroup <i>H</i> of <i>G</i>. Replace coset representatives <i>a</i> and <i>b</i> by <i>ah</i> and <i>bk</i>, where <i>h</i> and <i>k</i> belong to <i>H</i>. The product stays in <i>abH</i> if the highlighted factor belongs to <i>H</i>.</p>
+      <p class="equation" aria-label="a h times b k equals a b times the highlighted factor b inverse h b, times k">(<i>ah</i>)(<i>bk</i>) = <i>ab</i> <mark>(<i>b</i><sup>−1</sup><i>hb</i>)</mark> <i>k</i></p>
+      <details>
+        <summary>Which hypothesis keeps this factor in <i>H</i>?</summary>
+        <p>Normality of <i>H</i> in <i>G</i> gives <i>b</i><sup>−1</sup><i>Hb</i> = <i>H</i> for every <i>b</i> ∈ <i>G</i>. Now <i>b</i><sup>−1</sup><i>hb</i> and <i>k</i> both belong to <i>H</i>, so their product does too.</p>
+      </details>
+      <div class="study-links">
+        <a href="guide.html#lesson">Work through the lesson →</a>
+        <a href="assets/preview.webp">Preview Definition 2 ↗</a>
+      </div>
     </article>
-    <article>
-      <h2>Check an idea</h2>
-      <p>Review the formula from a photo before SymPy runs. Try an example in Python, SageMath or Jupyter. Check a named theorem in Lean 4.</p>
-      <a href="https://github.com/Jerome-Group/formalith/blob/main/docs/workbench.md#compute-formalize-and-write">Explore local tools →</a>
-    </article>
-    <article>
-      <h2>Write a paper</h2>
-      <p>Start with a LaTeX template. Link definitions, proofs and citations. Keep the original notes and every saved revision in your workspace.</p>
-      <a href="https://github.com/Jerome-Group/formalith/blob/main/Resources/Examples/Orbit.pdf">Read a sample paper ↗</a>
-    </article>
+  </section>
+
+  <section class="home-section tools" id="compute" aria-labelledby="compute-title">
+    <div class="section-intro">
+      <p class="eyebrow">Calculation and writing</p>
+      <h2 id="compute-title">From a calculation to a paper</h2>
+      <p>Review the equation in Calculator and run it with SymPy on your Mac. Save the result beside the problem or continue in a notebook.</p>
+      <a class="text-link" href="guide.html#tools">Use Calculator, code and Lean <span aria-hidden="true">→</span></a>
+    </div>
+    <figure class="calculation">
+      <a href="assets/calculator-example.webp"><img src="assets/calculator-example.webp" width="1480" height="1114" loading="lazy" decoding="async" alt="Formalith Calculator shows the parsed equation and the exact solutions one-half and two."></a>
+      <figcaption>In Calculator, 2<i>x</i><sup>2</sup> − 5<i>x</i> + 2 = 0 gives <i>x</i> ∈ {½, 2}.</figcaption>
+    </figure>
+    <div class="workbench-links">
+      <article>
+        <h3>Edit and run an example</h3>
+        <p>Open a Python, SageMath or Jupyter starter and edit the input. Save the output with its engine version, or check the statement of a proof in Lean 4.</p>
+        <a href="https://github.com/Jerome-Group/formalith/blob/main/docs/workbench.md#compute-formalize-and-write">Explore the local tools ↗</a>
+      </article>
+      <article>
+        <h3>Write up the proof</h3>
+        <p>Edit a LaTeX manuscript with its compiled PDF beside the source. Link the definitions and results your argument uses.</p>
+        <a href="https://github.com/Jerome-Group/formalith/blob/main/Resources/Examples/Orbit.pdf">Read the linked sample paper ↗</a>
+      </article>
+    </div>
+  </section>
+
+  <section class="home-section devices" id="devices" aria-labelledby="devices-title">
+    <div class="section-intro">
+      <h2 id="devices-title">One workspace across devices</h2>
+      <dl>
+        <div><dt>Mac</dt><dd>Keep your workspace here and run notebooks, Lean and LaTeX.</dd></div>
+        <div><dt>iPad</dt><dd>Read a source beside the lesson and sketch a solution.</dd></div>
+        <div><dt>iPhone</dt><dd>Reopen a reading or keep a question with the passage that prompted it.</dd></div>
+      </dl>
+      <a class="text-link" href="guide.html#pair">Pair with a Mac <span aria-hidden="true">→</span></a>
+      <a class="text-link" href="guide.html#mobile">Build for iPad and iPhone <span aria-hidden="true">→</span></a>
+    </div>
+    <div class="device-shots">
+      <figure>
+        <a href="assets/ipad.webp"><img src="assets/ipad.webp" width="1548" height="2064" loading="lazy" decoding="async" alt="A lesson about left cosets with the cited paper open beside it on iPad."></a>
+        <figcaption>iPad</figcaption>
+      </figure>
+      <figure>
+        <a href="assets/iphone.webp"><img src="assets/iphone.webp" width="828" height="1800" loading="lazy" decoding="async" alt="A passage defining an orbit map attached to a question on iPhone."></a>
+        <figcaption>iPhone</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="start" aria-labelledby="start-title">
+    <div>
+      <h2 id="start-title">Start with the sample workspace.</h2>
+      <p>Open a built-in lesson or bring a paper you’re already reading.</p>
+    </div>
+    <div class="actions">
+      <a class="primary" href="guide.html#install">Mac setup <span aria-hidden="true">→</span></a>
+      <a href="usage.html">Compare study costs →</a>
+    </div>
   </section>
 </main>
 <footer>
   <span>Formalith</span>
   <a href="guide.html">User guide</a>
   <a href="guide.html#pair">Pair devices</a>
-  <a href="usage.html">Study planner</a>
+  <a href="usage.html">Usage guide</a>
   <a href="https://github.com/Jerome-Group/formalith">Source ↗</a>
 </footer>
 </body>

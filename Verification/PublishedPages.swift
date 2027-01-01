@@ -33,6 +33,14 @@ struct PublishedPages {
           expect(document.readyState === 'complete' && byId('main'), 'document');
           expect(fits(), 'horizontal overflow');
           if ('\(name)' === 'index') {
+            const question = document.querySelector('#study details');
+            expect(question && !question.open, 'lesson needs a closed answer');
+            question?.querySelector('summary')?.click();
+            expect(question?.open && question.querySelector('p')?.innerText.includes('Normality') && fits(),
+                   'lesson answer did not open');
+            expect(document.querySelector('.calculation a')?.getAttribute('href') ===
+                   document.querySelector('.calculation img')?.getAttribute('src') &&
+                   document.querySelectorAll('.device-shots a img').length === 2, 'missing product examples');
             const controls = document.querySelectorAll('[data-view]');
             expect(controls.length > 0, 'missing tour');
             for (const button of controls) {

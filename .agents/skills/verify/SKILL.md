@@ -37,7 +37,7 @@ In the desktop captures compare `hover` (the cited lemma), `hover-quoted` (the s
 
 For an authorized metered check, use `bin/verify-routing "$app" --live --desktop --typeset --evidence "$evidence/requests"`. Use `--cases` and `--profiles` for a subset. Compare `--cases lesson statement` to see the same named result applied and quoted. The driver checks the actual model and effort, actions, revision targets and paper links. Read the mathematical answers and hint stopping points separately. Keep all request files private.
 
-For public documentation, run `bin/check-site --webkit` on Mac. It opens local pages at five widths, checks navigation and keyboard search, then closes them. Use `bin/check-site` on other platforms to check the sitemap, links, assets and scripts offline.
+For public documentation, run `bin/check-site --webkit` on Mac. It opens local pages at five widths, checks the lesson disclosure, product images, navigation and keyboard search, then closes them. Use `bin/check-site` on other platforms to check the sitemap, links, assets and scripts offline.
 
 Run `node --test Verification/StudyPlanner.test.cjs` for the public cost and allowance examples. In `docs/usage.html`, try the four presets, switch profiles and enter a meter reset. Check that an invalid schedule hides stale results and Pro has no general five-hour estimate.
 
