@@ -312,7 +312,9 @@ struct Session: Sendable {
         var note = prior?.record.content.note ?? Note(type: kind, originGoal: goalID, blocks: [], draft: true, sessionRecord: shared)
         guard !note.blocks.contains(where: { $0.id == turn.id }) else { return chat }
         note.retain(turn, in: chat)
-        let title = shared ? kind.rawValue + " · " + (goal?.title ?? pending?.title ?? chat.title) : chat.title
+        let step = goal?.record.content.goal?.kind == .course && dialogue.origin?.record == goalID && dialogue.origin?.block != nil
+        let name = shared ? goal?.title ?? pending?.title ?? chat.title : chat.title
+        let title = shared || step ? kind.rawValue + " · " + name : name
         let filing = chat.record.goals.isEmpty ? [goalID].compactMap { $0 } : chat.record.goals
         var record = prior?.record ?? Record(title: title, content: .note(note), goals: filing,
                                              subjects: goal?.record.subjects ?? pending?.subjects ?? [])

@@ -48,8 +48,9 @@ struct CourseDiscussion {
         } else {
             existing = nil
             let origin = item.reference(block: id)
+            let chat = Dialogue(origin: origin, mode: .teach, separateStudy: course.study == nil ? true : nil)
             record = Record(id: key, title: step.title, shortTitle: step.shortTitle,
-                            content: .conversation(Dialogue(origin: origin, mode: .teach)),
+                            content: .conversation(chat),
                             goals: [goal], subjects: item.record.subjects)
         }
     }

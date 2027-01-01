@@ -113,7 +113,7 @@ struct ComposerGuide: Hashable, Sendable {
             var role = item.kind.rawValue
             switch item.record.content {
             case .note(let note):
-                guard !note.blocks.isEmpty, note.sessionRecord != true || attached else { continue }
+                guard !note.blocks.isEmpty, !note.collectsExchanges || attached else { continue }
                 let block = note.blocks.first { $0.id == match.block } ?? note.blocks[0]
                 ref = item.reference(block: block.id)
                 role = block.role.rawValue

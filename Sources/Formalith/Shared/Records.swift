@@ -438,6 +438,9 @@ struct Note: Codable, Hashable, Sendable {
     var sessionRecord: Bool?
     var sketch: Sketch?
 
+    // Both shared (true) and per-chat (false) records collect question/answer pairs.
+    var collectsExchanges: Bool { sessionRecord != nil }
+
     var reviewSources: [Reference] {
         var seen = Set(blocks.flatMap { ($0.inlineLinks ?? []).compactMap(\.resolved) })
         return (sources + blocks.flatMap(\.citations)).filter { seen.insert($0).inserted }
