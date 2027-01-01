@@ -163,11 +163,13 @@ struct GoalRoadmap: View {
 
     var body: some View {
         let resume = item.resumeStep(in: desk.state)
+        let guide = desk.overview.courses[item.id]
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: full) {
                 HStack(alignment: .top, spacing: 0) {
                     ForEach(steps) { step in
                         let current = step.id == resume?.id
+                        let status = guide?.row(for: step)?.label ?? step.stage.rawValue
                         let color = step.stage == .revisit ? Color.rust : current || step.stage == .done ? Color.jade : .secondary
                         Button {
                             desk.visit(.item(item.id), anchor: item.reference(block: step.id))
@@ -175,7 +177,7 @@ struct GoalRoadmap: View {
                             VStack(alignment: .leading, spacing: 5) {
                                 HStack(spacing: 4) {
                                     Image(systemName: icon(step.stage)).foregroundStyle(color)
-                                    Text(step.stage.rawValue).font(.caption).foregroundStyle(color)
+                                    Text(status).font(.caption).foregroundStyle(color)
                                     if step.id != steps.last?.id {
                                         Rectangle().frame(height: 1).foregroundStyle(Color.secondary.opacity(0.3))
                                         Image(systemName: "chevron.right").font(.system(size: 8)).foregroundStyle(.secondary)
@@ -184,7 +186,7 @@ struct GoalRoadmap: View {
                                 Text(mathLabel: step.displayTitle).font(.callout.weight(current ? .semibold : .regular))
                                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                             }.frame(width: 144, alignment: .leading).padding(.trailing, 10).contentShape(Rectangle())
-                        }.buttonStyle(.plain).help(step.title).id(step.id).accessibilityLabel(step.stage.rawValue + " · " + step.title)
+                        }.buttonStyle(.plain).help(step.title).id(step.id).accessibilityLabel(status + " · " + step.title)
                     }
                 }.padding(.vertical, 6)
             }.onAppear { if let next = resume { proxy.scrollTo(next.id, anchor: .center) } }

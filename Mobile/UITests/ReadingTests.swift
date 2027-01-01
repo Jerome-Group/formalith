@@ -191,6 +191,20 @@ final class ReadingTests: XCTestCase {
         XCTAssertFalse(app.buttons["Copy source"].exists)
     }
 
+    func testCourseOutlineReachesTheStepExerciseWithoutStartingAChat() {
+        let app = open("course")
+        tap("course-outline", in: app)
+        tap("course-step-2", in: app)
+        let question = app.buttons["Find the stabilizer of a vertex"].firstMatch
+        if !question.waitForExistence(timeout: 2) || !question.isHittable { app.swipeUp() }
+        tap("Find the stabilizer of a vertex", in: app)
+        XCTAssertTrue(app.buttons["Write attempt"].waitForExistence(timeout: 8))
+        app.terminate()
+        let home = open("course")
+        XCTAssertTrue(home.buttons["Start chat"].waitForExistence(timeout: 8))
+        XCTAssertFalse(home.buttons["Resume chat"].exists)
+    }
+
     func testCourseChatReopensSameOfflineQuestionFromHome() {
         let app = open("course")
         tap("Start chat", in: app)

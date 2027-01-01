@@ -317,6 +317,12 @@ private struct ResumeWork: View {
                     } else if !goal.objective.isEmpty {
                         Text(goal.objective).foregroundStyle(.secondary).lineLimit(3).help(goal.objective)
                     }
+                    if let guide = overview.courses[item.id] {
+                        Button { desk.visit(.item(item.id)) } label: {
+                            Label(guide.summary, systemImage: "list.number")
+                                .font(.callout).multilineTextAlignment(.leading)
+                        }.buttonStyle(.plain).foregroundStyle(Theme.accent).help("See the course outline and practice questions")
+                    }
                     if !goal.path.isEmpty { GoalRoadmap(item: item, goal: goal) }
                     HStack(spacing: 12) {
                         if let step = next {

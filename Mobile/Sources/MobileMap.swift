@@ -373,11 +373,11 @@ struct MobileMap: View {
                             if frame.size.width >= 790 && !typeSize.isAccessibilitySize {
                                 HStack(alignment: .top, spacing: 25) {
                                     steps(plan, item: item)
-                                    supporting(materials).frame(width: min(410, frame.size.width * 0.39))
+                                    supporting(materials, guide: workspace.overview.courses[item.id]).frame(width: min(410, frame.size.width * 0.39))
                                 }
                             } else {
                                 steps(plan, item: item)
-                                supporting(materials)
+                                supporting(materials, guide: workspace.overview.courses[item.id])
                             }
                         }
                     }.toolbar { JumpButton(title: workspace.folder?.name ?? "Go to") }
@@ -406,7 +406,8 @@ struct MobileMap: View {
                     VStack(alignment: .leading, spacing: 10) {
                         NavigationLink(value: Destination.record(item.id, item.reference(block: step.id))) {
                             VStack(alignment: .leading, spacing: 6) {
-                                Text(step.stage.rawValue).font(.caption.weight(.semibold))
+                                Text(workspace.overview.courses[item.id]?.row(for: step)?.mapLabel ?? step.stage.rawValue)
+                                    .font(.caption.weight(.semibold))
                                     .foregroundStyle(step.stage == .revisit ? Theme.warning : active ? Theme.accent : Theme.secondary)
                                 Text(mathLabel: step.displayTitle).font(.headline).multilineTextAlignment(.leading)
                             }
@@ -424,14 +425,15 @@ struct MobileMap: View {
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func supporting(_ materials: GoalMaterials) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            if !materials.work.isEmpty {
+    private func supporting(_ materials: GoalMaterials, guide: CourseGuide?) -> some View {
+        let work = materials.work.filter { $0.kind != .exercise || guide?.represented.contains($0.id) != true }
+        return VStack(alignment: .leading, spacing: 14) {
+            if !work.isEmpty {
                 SectionTitle("Work in this goal")
                 Panel {
-                    ForEach(materials.work) { item in
+                    ForEach(work) { item in
                         NavigationLink(value: Destination.record(item.id)) { EntryRow(saved: item) }.buttonStyle(.plain)
-                        if item.id != materials.work.last?.id { Divider() }
+                        if item.id != work.last?.id { Divider() }
                     }
                 }
             }
