@@ -46,6 +46,14 @@ extension Question {
         text.lowercased().replacingOccurrences(of: "’", with: "'")
     }
 
+    var actionRequest: String {
+        guard selection != nil, [.teach, .proof, .example, .hint].contains(mode) else { return normalized }
+        return normalized
+            .replacing(#/\blink (?:back )?to (?:the |this |my )?(?:selected |attached )?(?:exercise|problem|question|page|material|source|passage)\b/#, with: "cite the selection")
+            .replacing(#/\blink (?:each|every|the) (?:key )?(?:claim|result|step|statement)s? to (?:its|the|their) (?:source )?pages?\b/#, with: "cite each result")
+            .replacing(#/\blink (?:the )?(?:relevant |corresponding )?pages?\b(?=\s*(?:[,.!?]|$))/#, with: "cite pages")
+    }
+
     private var exclusions: Set<String> {
         var result = Set<String>()
         for match in normalized.matches(of: #/\bno\s+([^.!?;\n]{1,140})/#) {
@@ -90,8 +98,10 @@ extension Question {
 
     private var requestsPremise: Bool {
         let subject = normalized.contains(#/\b(?:premises?|dependenc(?:y|ies)|depends? on|relies on|assumptions?)\b/#)
-        let action = normalized.contains(#/\b(?:record|save|track|register|attach|bind|add|link|mark|set|encode|treat|flag)\b/#)
-        return subject && action && !normalized.contains(#/\b(?:do not|don't|never|without) (?:record|save|track|register|attach|bind|add|link|mark|set|encode|treat|flag)/#)
+        guard subject else { return false }
+        let prompt = normalized.contains(#/\b(?:premises?|dependenc(?:y|ies)|depends? on|relies on)\b/#) ? normalized : actionRequest
+        let action = prompt.contains(#/\b(?:record|save|track|register|attach|bind|add|link|mark|set|encode|treat|flag)\b/#)
+        return action && !normalized.contains(#/\b(?:do not|don't|never|without) (?:record|save|track|register|attach|bind|add|link|mark|set|encode|treat|flag)/#)
     }
 
     var allowsPredictions: Bool { mode != .hint && !requestsHintOnly && !readOnly && !limitsExtras }
