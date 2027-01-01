@@ -19,6 +19,11 @@ struct Practice: View {
         Panel {
             MathText(parts: passages)
             if let source = exercise.source {
+                if source.region != nil || source.unit != nil || !source.quote.isEmpty {
+                    ExerciseOriginal(reference: source) { ref in
+                        try await workspace.disk.exerciseReadings(for: ref)
+                    } open: { path.follow($0) }
+                }
                 if path.canReturn(from: saved.id, to: source), let paper = workspace.state.current[source.record],
                    paper.revision == source.revision {
                     Button(MathLabel.plain(paper.title), systemImage: "arrow.uturn.backward") { path.pages.removeLast() }

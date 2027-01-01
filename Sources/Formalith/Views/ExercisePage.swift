@@ -31,6 +31,14 @@ struct ExercisePage: View {
                 } else {
                     MathPaper(sections: exercise.reading(showSolution: reveal).map { PaperSection(source: $0.markdown) },
                               size: size + 1)
+                    if let source = exercise.source, source.region != nil || source.unit != nil || !source.quote.isEmpty {
+                        ExerciseOriginal(reference: source) { ref in
+                            let library = try desk.store()
+                            return try await Task.detached(priority: .userInitiated) {
+                                try library.exerciseReadings(for: ref)
+                            }.value
+                        } open: { desk.openReference($0) }
+                    }
                     assistance
                     Divider()
                     work

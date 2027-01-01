@@ -220,6 +220,10 @@ actor MobileDisk {
         return (try activate(library), saved)
     }
 
+    func exerciseReadings(for ref: Reference) throws -> [ExerciseReading] {
+        try requireLibrary().exerciseReadings(for: ref)
+    }
+
     func drawing(for item: Saved) throws -> SketchDraft {
         try requireLibrary().sketchDraft(for: item)
     }

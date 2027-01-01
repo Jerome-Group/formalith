@@ -360,6 +360,9 @@ struct CommandService: Sendable {
             let updated = try state.appendingPath(to: target, parts: readings, together: args.values.contains("--together"),
                                                    reason: args.option("reason") ?? "", operation: op)
             return try saved(updated, base)
+        case "exercise-preview":
+            guard let exercise = try item().record.content.exercise else { throw Problem.message("Choose an exercise.") }
+            return try .success(exercise.source.map { try library.exerciseReadings(for: $0) } ?? [])
         case "readings":
             let source = try item()
             let page = try args.option("page").map { value -> Int in

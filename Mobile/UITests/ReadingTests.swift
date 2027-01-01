@@ -191,6 +191,14 @@ final class ReadingTests: XCTestCase {
         XCTAssertFalse(app.buttons["Copy source"].exists)
     }
 
+    func testExerciseOriginalZoomAndFitKeepTheAttemptAvailable() {
+        let app = open("open-exercise", audit: true)
+        tap("Zoom", in: app)
+        tap("Fit", in: app)
+        tap("Write attempt", in: app)
+        XCTAssertTrue(app.buttons["Save attempt"].waitForExistence(timeout: 5))
+    }
+
     func testCourseOutlineReachesTheStepExerciseWithoutStartingAChat() {
         let app = open("course")
         tap("course-outline", in: app)
