@@ -43,6 +43,37 @@ test("pipes in norms, conditions and arrays belong to the formula, even in the h
     for (const exact of ["|v|", "2|v|", "\\|v\\|", "P(A|B)", "{c|c}"]) assert.ok(html.includes(exact), exact);
 });
 
+test("numbered rows retain both labels, a nearby page key and the original copyable TeX", () => {
+    for (const [environment, left] of [["aligned", "x&"], ["gathered", "x"]]) {
+        const source = [
+            "\\begin{" + environment + "}", left + "=1 \\tag{a}\\\\", left + "=2 \\tag{b}", "\\end{" + environment + "}"
+        ].join("\n");
+        const html = render("$$\n" + source + "\n$$\nCompare the two rows. [[R2]]");
+        assert.equal(html.match(/class="katex-display"/g)?.length, 1);
+        assert.ok(html.includes(source.replaceAll("&", "&amp;")));
+        const visible = html.split('class="katex-html"').at(-1).replace(/<[^>]+>/g, "");
+        assert.match(visible, /\(a\).*\(b\)/s);
+        assert.match(html, /\[\[R2\]\]/);
+    }
+});
+
+test("a boxed conclusion in an aligned proof keeps its expressions and original marker", () => {
+    const source = "\\begin{aligned}u&=2t,\\\\\\boxed{u^2&=4t^2.}\\end{aligned}";
+    const html = render("$$\n" + source + "\n$$");
+    assert.match(html, /\\boxed\{u\^2&amp;=4t\^2\.\}/);
+    assert.match(html, /<menclose notation="box">/);
+});
+
+test("a layout fallback cannot reinterpret other TeX or create active markup", () => {
+    const loose = "\\begin{aligned}x &= 2 \\\\ \\boxed{x&<3} \\notACommand\\end{aligned}";
+    assert.match(renderer.render("$$" + loose + "$$"), /katex-error|color:#cc0000/);
+    assert.match(renderer.render("$$\\tag{p}\\tag{q}$$"), /katex-error/);
+    const dangerous = "\\begin{aligned} a&=2\\tag{1}\\\\ x&<script>\\tag{2}\\end{aligned}";
+    const safe = render("$$\n" + dangerous + "\n$$");
+    assert.doesNotMatch(safe, /<script>/);
+    assert.match(safe, /&lt;script&gt;/);
+});
+
 test("prose, code and ordinary Markdown tables keep their bars", () => {
     assert.match(render("A | B\n--- | ---\nplain \\| bar | end"), /<td>plain \| bar<\/td>/);
     const table = "| a | b |\n|---|---|\n| $|v|$ | end |";

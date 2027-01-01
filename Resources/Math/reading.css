@@ -2,6 +2,12 @@ main, main.reading {
   font-family: KaTeX_Main, "Iowan Old Style", Georgia, serif;
   font-kerning: normal; line-height: 1.48; text-rendering: optimizeLegibility;
 }
+/* Preserve the color cues on marked working against a dark page. */
+@media (prefers-color-scheme: dark) {
+  .katex-html [style^="color:blue;" i] { color: #89baff !important; }
+  .katex-html [style^="color:red;" i] { color: #ff9695 !important; }
+  .katex-html [style^="color:green;" i] { color: #86dba6 !important; }
+}
 main .prose { display: flow-root; }
 .prose > :first-child { margin-top: 0; }
 .prose > :last-child { margin-bottom: 0; }

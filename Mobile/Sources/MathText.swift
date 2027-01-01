@@ -289,6 +289,18 @@ private struct MathWeb: UIViewRepresentable {
         guard preview as? [Int] == [2, 1, 0] else {
             throw Problem.message("Passage questions must show both the inline formula and the complete display equation.")
         }
+        let alignment = try await web.callAsyncJavaScript(#"""
+        const expression = "\\begin{aligned}u&=2t \\tag{1}\\\\\\boxed{u^2&=4t^2}\\tag{2}\\end{aligned}";
+        formalithRender([{text: "$$\n" + expression + "\n$$"}], 16, null);
+        const root = document.querySelector(".katex");
+        return !document.querySelector(".katex-error") && !!root?.querySelector("menclose") &&
+            root.querySelector("annotation")?.textContent.trim() === expression &&
+            root.querySelector(".katex-html").textContent.includes("(2)") &&
+            passageText(root.parentElement.cloneNode(true), true).includes(expression);
+        """#, contentWorld: .page)
+        guard alignment as? Bool == true else {
+            throw Problem.message("The equation tags, boxed result or the original TeX disappeared.")
+        }
         let cells = try JSONSerialization.jsonObject(with: Codec.encode(sample.readingParts))
         let output = try await web.callAsyncJavaScript("""
         formalithRender(cells, 16, null);
