@@ -421,8 +421,28 @@ final class CatalogTests: XCTestCase {
         compare.mode = .discuss
         compare.text = "Check each part of the solution against our earlier walkthrough."
         XCTAssertTrue(compare.guidance(goal: nil, offered: []).contains("Compare only the parts on PDF pages 2–4"))
+        XCTAssertTrue(compare.guidance(goal: nil, offered: []).contains("each requested example"))
+        compare.text = "Go through the examiner’s feedback and every error on these pages."
+        let review = try Session(library: library).makeRequest(compare, manifest: manifest, history: "")
+        XCTAssertTrue(review.instructions.contains("Review PDF pages 2–4"))
+        XCTAssertTrue(review.instructions.contains("at most 3 headings"))
+        XCTAssertTrue(review.instructions.contains("correct argument once"))
+        XCTAssertTrue(review.instructions.contains("two display blocks per page"))
+        XCTAssertTrue(review.instructions.contains("never infer missing marks"))
+        XCTAssertTrue(review.instructions.contains("requested proofs"))
+        XCTAssertFalse(review.instructions.contains("earlier answers"))
         compare.text = "Check the whole paper against our earlier solutions."
+        XCTAssertFalse(compare.guidance(goal: nil, offered: []).contains("Review PDF pages"))
         XCTAssertFalse(compare.guidance(goal: nil, offered: []).contains("Compare only"))
+        for prompt in ["Explain the coordinate change.", "Just a hint about the review annotations.",
+                       "Review the examiner's feedback for the entire paper."] {
+            compare.text = prompt
+            XCTAssertFalse(compare.guidance(goal: nil, offered: []).contains("Review PDF pages"))
+        }
+        compare.text = "Read the review annotations and correct any mistakes."
+        XCTAssertTrue(compare.guidance(goal: nil, offered: []).contains("Review PDF pages"))
+        compare.selection?.region?.width = 0.25
+        XCTAssertFalse(compare.guidance(goal: nil, offered: []).contains("Review PDF pages"))
         var single = question
         single.companions = []
         XCTAssertTrue(single.guidance(goal: nil, offered: []).contains("at most 1 topic heading"))

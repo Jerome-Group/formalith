@@ -145,8 +145,7 @@ extension Turn {
             ], draft: "Skip \(location). Find the next printed question in this reading and show its page before we continue.", title: nil)
         }
         let prompt = String(question.prefix(900))
-        if let focus = problem ?? location, DiscussionHistory.comparesSolutions(prompt) ||
-            prompt.contains(#/(?i)\b(?:examiner(?:['’]s)?|grader(?:['’]s)?|marking scheme|review annotations)\b/#) {
+        if let focus = problem ?? location, DiscussionHistory.reviewsFeedback(prompt) {
             let issue = subject == nil && named == nil ? "the argument on \(focus)" : topic
             return ReplySuggestions(directions: [
                 "On \(focus), which step needs more than just a correct final answer?",
