@@ -61,17 +61,26 @@ extension ContextManifest {
             }
             return ($0.status == .finished || $0.status == .stale) && !$0.answer.isEmpty && !$0.intersects(excluded ?? [])
         }
-        var remaining = 10_000
+        // Recovering the middle of a clipped proof can require rereading the whole chat.
+        // For an exact set of page matches, fit the shorter answers first and give
+        // their unused space to longer ones. Keep the same order and citation keys.
+        let comparing = history.matchedAllPageProblems
+        var remaining = comparing ? 26_000 : 10_000
         var rows: [(Int, String)] = []
         var seen = Set<String>()
         let material = text
-        let positions = history.focused + history.recent
+        let positions = comparing
+            ? history.focused.sorted { turns[$0].answer.utf8.count < turns[$1].answer.utf8.count }
+            : history.focused + history.recent
         let keys = Dictionary(uniqueKeysWithValues: positions.sorted(by: >).enumerated().map { ($1, "H\($0 + 1)") })
         for (offset, position) in positions.enumerated() {
             guard remaining > 180, let key = keys[position] else { break }
             let turn = turns[position]
             let focused = offset < history.focused.count
-            let allowance = focused ? 8_000 / history.focused.count : (offset < history.focused.count + 2 ? 5_280 : 1_440)
+            let allowance: Int
+            if comparing { allowance = min(16_000, remaining / (positions.count - offset)) }
+            else if focused { allowance = 8_000 / history.focused.count }
+            else { allowance = offset < history.focused.count + 2 ? 5_280 : 1_440 }
             let room = min(remaining, allowance) - 80
             let prompt = DiscussionHistory.excerpt(turn.question, bytes: min(1_200, room / 3))
             let space = room - prompt.utf8.count

@@ -4,6 +4,7 @@ import Foundation
 struct DiscussionHistory {
     let focused: [Int]
     let recent: [Int]
+    let matchedAllPageProblems: Bool
 
     private static func asksForWholePaper(_ text: String) -> Bool {
         text.contains(#/(?i)\b(?:(?:whole|entire|full|complete) (?:paper|document|exam|answer key|solutions?|worksheet)|all (?:the )?(?:questions|problems|pages))\b/#)
@@ -67,7 +68,8 @@ struct DiscussionHistory {
         }
         focused = found
         let others = turns.indices.suffix(12).reversed().filter { !found.contains($0) && eligible(turns[$0]) }
-        recent = fromPages && problems.isEmpty ? [] : others
+        matchedAllPageProblems = fromPages && problems.isEmpty
+        recent = matchedAllPageProblems ? [] : others
     }
 
     private static func numbers(_ phrase: Substring) -> Set<Int> {

@@ -26,7 +26,7 @@ struct ContextManifest: Codable, Sendable {
     var inventoryRecords: [UUID]?
     var linkedWorkspaces: [WorkspaceBrief]?
     var focusedExercise: Bool?
-    var policyVersion: Int? = 13
+    var policyVersion: Int? = 14
     var textDigest: String?
     var citations: [Citation]?
 
