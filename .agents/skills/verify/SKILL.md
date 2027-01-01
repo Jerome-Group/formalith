@@ -37,6 +37,8 @@ In the desktop captures compare `hover` (the cited lemma), `hover-quoted` (the s
 
 For an authorized metered check, use `bin/verify-routing "$app" --live --desktop --typeset --evidence "$evidence/requests"`. Use `--cases` and `--profiles` for a subset. Compare `--cases lesson statement` to see the same named result applied and quoted. The driver checks the actual model and effort, actions, revision targets and paper links. Read the mathematical answers and hint stopping points separately. Keep all request files private.
 
+For a multi-turn cost measurement, use `bin/verify-routing "$app" --live --sessions --profiles balanced --evidence "$evidence/study"`. Each named profile spends Codex allowance on two six-turn conversations from `Verification/StudySessions.json`. Inspect the last note and the correctness of the answers separately from the totals. The measured cost is the API equivalent, not a subscription charge.
+
 To exercise a live follow-up prediction and decline then approve a preference change in an isolated settings domain, run `FORMALITH_DIRECTIONS_LIVE_TEST=1 FORMALITH_SETTINGS_LIVE_TEST=1 swift test --filter RoutingTests`. These checks also use the signed-in Codex account.
 
 For notes and conversations, run the Typeset notes and replies journey. Compare a saved reference with its destination after following it in each reader. Check the chat offset in `observe` at the question and again after following the reply. For the Agent journey, check **Chats** in a tab and the title menu in the side pane while resizing a draft.
