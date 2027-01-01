@@ -99,7 +99,10 @@ extension LibraryState {
     func assemble(_ manifest: inout ContextManifest, request: ContextRequest, limit: Int) {
         let goal = request.goal, selected = manifest.selection, additional = request.additional
         let conversation = request.chat
-        let study = studyRecord(goal: goal, chat: conversation.flatMap { current[$0]?.record.content.conversation })
+        let chat = conversation.flatMap { current[$0]?.record.content.conversation }
+        let study = studyRecord(goal: goal, chat: chat)
+        let courseStep = goal.flatMap { current[$0]?.record.content.goal?.kind } == .course &&
+            chat?.origin?.record == goal && chat?.origin?.block != nil
         let reviews = Dictionary(grouping: reviewSteps, by: \.note)
         var remaining = limit - (selected?.quote.count ?? 0)
         let eligible = active.filter { item in
@@ -108,6 +111,8 @@ extension LibraryState {
             if item.record.refers(to: request.excluded) { return false }
             if case .proposal = item.record.content { return false }
             if goal == item.id || item.id == selected?.record || additional.contains(item.id) { return true }
+            if courseStep, item.id != study?.id, item.record.content.note?.collectsExchanges == true,
+               reviews[item.id] == nil { return false }
             if let goal, item.record.goals.contains(goal) { return true }
             guard request.fullWorkspace, !request.question.isEmpty else { return false }
             return [.source, .note, .exercise, .result, .lean, .python, .notebook, .sage, .manuscript, .goal].contains(item.kind)
@@ -215,9 +220,9 @@ extension LibraryState {
                         text += "Waiting on \(passage(wait, length: 0)).\n"
                     }
                 }
-                var blocks = note.sessionRecord == true ? note.recentSections : note.blocks
+                var blocks = note.collectsExchanges ? note.recentSections : note.blocks
                 let order = Dictionary(note.blocks.enumerated().map { ($0.element.id, $0.offset + 1) }, uniquingKeysWith: min)
-                if note.sessionRecord == true { text += "Study draft. Discussion does not establish mastery.\n" }
+                if note.collectsExchanges { text += "Study draft. Discussion does not establish mastery.\n" }
                 if let key = relevance.block, let index = blocks.firstIndex(where: { $0.id == key }) {
                     ref.block = key
                     let match = blocks.remove(at: index)

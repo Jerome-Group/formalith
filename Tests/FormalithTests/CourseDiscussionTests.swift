@@ -79,6 +79,50 @@ final class CourseDiscussionTests: XCTestCase {
         XCTAssertTrue(try library.get(saved.id).record.archived)
     }
 
+    func testCourseDraftsStayWithTheirStepAndAreAvailableByExplicitAttachment() async throws {
+        let session = Session(library: library, hooks: AgentHooks(settings: { AgentOptions() }))
+        func teach(_ i: Int, result: String) async throws -> Saved {
+            let planned = try discussion(i)
+            var record = planned.record
+            var chat = try XCTUnwrap(record.content.conversation)
+            let turn = Turn(mode: .teach, question: "Explain the step", answer: result,
+                            passage: steps[i].source, status: .finished)
+            chat.turns.append(turn)
+            record.content = .conversation(chat)
+            let entry = try library.save(record, base: planned.existing?.revision)
+            let updated = try await session.retain(turn, chat: entry, settings: AgentOptions(),
+                                                  previous: library.read(), context: ContextRequest(goal: course.id, chat: entry.id))
+            return try library.get(XCTUnwrap(updated.record.content.conversation?.study))
+        }
+        let first = try await teach(0, result: "First construction")
+        let second = try await teach(1, result: "Second construction")
+        let again = try await teach(0, result: "An extension of the first")
+        XCTAssertNotEqual(first.id, second.id)
+        XCTAssertEqual(first.id, again.id)
+        XCTAssertEqual(again.record.content.note?.blocks.count, 4)
+        XCTAssertEqual(second.record.content.note?.blocks.count, 2)
+        let state = try library.read()
+        var request = ContextRequest(goal: course.id, chat: try discussion(1).existing?.id,
+                                     question: "Explain the step", fullWorkspace: true)
+        let material = try request.assemble(in: library, state: state)
+        XCTAssertTrue(material.text.contains("Second construction"))
+        XCTAssertFalse(material.text.contains("First construction"))
+        XCTAssertFalse(material.text.contains("extension of the first"))
+        request.additional.insert(first.id)
+        XCTAssertTrue(try request.assemble(in: library, state: state).text.contains("First construction"))
+    }
+
+    func testCourseHonorsAnExplicitDefaultStudyRecord() throws {
+        let note = try library.save(Record(title: "One notebook", content: .note(Note(type: .study)), goals: [course.id]))
+        var goal = try XCTUnwrap(course.record.content.goal)
+        goal.study = note.id
+        var record = course.record
+        record.content = .goal(goal)
+        _ = try library.save(record, base: course.revision)
+        let first = try discussion(0)
+        XCTAssertEqual(try library.read().studyRecord(goal: course.id, chat: first.record.content.conversation)?.id, note.id)
+    }
+
     func testResumeFindsRecentStepWithoutClaimingCompletionOrResurrectingArchivedWork() throws {
         XCTAssertEqual(course.resumeStep(in: try library.read())?.id, steps[0].id)
         let second = try library.save(discussion(1).record)
