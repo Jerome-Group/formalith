@@ -138,6 +138,12 @@ private struct PaperFrame: NSViewRepresentable {
 
         func dismissPreview() { hover.close() }
 
+        private func citation(in id: String, text: String) -> (PaperSection, ReadingCitation)? {
+            guard let index = frame.paper.sections.firstIndex(where: { ($0.key?.uuidString ?? "") == id }),
+                  let citation = frame.citations[index].first(where: { $0.text == text }) else { return nil }
+            return (frame.paper.sections[index], citation)
+        }
+
         private func show(_ value: [String: Any], in view: WKWebView) {
             hover.close()
             guard let x = value["x"] as? Double, let y = value["y"] as? Double,
@@ -154,10 +160,10 @@ private struct PaperFrame: NSViewRepresentable {
                 return
             }
             guard let id = value["id"] as? String, let text = value["text"] as? String,
-                  let row = frame.paper.sections.first(where: { ($0.key?.uuidString ?? "") == id }),
-                  let citation = row.links?.first(where: { $0.text == text }), let ref = citation.resolved,
+                  let (row, displayed) = citation(in: id, text: text), let ref = displayed.target.resolved,
                   let library = frame.library else { return }
-            let earlier = frame.citations.joined().first(where: { $0.target == citation })?.status.isEmpty == false
+            let citation = displayed.target
+            let earlier = displayed.status == InlineLink.Status.earlier.rawValue
             let desk = frame.desk
             let paragraph = value["paragraph"] as? String ?? ""
             hover.show(at: rect, in: view) { [weak self] in
@@ -226,9 +232,8 @@ private struct PaperFrame: NSViewRepresentable {
             case "hidePreview": hover.leave()
             case "citation":
                 if let value = body["value"] as? [String: String], let key = value["id"], let text = value["text"],
-                   let row = frame.paper.sections.first(where: { ($0.key?.uuidString ?? "") == key }),
-                   let link = row.links?.first(where: { $0.text == text }) {
-                    follow(link, in: row)
+                   let (row, link) = citation(in: key, text: text) {
+                    follow(link.target, in: row)
                 }
             case "link":
                 if let link = body["value"] as? String, let url = URL(string: link),

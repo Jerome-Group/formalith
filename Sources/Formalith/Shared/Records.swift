@@ -76,6 +76,21 @@ struct ReadingCitation: Encodable, Equatable {
     enum CodingKeys: String, CodingKey { case text, label, status, page, coveredBy, marker }
 
     init(_ link: InlineLink, among links: [InlineLink] = [], in state: LibraryState) {
+        // Old messages retain their saved bytes. Only a second, unambiguous
+        // base key in the same answer can supply a page in the reader.
+        if let invalid = link.unverifiedSection {
+            let matches = links.filter { $0.text == "[[\(invalid.key)]]" }
+            if matches.count == 1, let ref = matches[0].resolved, let item = state.current[ref.record],
+               link.inspectedPage(ref, in: item) {
+                text = link.text
+                label = matches[0].displayLabel(in: state)
+                status = "Page only"
+                page = ref.printedPage ?? ref.page.map(String.init)
+                target = InlineLink(text: text, label: label, targets: [ref])
+                coveredBy = []
+                return
+            }
+        }
         target = link
         text = link.text
         label = link.displayLabel(in: state)
@@ -102,6 +117,22 @@ struct CitationMarkers {
 }
 
 extension InlineLink {
+    /// An image key already pins the edition and page. An unverified suffix
+    /// must never turn a numbered list item into a new proof dependency.
+    var unverifiedSection: (key: String, page: Int, number: String)? {
+        guard targets.isEmpty,
+              let token = text.wholeMatch(of: #/\[\[([RT]\d{1,4}):p(\d{1,6}):s(\d+(?:\.\d+)*)\]\]/#),
+              let page = Int(token.2) else { return nil }
+        return (String(token.1), page, String(token.3))
+    }
+
+    func inspectedPage(_ ref: Reference, in item: Saved) -> Bool {
+        guard let invalid = unverifiedSection, ref.page == invalid.page, item.contains(ref),
+              let source = item.record.content.source,
+              !source.units.contains(where: { $0.sectionNumber == invalid.number }) else { return false }
+        return ref.region == nil || ReadingRange(images: [ref]) != nil
+    }
+
     func coveringNames(in links: [InlineLink]) -> [String] {
         guard text.hasPrefix("[["), let ref = resolved else { return [] }
         return links.compactMap { name in
@@ -404,6 +435,11 @@ struct SourceUnit: Codable, Identifiable, Hashable, Sendable {
     var last: Int
     var heading: String?
     var until: String?
+
+    var sectionNumber: String? {
+        let heading = title.components(separatedBy: " › ").last ?? ""
+        return heading.firstMatch(of: #/^\s*§?\s*(\d+(?:\.\d+)*)\b/#).map { String($0.1) }
+    }
 
     func passage(_ text: String, on page: Int) -> String {
         var excerpt = text[...]

@@ -11,7 +11,7 @@ enum WindowReviewAction: String, CaseIterable {
     case outline, openExchange = "open-exchange"
     case sources, openSource = "open-source"
     case hoverPDF = "hover-pdf", model, attachDrawing = "attach-drawing"
-    case hoverCitation = "hover-citation", followCitation = "follow-citation"
+    case hoverCitation = "hover-citation", followCitation = "follow-citation", followPage = "follow-page"
     case compareQuote = "compare-quote", openQuote = "open-quote"
     case hoverSymbol = "hover-symbol", hoverSource = "hover-source", followSource = "follow-source"
 }
@@ -157,13 +157,14 @@ extension Desk {
                 throw Problem.message("Cannot send the PDF hover event.")
             }
             NSApp.postEvent(event, atStart: true)
-        case .hoverSymbol, .hoverSource, .hoverCitation, .followCitation, .followSource:
+        case .hoverSymbol, .hoverSource, .hoverCitation, .followCitation, .followSource, .followPage:
             let surfaces = window.contentView?.webSurfaces ?? []
             var inspected = [String]()
             for web in surfaces where web.url?.isFileURL == true {
                 let found = try await web.callAsyncJavaScript("""
                     const targets = [...document.querySelectorAll("button.citation:not(.marker)")];
                     const target = action === "hover-symbol" ? document.querySelector("[data-notation]")
+                                 : action === "follow-page" ? [...document.querySelectorAll("button.marker")].find(b => b.textContent.includes("Page only"))
                                  : action.endsWith("-source") ? targets.at(1) : targets.at(0);
                     if (!target) return false;
                     if (action.startsWith("follow-")) target.click();
