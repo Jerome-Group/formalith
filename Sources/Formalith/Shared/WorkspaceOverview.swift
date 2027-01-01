@@ -355,6 +355,7 @@ extension Goal {
         for step in path {
             if let source = step.source { ids.insert(source.record) }
             for ref in step.companions ?? [] { ids.insert(ref.record) }
+            for reading in step.assignments ?? [] { ids.insert(reading.start.record) }
         }
         return ids
     }

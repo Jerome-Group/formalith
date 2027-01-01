@@ -85,6 +85,7 @@ struct CourseGuide {
             for ref in [step.source].compactMap({ $0 }) + (step.companions ?? []) where usable(ref.record)?.contains(ref) == true {
                 linked.insert(ref.record)
             }
+            for entry in step.assignments ?? [] where entry.source(in: state) != nil { linked.insert(entry.start.record) }
             if let chat { linked.insert(chat.id) }
             if let note { linked.insert(note.id) }
             let replies = dialogue?.turns.filter { $0.status == .finished && !$0.answer.isEmpty }.count ?? 0

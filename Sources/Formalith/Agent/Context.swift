@@ -26,7 +26,7 @@ struct ContextManifest: Codable, Sendable {
     var inventoryRecords: [UUID]?
     var linkedWorkspaces: [WorkspaceBrief]?
     var focusedExercise: Bool?
-    var policyVersion: Int? = 14
+    var policyVersion: Int? = 15
     var textDigest: String?
     var citations: [Citation]?
 
@@ -222,9 +222,16 @@ extension LibraryState {
                 if let syllabus = g.syllabus {
                     text += "\nSyllabus · \(g.syllabusUse?.nonempty ?? "Optional reference"). Use only for this purpose. \(passage(syllabus, length: 260))"
                 }
-                for (index, step) in g.readingSteps(near: pageFocus) {
+                let stepID = courseStep && item.id == goal ? chat?.origin?.block : nil
+                let focus = stepID != nil && !request.fullWorkspace ? selected : pageFocus
+                for (index, step) in g.readingSteps(near: focus, active: stepID) {
                     if text.count >= budget { break }
                     text += "\nStep \(index + 1) · \(step.stage.rawValue) · \(step.id) · \(step.title) · \(step.reason)"
+                    if let focus, !request.excludes(focus.record),
+                       let entry = step.assignments?.first(where: { $0.contains(focus) }) {
+                        text += "\nAssigned section · \(entry.title) · \(entry.location). Use only the selected pages for this question."
+                        continue
+                    }
                     if let source = step.source { text += " (\(passage(source, length: 150)))" }
                     for ref in step.companions ?? [] { text += "\nRead alongside \(passage(ref, length: 120))" }
                 }
@@ -354,12 +361,18 @@ extension LibraryState {
 }
 
 private extension Goal {
-    func readingSteps(near reading: Reference?) -> [(offset: Int, element: Milestone)] {
+    func readingSteps(near reading: Reference?, active: UUID?) -> [(offset: Int, element: Milestone)] {
+        if let reading, let active, let index = path.firstIndex(where: { $0.id == active }),
+           path[index].assignments?.contains(where: { $0.contains(reading) }) == true {
+            return [(index, path[index])]
+        }
         let steps = path.enumerated().filter { $0.element.stage != .done }
         let groups = [[Milestone.Stage.revisit, .reading], [.next], [.discussed]]
         let ordered = groups.flatMap { stages in steps.filter { stages.contains($0.element.stage) } }
         guard let reading, let page = reading.page else { return ordered }
 
+        let exact = ordered.filter { $0.element.assignments?.contains(where: { $0.contains(reading) }) == true }
+        if !exact.isEmpty { return Array(exact.prefix(2)) }
         func distance(_ step: Milestone) -> Int? {
             ([step.source].compactMap { $0 } + (step.companions ?? [])).compactMap { ref -> Int? in
                 guard ref.record == reading.record, ref.revision == reading.revision ||

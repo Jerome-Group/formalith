@@ -277,6 +277,7 @@ struct Milestone: Codable, Identifiable, Hashable, Sendable {
     var reason = ""
     var source: Reference?
     var companions: [Reference]?
+    var assignments: [CourseReading]?
     var stage = Stage.next
     var author = "You"
 }
