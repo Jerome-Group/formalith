@@ -417,6 +417,12 @@ final class CatalogTests: XCTestCase {
         XCTAssertTrue(outbound.instructions.contains("stop after PDF page 4"))
         XCTAssertTrue(outbound.instructions.contains("at most 3 topic headings"))
         XCTAssertTrue(outbound.instructions.contains("Keep all requested parts"))
+        var compare = question
+        compare.mode = .discuss
+        compare.text = "Check each part of the solution against our earlier walkthrough."
+        XCTAssertTrue(compare.guidance(goal: nil, offered: []).contains("Compare only the parts on PDF pages 2–4"))
+        compare.text = "Check the whole paper against our earlier solutions."
+        XCTAssertFalse(compare.guidance(goal: nil, offered: []).contains("Compare only"))
         var single = question
         single.companions = []
         XCTAssertTrue(single.guidance(goal: nil, offered: []).contains("at most 1 topic heading"))
