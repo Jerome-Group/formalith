@@ -9,7 +9,7 @@ enum WindowReviewAction: String, CaseIterable {
     case workspaceChat = "workspace-chat"
     case compose, submit, manuscript, completion, calculator, latest, direction
     case discussion, outline, openExchange = "open-exchange", practiceHint = "practice-hint", prepareRetry = "prepare-retry"
-    case resumeCourse = "resume-course", nextPages = "next-pages"
+    case resumeCourse = "resume-course", nextPages = "next-pages", studyReading = "study-reading"
     case sources, openSource = "open-source"
     case hoverPDF = "hover-pdf", model, attachDrawing = "attach-drawing"
     case hoverCitation = "hover-citation", followCitation = "follow-citation", followPage = "follow-page"
@@ -204,6 +204,26 @@ extension Desk {
                 throw Problem.message("The course did not reopen its last reading in the same chat.")
             }
             return try .success(["chat": prior.id.uuidString, "reading": range.label])
+        case .studyReading:
+            let location = (route ?? "").split(separator: "-").compactMap { Int($0) }
+            guard let route, location.count == 2, let course = selected, let guide = CourseGuide(course, in: state),
+                  let row = guide.rows.first(where: { $0.number == location[0] }), let entries = row.step.assignments,
+                  let index = entries.indices.first(where: { $0 + 1 == location[1] }),
+                  let part = entries[index].part(after: row.chat?.record.content.conversation?.turns ?? [], in: state) else {
+                throw Problem.message("Expand the course reading list and choose a step and reading number.")
+            }
+            let original = try CourseDiscussion(goal: course.id, step: row.id, in: state)
+            try await window.pressReviewButton("study-reading-" + route)
+            let deadline = ContinuousClock.now + .seconds(5)
+            while composer != part.question, .now < deadline { try await Task.sleep(for: .milliseconds(50)) }
+            let images = [attachment].compactMap { $0 } + visibleReadings
+            guard let chat, chat.id == original.record.id, activity[chat.id] == nil, mode == .teach,
+                  composer == part.question, referencePane?.ref == attachment,
+                  attachment?.record == part.entry.start.record, attachment?.revision == part.entry.start.revision,
+                  part.range == nil ? images == [part.entry.start] : ReadingRange(images: images)?.pages == part.range?.pages else {
+                throw Problem.message("The assigned reading did not reach its own editable course draft.")
+            }
+            return try .success(["chat": chat.id.uuidString, "reading": part.range?.label ?? "Text", "action": part.action])
         case .nextPages:
             guard let chat, let last = chat.record.content.conversation?.turns.last,
                   let range = nextReading(after: last) else {
@@ -374,7 +394,7 @@ extension Desk {
             inspector = section
         } else if let kind = Kind.creatable.first(where: { route == "create-" + $0.rawValue }) {
             begin(kind)
-        } else if route.hasPrefix("settings-") || route.hasPrefix("course-step-") {
+        } else if route.hasPrefix("settings-") || route.hasPrefix("course-step-") || route.hasPrefix("reading-list-") {
             try await window.pressReviewButton(route)
         } else {
             switch route {

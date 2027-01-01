@@ -247,6 +247,11 @@ struct GoalPage: View {
                             Spacer()
                             Button("Done") { editing = nil }
                         }
+                        if goal.kind == .course {
+                            ReadingListEditor(list: step.assignments ?? []) { list in
+                                change(step.id) { $0.assignments = list.isEmpty ? nil : list }
+                            }
+                        }
                     } else if reason == nil, !step.reason.isEmpty {
                         Text(step.reason).lineSpacing(3).foregroundStyle(.secondary)
                     }
@@ -443,7 +448,9 @@ struct MacCourseRows: View {
     let item: Saved
 
     var body: some View {
-        CourseRows(guide: guide) { step in
+        CourseRows(guide: guide, state: desk.state, open: { desk.openReference($0) }, study: { step, reading in
+            desk.attempt { try desk.prepareAssignment(reading, goal: item.id, step: step.id) }
+        }) { step in
             CourseChatButton(item: item, step: step).buttonStyle(ActionStyle())
         } reading: { ref in
             ReferenceButton(ref: ref)

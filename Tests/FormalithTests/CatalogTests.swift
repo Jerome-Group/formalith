@@ -560,6 +560,46 @@ final class CatalogTests: XCTestCase {
         }
     }
 
+    @MainActor func testStudyAnAssignmentOpensTheSameChatAndProtectsTheDraft() throws {
+        let workspace = try makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: workspace.folder) }
+        let library = workspace.library
+        let url = workspace.folder.appendingPathComponent("Lecture.pdf")
+        try makePDF().write(to: url)
+        let paper = try library.save(XCTUnwrap(Catalog.importFile(url, into: library.vault, kind: .lecture).first))
+        let section = CourseReading(title: "Outline", start: paper.reference(page: 1), through: 3, stopBefore: "Exercises")
+        let step = Milestone(title: "Group actions", source: paper.reference(page: 1), assignments: [section])
+        let course = try library.save(Record(title: "Groups", content: .goal(Goal(kind: .course, path: [step]))))
+        var chat = try CourseDiscussion(goal: course.id, step: step.id, in: library.read()).record
+        let pages = try library.pageImages(section.start, through: 2)
+        chat.content.conversation?.turns = [Turn(mode: .teach, question: "Teach me", answer: "Example", passage: pages.first,
+                                                 companions: pages.rest, status: .finished, chatID: chat.id)]
+        let saved = try library.save(chat)
+        let desk = Desk()
+        desk.library = library
+        desk.state = try library.read()
+        desk.visit(.item(course.id))
+        desk.openCourseChat(course.id, step: step.id)
+        XCTAssertEqual(desk.visibleReadings, pages.rest)
+        try desk.prepareAssignment(section, goal: course.id, step: step.id)
+        XCTAssertEqual(desk.activeChat, chat.id)
+        XCTAssertEqual(desk.mode, .teach)
+        XCTAssertEqual(desk.attachment?.page, 3)
+        XCTAssertTrue(desk.readAlong.isEmpty)
+        XCTAssertEqual(desk.referencePane?.ref.page, 3)
+        XCTAssertTrue(desk.composer.contains("stop before the heading “Exercises”"))
+        desk.composer = "Keep these edits"
+        XCTAssertThrowsError(try desk.prepareAssignment(section, goal: course.id, step: step.id))
+        XCTAssertEqual(desk.composer, "Keep these edits")
+        desk.composer = ""
+        desk.attachment = nil
+        desk.excludedContext.insert(paper.id)
+        XCTAssertThrowsError(try desk.prepareAssignment(section, goal: course.id, step: step.id))
+        XCTAssertNil(desk.attachment)
+        XCTAssertEqual(try library.get(chat.id).revision, saved.revision)
+        XCTAssertEqual(try library.get(course.id).revision, course.revision)
+    }
+
     @MainActor func testResumingACourseRetainsTheExactPagesAndOnlyAdvancesTheMatchingDraft() throws {
         let workspace = try makeWorkspace()
         defer { try? FileManager.default.removeItem(at: workspace.folder) }

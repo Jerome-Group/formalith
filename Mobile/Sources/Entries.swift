@@ -541,12 +541,19 @@ struct GoalReader: View {
 }
 
 struct MobileCourseRows: View {
+    @Environment(MobileWorkspace.self) private var workspace
+    @Environment(ReadingPath.self) private var path
     let item: Saved
     let guide: CourseGuide
     var focus: UUID?
 
     var body: some View {
-        CourseRows(guide: guide, focus: focus) { step in
+        CourseRows(guide: guide, state: workspace.state, focus: focus, open: { path.follow($0) }, study: { step, entry in
+            do {
+                let chat = try CourseDiscussion(goal: item.id, step: step.id, in: workspace.state)
+                path.newConversation = RecordDraft(record: chat.record, base: chat.existing?.revision, assignment: entry)
+            } catch { workspace.alert = error.localizedDescription }
+        }) { step in
             CourseChatLink(item: item, step: step).buttonStyle(ActionStyle())
         } reading: { ref in
             ReferenceLink(reference: ref, compact: true).frame(minHeight: 44)

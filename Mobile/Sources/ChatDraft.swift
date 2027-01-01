@@ -168,7 +168,7 @@ struct ChatDraft: View {
             mode = last.mode
             question = last.question
             reading = last.chatReading
-            if draft.prefill != nil { failure = "This chat has an unsent question. Finish it before starting another." }
+            if draft.prefill != nil || draft.assignment != nil { failure = "This chat has an unsent question. Finish it before starting another." }
             if let image = last.sketch {
                 do {
                     let item = try await workspace.disk.exact(image)
@@ -176,6 +176,21 @@ struct ChatDraft: View {
                     sketch = item
                 } catch { missingDrawing = true }
             }
+            return
+        }
+        if let entry = draft.assignment {
+            guard let origin = chat?.origin, let step = origin.block,
+                  let discussion = try? CourseDiscussion(goal: origin.record, step: step, in: workspace.state),
+                  discussion.record.id == draft.record.id, discussion.step.assignments?.contains(entry) == true,
+                  let part = entry.part(after: chat?.turns ?? [], in: workspace.state) else {
+                failure = "Check the reading list and its edition before starting this section."
+                return
+            }
+            do {
+                reading = try await workspace.disk.assignedReading(part)
+                question = part.question
+                mode = .teach
+            } catch { failure = error.localizedDescription }
             return
         }
         question = draft.prefill ?? ""
