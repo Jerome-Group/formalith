@@ -10,6 +10,8 @@ struct AgentPane: View {
     @State private var annotate = false
     @State private var focusSketch = false
     @State private var preload = 12
+    @State private var contents: [DiscussionEntry]?
+    @State private var replyFromContents: Reference?
     @State private var follow = true
     @State private var typing = false
     private var turns: [Turn] { desk.chat?.record.content.conversation?.turns ?? [] }
@@ -31,7 +33,8 @@ struct AgentPane: View {
             }
             .onChange(of: desk.drawing?.id) { _, _ in focusSketch = false }
             .onChange(of: desk.attachment) { _, updated in
-                if updated != nil { typing = true; annotate = desk.replyingTo != nil }
+                if replyFromContents != updated { replyFromContents = nil }
+                if updated != nil && updated != replyFromContents { typing = true; annotate = desk.replyingTo != nil }
             }
     }
 
@@ -56,11 +59,7 @@ struct AgentPane: View {
             }
             if !turns.isEmpty {
                 Button(follow ? "Pause follow" : "Follow latest") { toggleFollow() }
-                Menu("Jump to question") {
-                    ForEach(Array(turns.enumerated()), id: \.element.id) { index, turn in
-                        Button("\(index + 1). " + MathLabel.plain(turn.question).clipped(70)) { read(from: turn.id) }
-                    }
-                }
+                Button("Find in chat…", action: showContents)
             }
             if !wide { Menu("Study record") { studyItems } }
             Divider()
@@ -79,6 +78,24 @@ struct AgentPane: View {
             }
         }.menuStyle(.borderlessButton).fixedSize().help("Chats and study record")
             .accessibilityLabel("Chats").accessibilityValue(desk.chat?.title ?? "New chat")
+    }
+
+    private func showContents() {
+        typing = false
+        contents = turns.enumerated().map { DiscussionEntry($0.element, at: $0.offset) }
+    }
+
+    private var contentsButton: some View {
+        Button(action: showContents) {
+            HStack(spacing: 5) {
+                Image(systemName: "list.bullet")
+                if width >= 850 { Text("Contents · \(turns.count)") }
+            }.frame(minHeight: 24).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).fixedSize()
+        .help("Find a question, topic or page in this chat")
+        .accessibilityLabel("Chat contents").accessibilityValue("\(turns.count) questions")
+        .reviewControl("chat-contents")
     }
 
     private func toggleFollow() {
@@ -122,7 +139,7 @@ struct AgentPane: View {
                     Glyph("Exclude document", "xmark") { desk.excludedContext.insert(ref.record) }
                 }.padding(.horizontal, 12).padding(.vertical, 2).foregroundStyle(Color.jade).background(Color.chalk)
             }
-            if !desk.extraContext.isEmpty || desk.attachment != nil {
+            if !desk.extraContext.isEmpty || (desk.attachment != nil && desk.attachment != replyFromContents) {
                 ViewThatFits(in: .vertical) {
                     attached.fixedSize(horizontal: false, vertical: true)
                     ScrollView { attached }
@@ -132,6 +149,22 @@ struct AgentPane: View {
             composer
             if welcome { Spacer(minLength: 0) }
         }.background(expanded ? Color.parchment : Color(nsColor: .textBackgroundColor).opacity(0.65))
+        .overlay {
+            if let contents {
+                ZStack {
+                    Color.black.opacity(0.16).contentShape(Rectangle()).onTapGesture { self.contents = nil }
+                    ChatContents(entries: contents, jump: { id in
+                        self.contents = nil
+                        replyFromContents = desk.focusReply(id, replacing: replyFromContents)
+                        read(from: id)
+                    }, close: { self.contents = nil }).padding(12)
+                }
+            }
+        }
+        .onChange(of: desk.activeChat) { _, _ in contents = nil; replyFromContents = nil }
+        .onChange(of: follow) { _, following in
+            if following, let replyFromContents { _ = desk.focusReply(nil, replacing: replyFromContents) }
+        }
     }
 
     private var studyMenu: some View {
@@ -226,6 +259,7 @@ struct AgentPane: View {
             }
             .onChange(of: desk.location.anchor, initial: true) { _, anchor in
                 guard let anchor, anchor.record == desk.activeChat, let turn = anchor.block else { return }
+                if let old = replyFromContents { replyFromContents = desk.focusReply(turn, replacing: old) }
                 read(from: turn)
             }
             .onChange(of: turns.last?.id) { _, _ in if follow { reader.scrollTo("tail", anchor: .bottom) } }
@@ -331,7 +365,11 @@ struct AgentPane: View {
                     Glyph("Detach", "xmark") { desk.attachment = nil }
                 }
                 if desk.state.current[ref.record]?.kind == .conversation {
-                    Label("One earlier exchange · new task", systemImage: "arrow.triangle.branch").font(.caption)
+                    if ref.record == desk.activeChat, let index = turns.firstIndex(where: { $0.id == ref.block }) {
+                        Label("Replying to question \(index + 1)", systemImage: "arrowshape.turn.up.left").font(.caption)
+                    } else {
+                        Label("One earlier exchange · new task", systemImage: "arrow.triangle.branch").font(.caption)
+                    }
                 }
                 if ref.region?.snapshot != nil { Label("Selected image included", systemImage: "photo").font(.caption) }
                 if let saved = desk.preparedQuestion, saved.passage == ref, let excerpt = saved.submittedExcerpt {
@@ -393,6 +431,7 @@ struct AgentPane: View {
         return HStack(spacing: narrow ? 6 : 11) {
             if !starting {
                 chatMenu
+                if turns.count > 1 { contentsButton }
                 if wide {
                     Glyph("New chat", "square.and.pencil") { desk.newChat(expanded: expanded) }
                     studyMenu
@@ -429,6 +468,19 @@ struct AgentPane: View {
     private var composer: some View {
         VStack(spacing: 3) {
             VStack(alignment: .leading, spacing: 10) {
+                if let ref = replyFromContents, ref == desk.attachment,
+                   let i = turns.firstIndex(where: { $0.id == ref.block }) {
+                    HStack(spacing: 8) {
+                        Button { read(from: turns[i].id) } label: {
+                            Label {
+                                Text(mathLabel: "Replying to \(i + 1) · " + DiscussionEntry(turns[i], at: i).title)
+                                    .lineLimit(2).multilineTextAlignment(.leading)
+                            } icon: { Image(systemName: "arrowshape.turn.up.left") }
+                        }.buttonStyle(.plain).foregroundStyle(Theme.accent)
+                        Spacer()
+                        Glyph("Stop replying to this question", "xmark") { desk.attachment = nil }
+                    }.padding(.horizontal, 8).background(Theme.mist, in: RoundedRectangle(cornerRadius: 9))
+                }
                 if desk.isWorkspaceChat { WorkspaceContextBar() }
                 if let current = desk.drawing {
                     let draft = Binding(
@@ -519,6 +571,68 @@ struct AgentPane: View {
                 }.buttonStyle(.plain).disabled(!canSend).accessibilityLabel("Send message").help("Send message")
             }
         }.tint(Theme.ink).foregroundStyle(Theme.ink)
+    }
+}
+
+private struct ChatContents: View {
+    let entries: [DiscussionEntry]
+    let jump: (UUID) -> Void
+    let close: () -> Void
+    @State private var filter = ""
+    @FocusState private var searching: Bool
+
+    var body: some View {
+        let results = entries.filter { $0.matches(filter.trimmed) }
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("In this chat").font(.headline)
+                Text("\(entries.count)").monospacedDigit().foregroundStyle(.secondary)
+                Spacer()
+                Glyph("Close contents", "xmark", action: close).keyboardShortcut(.cancelAction)
+            }.padding(.bottom, 10)
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Find a topic, question or page", text: $filter)
+                    .textFieldStyle(.plain).focused($searching)
+                    .onSubmit { if let first = results.first { jump(first.id) } }
+                if !filter.isEmpty { Glyph("Clear search", "xmark.circle.fill") { filter = "" } }
+            }.padding(9).background(Theme.control, in: RoundedRectangle(cornerRadius: 8))
+            .padding(.bottom, 8)
+            if results.isEmpty {
+                ContentUnavailableView.search(text: filter)
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(results) { entry in
+                            Button { jump(entry.id) } label: {
+                                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                                    Text("\(entry.number)").font(.callout.monospacedDigit())
+                                        .frame(minWidth: 20, alignment: .trailing).foregroundStyle(Color.jade)
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(mathLabel: entry.title).fontWeight(.medium).lineLimit(2)
+                                        if !entry.caption.isEmpty {
+                                            Text(mathLabel: entry.caption).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                                        }
+                                    }.multilineTextAlignment(.leading)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.vertical, 10).padding(.horizontal, 6).contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                                .reviewControl("chat-entry-" + entry.id.uuidString)
+                            if entry.id != results.last?.id { Divider().padding(.leading, 38) }
+                        }
+                    }
+                }.id(filter)
+            }
+        }
+        .padding(14).frame(maxWidth: 430, maxHeight: 534)
+        .background {
+            RoundedRectangle(cornerRadius: 16).fill(Theme.card)
+                .shadow(color: .black.opacity(0.22), radius: 16, y: 5)
+        }
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.secondary.opacity(0.3)))
+        .onAppear { searching = true }
+        .onExitCommand(perform: close)
     }
 }
 

@@ -33,6 +33,7 @@ enum MathLabel {
                 blackboard[String(match.1 ?? match.2 ?? "")] ?? String(match.0)
             }
             text = text.replacing(#/\\(?:mathrm|mathit|mathbf|operatorname|text|textbf)\{([^{}\n]+)\}/#) { String($0.1) }
+            text = text.replacing(#/\\(?:mathrm|mathit|mathbf|textbf)(?![a-zA-Z])\s*(\\[A-Za-z]+|[a-zA-Z0-9])/#) { String($0.1) }
             text = text.replacing(#/\\([A-Za-z]+)/#) { match in
                 let name = String(match.1)
                 guard let symbol = commands[name] else { return String(match.0) }
@@ -42,11 +43,11 @@ enum MathLabel {
                 return symbol
             }
             text = text.replacing(#/\\(?:[,;:]| )/#, with: " ").replacingOccurrences(of: "\\!", with: "")
-            text = text.replacing(#/\\(?:d|t)?frac\{([^{}]+)\}\{([^{}]+)\}/#) { match in
+            text = text.replacing(#/\\[dt]?frac(?![a-zA-Z])\s*(?:\{([^{}]+)\}|([\p{L}\d]))\s*(?:\{([^{}]+)\}|([\p{L}\d]))/#) { match in
                 func factor(_ s: Substring) -> String {
                     s.contains(where: { "+-=".contains($0) }) ? "(\(s))" : String(s)
                 }
-                return factor(match.1) + "⁄" + factor(match.2)
+                return factor(match.1 ?? match.2 ?? "") + "⁄" + factor(match.3 ?? match.4 ?? "")
             }
             text = text.replacingOccurrences(of: "\\{", with: "{").replacingOccurrences(of: "\\}", with: "}")
             text = text.replacing(#/[ \t]{2,}/#, with: " ")

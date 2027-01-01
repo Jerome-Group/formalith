@@ -227,6 +227,44 @@ final class ComposerTests: XCTestCase {
         XCTAssertNil(turn.nextQuestions)
     }
 
+    @MainActor func testJumpInAChatUsesTheChosenReplyWithoutReplacingAnUnsentDraft() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let lib = try Library(dir.appendingPathComponent("study"), create: true)
+        let early = Turn(mode: .teach, question: "Explain the first example.", answer: "Use Lemma 6.1.", status: .finished)
+        let latest = Turn(mode: .teach, question: "Explain a different example.", answer: "Use Lemma 9.4.", status: .finished)
+        let chat = try lib.save(Record(title: "Lecture", content: .conversation(Dialogue(turns: [early, latest]))))
+        let desk = Desk()
+        desk.state = try lib.read()
+        desk.activeChat = chat.id
+        desk.composer = "My unfinished question"
+        XCTAssertNil(desk.focusReply(early.id))
+        XCTAssertNil(desk.attachment)
+        XCTAssertEqual(desk.composer, "My unfinished question")
+        desk.composer = ""
+        let ref = try XCTUnwrap(desk.focusReply(early.id))
+        XCTAssertEqual(ref, chat.reference(block: early.id))
+        let request = desk.nextContext
+        let context = try request.assemble(in: lib, state: desk.state)
+        XCTAssertEqual(context.selectedReply, true)
+        XCTAssertEqual(context.selection?.block, early.id)
+        XCTAssertTrue(context.selection?.quote.contains("Lemma 6.1") == true)
+        XCTAssertFalse(context.selection?.quote.contains("Lemma 9.4") == true)
+        let guide = ComposerGuide(workspace: lib.id, state: desk.state, request: request, mode: .teach)
+        XCTAssertEqual(guide.local.suffix, early.nextQuestions?.draft)
+        XCTAssertNotEqual(guide.local.suffix, latest.nextQuestions?.draft)
+        let saved = try XCTUnwrap(desk.chat?.record.content.conversation?.turns.first)
+        desk.prepareDirection(try XCTUnwrap(saved.nextQuestions?.directions.first), from: saved)
+        XCTAssertEqual(desk.composer, early.nextQuestions?.directions.first)
+        XCTAssertEqual(desk.attachment, ref)
+        XCTAssertTrue(desk.jobs.isEmpty)
+        desk.composer = ""
+        desk.attachment = nil
+        desk.excludedContext.insert(chat.id)
+        XCTAssertNil(desk.focusReply(early.id))
+        XCTAssertNil(desk.attachment)
+    }
+
     @MainActor func testSavedQuestionStaysOutOfHistoryUntilSelectedAndNeverAutoSends() throws {
         let ref = Reference(record: UUID(), revision: "ink")
         let turn = Turn(mode: .teach, question: "Use my drawing", status: .finished, sketch: ref)
