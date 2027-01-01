@@ -191,6 +191,27 @@ final class ReadingTests: XCTestCase {
         XCTAssertFalse(app.buttons["Copy source"].exists)
     }
 
+    func testCourseChatReopensSameOfflineQuestionFromHome() {
+        let app = open("course")
+        tap("Start chat", in: app)
+        let draft = app.descendants(matching: .any)["chat-prompt"].firstMatch
+        XCTAssertTrue(draft.waitForExistence(timeout: 8))
+        XCTAssertTrue((draft.value as? String)?.contains("Construct the coset map") == true)
+        let attached = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Attached passage'")).firstMatch
+        XCTAssertTrue(attached.waitForExistence(timeout: 8))
+        tap("Save question", in: app)
+        XCTAssertTrue(app.buttons["Open saved question"].waitForExistence(timeout: 8))
+        app.terminate()
+
+        let reopened = open("course")
+        tap("Resume chat", in: reopened)
+        tap("Open saved question", in: reopened)
+        let question = reopened.descendants(matching: .any)["chat-prompt"].firstMatch
+        XCTAssertTrue(question.waitForExistence(timeout: 6))
+        XCTAssertTrue((question.value as? String)?.contains("Construct the coset map") == true)
+        XCTAssertFalse(reopened.buttons["Send"].exists)
+    }
+
     func testHomeReturnsToTheExistingWorkspaceChat() {
         let app = open("home")
         tap("home-workspace-chat", in: app)

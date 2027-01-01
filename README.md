@@ -9,7 +9,7 @@ Ask *“Where did the proof use normality?”* Hover over the definition to read
   <img src="docs/assets/reference.gif" alt="A tutor explains a coset product. Definition 2 opens first as a page excerpt, then in the PDF beside the proof." width="100%">
 </picture>
 
-- **Study** with a Codex tutor. Ask for a hint, sketch your attempt or dictate a follow-up. Keep your work and the help you used distinct.
+- **Study** with a Codex tutor. Keep one chat per lecture, tutorial or past paper. Ask for a hint, sketch your attempt or dictate a follow-up. Keep your work and the help you used distinct.
 - **Test** an idea with the photo calculator, Python, SageMath or a notebook. Check a formal proof in Lean 4 with Mathlib.
 - **Write** a linked [LaTeX paper](Resources/Examples/Orbit.pdf). Return to the notes, sources and calculations behind it.
 

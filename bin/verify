@@ -145,6 +145,19 @@ def run():
             assert r"\title{Multiply cosets}" in project["files"]["main.tex"]["text"]["_0"]
             assert "Assume only that H is a subgroup." in project["files"]["sections/introduction.tex"]["text"]["_0"]
             assert "references.bib" not in project["files"]
+            course = invoke("new", "goal", "Algebra course", "--course")
+            reading = dict(record=source["id"], revision=source["revision"])
+            plan = invoke("path", course["id"], "--base", course["revision"], "--readings",
+                          json.dumps([dict(reading, page=1), dict(reading, page=2)]))
+            first_step, second_step = plan["record"]["content"]["goal"]["_0"]["path"]
+            def chat_for(which):
+                return invoke("course-chat", course["id"], "--step", which["id"])
+            lecture = chat_for(first_step)
+            tutorial = chat_for(second_step)
+            assert lecture["id"] != tutorial["id"]
+            assert chat_for(first_step)["revision"] == lecture["revision"]
+            assert tutorial["record"]["content"]["conversation"]["_0"]["origin"]["block"] == second_step["id"]
+            assert invoke("usage")["workspace"]["requests"] == 0
             assert not invoke("doctor")["jobs"]
         finally:
             if app and app.poll() is None:
@@ -155,6 +168,7 @@ def run():
         assert actual["revision"] == latest["revision"]
         assert invoke("show", note["id"], "--revision", first["revision"])["text"] == "Assume H is normal."
         assert len(invoke("history", note["id"])) == 3
+        assert chat_for(second_step)["id"] == tutorial["id"]
         assert invoke("validate")["status"] == "complete"
         expected = "Expired proposal" if args.control else "Assume only that H is a subgroup."
         assert actual["text"] == expected, (actual["text"], expected)

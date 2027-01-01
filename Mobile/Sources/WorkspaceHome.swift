@@ -176,7 +176,7 @@ struct WorkspaceHome: View {
                     Text(mathLabel: item.title).font(.system(.title3, design: .serif, weight: .semibold))
                         .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 }.buttonStyle(.plain)
-                if let step = goal.resumeStep, let index = goal.path.firstIndex(where: { $0.id == step.id }) {
+                if let step = item.resumeStep(in: workspace.state), let index = goal.path.firstIndex(where: { $0.id == step.id }) {
                     if goal.path.count <= 18 {
                         HStack(spacing: 4) {
                             ForEach(goal.path) { goalStep in
@@ -250,11 +250,15 @@ struct WorkspaceHome: View {
     }
 
     @ViewBuilder private func goalActions(_ item: Saved, _ goal: Goal, short: Bool = false) -> some View {
-        let step = goal.resumeStep
+        let step = item.resumeStep(in: workspace.state)
         let target = step.map { item.reference(block: $0.id) } ?? item.ref
-        NavigationLink(value: Destination.record(item.id, target)) {
-            Text(step == nil ? "Open goal" : "Resume step").font(.subheadline.weight(.semibold))
-        }.buttonStyle(ActionStyle(.primary))
+        if let step, goal.kind == .course {
+            CourseChatLink(item: item, step: step).font(.subheadline.weight(.semibold)).buttonStyle(ActionStyle(.primary))
+        } else {
+            NavigationLink(value: Destination.record(item.id, target)) {
+                Text(step == nil ? "Open goal" : "Resume step").font(.subheadline.weight(.semibold))
+            }.buttonStyle(ActionStyle(.primary))
+        }
         Button {
             let body = [step?.title, step?.reason.nonempty, goal.objective.nonempty].compactMap { $0 }
             path.excerpt = ReadingExcerpt(item, text: body.isEmpty ? item.title : body.joined(separator: "\n"), origin: target)

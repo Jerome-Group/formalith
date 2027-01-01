@@ -31,19 +31,28 @@ extension Library {
         return PlanLesson(workspace: id, chat: current, draft: dialogue.turns[position], prompt: prompt)
     }
 
+    func courseExcerpt(_ ref: Reference) throws -> String? {
+        let item = try dereference(ref)
+        guard item.contains(ref) else { throw Problem.message("The original reading has not arrived on this device.") }
+        if let quote = ref.quote.nonempty { return quote.clipped(8_000) }
+        guard ref.region == nil else { return nil }
+        return readingText(for: ref, item: item)?.clipped(8_000)
+    }
+
+    private func readingText(for ref: Reference, item: Saved) -> String? {
+        guard let source = item.record.content.source, let digest = source.original else { return nil }
+        if let page = ref.page, let transcript = source.transcription(page) { return transcript.passage }
+        guard let data = try? vault.data(digest) else { return nil }
+        if source.isReadingText { return Catalog.decodeText(data) }
+        guard let page = ref.page, let pdf = PDFDocument(data: data), page >= 1, page <= pdf.pageCount else { return nil }
+        return pdf.page(at: page - 1)?.string?.pdfReadingText
+    }
+
     // Bind to the saved source, never to a user's correction in the editable excerpt.
     private func planCitations(_ ref: Reference) -> CitationIndex {
         var index = CitationIndex()
         guard let item = try? dereference(ref), item.contains(ref) else { return index }
-        var passage: String?
-        if let page = ref.page, let source = item.record.content.source {
-            if let transcript = source.transcription(page) { passage = transcript.text }
-            else if let digest = source.original, let data = try? vault.data(digest),
-                    let pdf = PDFDocument(data: data), page >= 1, page <= pdf.pageCount {
-                passage = pdf.page(at: page - 1)?.string?.pdfReadingText
-            }
-        }
-        index.add(item, at: ref, passage: passage)
+        index.add(item, at: ref, passage: readingText(for: ref, item: item))
         return index
     }
 

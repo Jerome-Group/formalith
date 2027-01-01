@@ -1,13 +1,4 @@
 import Foundation
-import CryptoKit
-
-extension UUID {
-    func derived(_ name: String) -> UUID {
-        let bytes = SHA256.hash(data: Data("\(name)/\(self)".utf8))
-        return bytes.withUnsafeBytes { UUID(uuid: $0.loadUnaligned(as: uuid_t.self)) }
-    }
-}
-
 enum NoteOutline: String, CaseIterable {
     case blank, reading, concept, lemma, paper, counterexample, experiment, journal, reuse
 

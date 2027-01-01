@@ -296,12 +296,13 @@ private struct ResumeWork: View {
                 Button { desk.begin(.goal) } label: { Label("New goal", systemImage: "plus") }.buttonStyle(ActionStyle(.plain))
             }
             if let item = featured, let goal = item.record.content.goal {
+                let next = item.resumeStep(in: desk.state)
                 VStack(alignment: .leading, spacing: 13) {
                     Button { desk.visit(.item(item.id)) } label: {
                         Text(mathLabel: item.title).serif(21, .semibold).multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
                     }.buttonStyle(.plain)
-                    if let step = goal.resumeStep {
+                    if let step = next {
                         HStack(alignment: .firstTextBaseline, spacing: 9) {
                             if let index = goal.path.firstIndex(where: { $0.id == step.id }) {
                                 Text("Step \(index + 1) of \(goal.path.count)").foregroundStyle(Color.jade)
@@ -318,10 +319,14 @@ private struct ResumeWork: View {
                     }
                     if !goal.path.isEmpty { GoalRoadmap(item: item, goal: goal) }
                     HStack(spacing: 12) {
-                        if let step = goal.resumeStep {
-                            Button(step.stage == .revisit ? "Revisit step" : step.stage == .reading ? "Resume step" : "Open next step") {
-                                desk.visit(.item(item.id), anchor: item.reference(block: step.id))
-                            }.buttonStyle(ActionStyle(.primary))
+                        if let step = next {
+                            if goal.kind == .course {
+                                CourseChatButton(item: item, step: step).buttonStyle(ActionStyle(.primary))
+                            } else {
+                                Button(step.stage == .revisit ? "Revisit step" : step.stage == .reading ? "Resume step" : "Open next step") {
+                                    desk.visit(.item(item.id), anchor: item.reference(block: step.id))
+                                }.buttonStyle(ActionStyle(.primary))
+                            }
                         } else {
                             Button("Open goal") { desk.visit(.item(item.id)) }.buttonStyle(ActionStyle(.primary))
                         }
@@ -330,7 +335,7 @@ private struct ResumeWork: View {
                         }.buttonStyle(ActionStyle())
                         Spacer()
                         Menu("Add to goal") {
-                            Button("Sketch") { desk.newSketch(goal: item.id, origin: goal.resumeStep?.source ?? item.ref) }
+                            Button("Sketch") { desk.newSketch(goal: item.id, origin: next?.source ?? item.ref) }
                             Button("Note") { desk.visit(.item(item.id)); desk.begin(.note) }
                             Button("Exercise") { desk.visit(.item(item.id)); desk.begin(.exercise) }
                             Button("Chat") { desk.visit(.item(item.id)); desk.newChat(expanded: true) }

@@ -387,7 +387,7 @@ struct MobileMap: View {
     }
 
     private func steps(_ plan: Goal, item: Saved) -> some View {
-        let focus = plan.resumeStep?.id
+        let focus = item.resumeStep(in: workspace.state)?.id
         return VStack(alignment: .leading, spacing: 12) {
             SectionTitle("Reading path")
             if plan.path.isEmpty { Subtitle("Open the goal to add a step and its reading.") }

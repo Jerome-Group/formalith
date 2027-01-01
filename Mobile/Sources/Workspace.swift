@@ -253,6 +253,10 @@ actor MobileDisk {
         try ReferencePreview.load(reference, in: requireLibrary())
     }
 
+    func courseExcerpt(_ reference: Reference) throws -> String? {
+        try requireLibrary().courseExcerpt(reference)
+    }
+
     func exact(_ reference: Reference) throws -> Saved {
         try requireLibrary().dereference(reference)
     }

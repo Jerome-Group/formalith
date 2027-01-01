@@ -14,6 +14,8 @@ extension WorkspaceTools {
     var goalIDs: [UUID] { goalID.map { [$0] } ?? [] }
 
     func organize(_ input: ProviderJSON, reason: String) async throws -> String {
+        let kind = input["kind"].string?.lowercased() ?? "study"
+        guard kind == "course" || kind == "study" else { throw Problem.message("Choose Course or Study for a new plan.") }
         let title = try input.requiredValue("goal").trimmed
         let objective = try input.requiredValue("objective").trimmed
         let steps = try input.requiredValue("steps").split(separator: "\n").compactMap { String($0).nonempty }
@@ -83,7 +85,7 @@ extension WorkspaceTools {
             existing = matches.first
         }
         let notation = input["notation"].string?.trimmed ?? ""
-        var goal = existing?.record.content.goal ?? Goal()
+        var goal = existing?.record.content.goal ?? Goal(kind: kind == "course" ? .course : .study)
         let changedPurpose = !goal.objective.isEmpty && goal.objective != objective
         let changedNotation = !notation.isEmpty && !goal.notation.isEmpty && goal.notation != notation
         if existing != nil, context.goal == nil, changedPurpose || changedNotation {

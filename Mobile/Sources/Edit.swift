@@ -353,6 +353,7 @@ private struct GoalFields: View {
             Picker("Kind", selection: $goal.kind) {
                 ForEach(Goal.Kind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
+            if goal.kind == .course { Subtitle("Give each lecture, tutorial or past paper one step. Its questions and follow-ups stay in one chat.") }
             Picker("Parent goal", selection: $goal.parent) {
                 Text("None").tag(nil as UUID?)
                 ForEach(nested) { Text(mathLabel: $0.title).tag(Optional($0.id)) }

@@ -67,7 +67,7 @@ private struct GoalMap: View {
                 Text("Add steps to the path in your goal, or ask for a reading plan.").foregroundStyle(.secondary)
                 Button("Plan in chat") { desk.visit(.item(item.id)); desk.newChat(expanded: true) }
             } else {
-                let current = goal.resumeStep?.id
+                let current = item.resumeStep(in: desk.state)?.id
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(goal.path.enumerated()), id: \.element.id) { index, step in
                         let color = step.stage == .revisit ? Color.rust : current == step.id || step.stage == .done ? Color.jade : .secondary

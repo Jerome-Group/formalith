@@ -105,6 +105,7 @@ struct CreatePanel: View {
                 .font(.title3).field().focused($focus).onSubmit { create() }
             if kind == .goal {
                 Picker("Purpose", selection: $type) { ForEach(Goal.Kind.allCases, id: \.self) { Text($0.rawValue) } }.pickerStyle(.segmented)
+                if type == .course { Text("Give each lecture, tutorial or past paper one step. Its questions and follow-ups stay in one chat.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
                 LabeledText("Objective", $objective, "What would a satisfying answer look like?", lines: 3)
             }
             if kind == .note {
