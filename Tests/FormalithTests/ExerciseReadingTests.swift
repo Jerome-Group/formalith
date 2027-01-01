@@ -75,6 +75,67 @@ final class ExerciseReadingTests: XCTestCase {
         XCTAssertFalse(ExerciseReading.writingSpace(try XCTUnwrap(document.page(at: 1))))
     }
 
+    @MainActor func testHintCarriesTheProblemImageButNoPriorSolutionOrOtherWork() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let library = try Library(folder, create: true)
+        let bytes = try sheet([[("Problem 1", 360), ("Find the area.", 318), ("Solution: ten.", 210)]])
+        let unit = SourceUnit(title: "Problem 1", first: 1, last: 1)
+        let source = Source(filename: "worksheet.pdf", original: try library.vault.put(bytes), pages: 1, units: [unit])
+        let paper = try library.save(Record(title: "Worksheet", content: .source(source)))
+        let ref = paper.reference(page: 1, unit: unit.id)
+        let goal = try library.save(Record(title: "Area", content: .goal(Goal(progress: "Prior worked answer"))))
+        var exercise = Exercise(prompt: "Show your reasoning.", solution: "Answer key", source: ref)
+        exercise.working.work = "My first approach"
+        let first = try exercise.submit()
+        exercise.working.work = "My later solution"
+        _ = try exercise.submit()
+        let item = try library.save(Record(title: "Q1", content: .exercise(exercise), goals: [goal.id]))
+        let prior = Turn(mode: .teach, question: "All steps", answer: "Full solution", passage: ref, status: .finished)
+        let earlier = Turn(mode: .hint, question: "How to start?", answer: "Choose a base", passage: item.ref, status: .finished)
+        let chat = try library.save(Record(title: "Tutor", content: .conversation(Dialogue(turns: [prior, earlier])), goals: [goal.id]))
+        _ = try library.save(Record(title: "Study", content: .note(Note(blocks: [Block(text: "From the key")])), goals: [goal.id]))
+        let desk = Desk()
+        desk.library = library
+        desk.state = try library.read()
+        desk.visit(.item(chat.id))
+        desk.visit(.item(item.id))
+        desk.access = .full
+        let implicit = try desk.readingsForMessage(item.ref)
+        XCTAssertEqual(implicit.count, 1)
+        desk.access = .scoped
+        XCTAssertEqual(try desk.readingsForMessage(nil), [])
+        try desk.preparePractice(item.id)
+        XCTAssertEqual(desk.readAlong, implicit)
+        let manifest = try desk.nextContext.assemble(in: library, state: desk.state)
+        var index = manifest.index(library: library, state: desk.state)
+        let history = manifest.discussion(chat, index: &index, question: desk.composer)
+        let q = Question(chat: chat.id, goal: goal.id, text: desk.composer, mode: desk.mode, selection: desk.attachment,
+                         companions: desk.visibleReadings, options: AgentOptions())
+        let request = try Session(library: library).makeRequest(q, manifest: manifest, history: history)
+        XCTAssertTrue(request.tools.isEmpty)
+        XCTAssertEqual(request.input.count, 3)
+        guard case .image(let image) = request.input[1], case .text(let text) = request.input[2] else { return XCTFail() }
+        XCTAssertTrue(text.contains(exercise.prompt))
+        XCTAssertTrue(text.contains("Choose a base"))
+        for hidden in ["Answer key", "Prior worked answer", "From the key", "Full solution", "My later solution", first.work] {
+            XCTAssertFalse(text.contains(hidden), hidden)
+        }
+        XCTAssertEqual(image.data, try library.exerciseReadings(for: ref).first?.png)
+        XCTAssertEqual(try index.exact("[[R2]]").revision, paper.revision)
+        desk.readAlong = []
+        XCTAssertEqual(try desk.readingsForMessage(desk.attachment), [])
+        desk.attachment = nil
+        desk.composer = ""
+        try desk.preparePractice(item.id, attempt: first.id)
+        XCTAssertEqual(desk.mode, .proof)
+        XCTAssertEqual(desk.attachment?.block, first.id)
+        let check = try desk.nextContext.assemble(in: library, state: desk.state)
+        XCTAssertTrue(check.text.contains(first.work))
+        XCTAssertFalse(check.text.contains("My later solution"))
+        XCTAssertEqual(try library.get(item.id), item)
+    }
+
     func testMultiplePagesKeepRevisionAndUnitWithNoWritesDuringPreview() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

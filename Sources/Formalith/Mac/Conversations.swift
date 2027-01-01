@@ -51,6 +51,39 @@ extension Desk {
         preparedQuestion = prepared
     }
 
+    func preparePractice(_ id: UUID, attempt: UUID? = nil) throws {
+        try flush()
+        guard let item = state.current[id], !item.record.archived, item.kind == .exercise,
+              state.waiting[id] == nil, state.conflicts[id] == nil else {
+            throw Problem.message("Open the current exercise before asking.")
+        }
+        let target = try CourseDiscussion.practice(item, goal: goal, in: state)
+        if let target {
+            switchChat(target.existing?.id, in: goal, pending: target.existing == nil ? target.record : nil)
+        }
+        let untouchedOpening = target.map { discussion in
+            attachment == discussion.passage && (composer.isEmpty || composer == discussion.opening)
+        } ?? false
+        guard ((composer.trimmed.isEmpty && attachment == nil) || untouchedOpening),
+              preparedQuestion == nil, retryOf == nil, replyingTo == nil, readAlong.isEmpty,
+              extraContext.isEmpty, drawing == nil, sketch == nil else {
+            focusAgent()
+            throw Problem.message("Finish or clear the draft in this chat before asking about the exercise.")
+        }
+        guard !excludedContext.contains(id), !item.record.refers(to: excludedContext) else {
+            throw Problem.message("The exercise or its reading is excluded. Check Context before asking.")
+        }
+        let question = try store().practiceQuestion(item, attempt: attempt)
+        askAbout(question.selection, question.prompt, mode: question.mode)
+        readAlong = question.images
+    }
+
+    func readingsForMessage(_ material: Reference?) throws -> [Reference] {
+        guard attachment == nil, readAlong.isEmpty, let material, material == openMaterial,
+              let item = state.current[material.record], item.kind == .exercise else { return visibleReadings }
+        return try store().practiceQuestion(item, attempt: material.block).images
+    }
+
     func openCourseChat(_ goal: UUID, step: UUID) {
         attempt {
             try flush()
@@ -153,6 +186,7 @@ extension Desk {
                 }
             }
             let material = nextContext.selection
+            let readings = try readingsForMessage(material)
             let idToOpen = try modelChat()
             if location.screen == .home { visit(.item(idToOpen), goal: goal) }
             guard let chat, activity[chat.id] == nil else { throw Problem.message("Wait for this response, or start a separate conversation.") }
@@ -168,7 +202,7 @@ extension Desk {
             let question = try Question(chat: chat.id, goal: isWorkspaceChat ? nil : goal ?? chat.record.goals.first, text: text, mode: mode, selection: material,
                                     additional: extraContext, excluded: excludedContext, annotate: annotate,
                                     replyingTo: annotate ? replyingTo : nil,
-                                    companions: visibleReadings, options: options,
+                                    companions: readings, options: options,
                                     retryOf: chat.record.content.conversation?.turns.first { $0.id == retryOf && $0.question == text }?.id,
                                     workspaceChat: isWorkspaceChat, linkedWorkspaces: outlines, sketch: sketch)
                 .resuming(prepared, in: chat)

@@ -55,7 +55,11 @@ extension ContextManifest {
         guard let previous, let chat = previous.record.content.conversation else { return "" }
         let turns = chat.turns
         let history = DiscussionHistory(turns, question: question, source: selection?.record, problemsOnPages: problemsOnPages) {
-            ($0.status == .finished || $0.status == .stale) && !$0.answer.isEmpty && !$0.intersects(excluded ?? [])
+            if focusedExercise == true {
+                guard $0.passage?.record == selection?.record, $0.passage?.revision == selection?.revision,
+                      $0.passage?.block == selection?.block, $0.mode == .hint else { return false }
+            }
+            return ($0.status == .finished || $0.status == .stale) && !$0.answer.isEmpty && !$0.intersects(excluded ?? [])
         }
         var remaining = 10_000
         var rows: [(Int, String)] = []

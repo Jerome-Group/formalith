@@ -81,16 +81,17 @@ extension Desk {
         switchChat(suitable ? chat?.id : defaultChat(id)?.id, in: id)
     }
 
-    func switchChat(_ id: UUID?, in nextGoal: UUID?) {
-        guard activeChat != id || goal != nextGoal else { return }
+    func switchChat(_ id: UUID?, in nextGoal: UUID?, pending: Record? = nil) {
+        guard activeChat != id || goal != nextGoal || pendingCourseChat?.id != pending?.id else { return }
         if highlight?.record == activeChat { highlight = nil }
-        let key = ComposerKey(goal: goal, chat: activeChat)
+        let key = composerKey
         if !composer.isEmpty || attachment != nil || sketch != nil || drawing != nil || !extraContext.isEmpty || !excludedContext.isEmpty || access != AgentOptions.defaultAccess || literature || replyingTo != nil || !readAlong.isEmpty {
             unsent[key] = UnsentMessage(text: composer, mode: mode, attachment: attachment, sketch: sketch, drawing: drawing, replyingTo: replyingTo, readings: readAlong, additional: extraContext, excluded: excludedContext, access: access, literature: literature, retryOf: retryOf, prepared: preparedQuestion)
         } else {
             unsent[key] = nil
         }
-        let draft = unsent.removeValue(forKey: ComposerKey(goal: nextGoal, chat: id))
+        let draft = unsent.removeValue(forKey: ComposerKey(goal: nextGoal, chat: id ?? pending?.id))
+        pendingCourseChat = pending
         activeChat = id
         linkedWorkspaces = []
         retryOf = draft?.retryOf

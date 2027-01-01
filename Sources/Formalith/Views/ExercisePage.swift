@@ -85,8 +85,8 @@ struct ExercisePage: View {
                 Button("Next hint") { exercise.working.showHint(next) }
             }
             Button("Ask for a hint") {
-                ask(nil, "Give me one hint. Leave the conclusion for me to work out.", .hint)
-            }
+                desk.attempt { try desk.preparePractice(item.id) }
+            }.reviewControl("practice-hint")
             if !exercise.solution.isEmpty {
                 Button(reveal ? "Hide solution" : "Show solution") {
                     reveal.toggle()
@@ -179,16 +179,7 @@ struct ExercisePage: View {
     }
 
     private func check(_ attempt: Exercise.Attempt) {
-        ask(attempt, "Check my argument and explain the first gap, if any. Let me repair it before giving a solution.", .proof)
-    }
-
-    private func ask(_ attempt: Exercise.Attempt?, _ text: String, _ mode: TutorMode) {
-        desk.attempt {
-            try desk.flush()
-            let current = try desk.store().get(item.id)
-            let ref = current.reference(block: attempt?.id, quote: attempt?.summary ?? exercise.prompt)
-            desk.askAbout(ref, text, mode: mode)
-        }
+        desk.attempt { try desk.preparePractice(item.id, attempt: attempt.id) }
     }
 
     private func develop(_ attempt: Exercise.Attempt) {

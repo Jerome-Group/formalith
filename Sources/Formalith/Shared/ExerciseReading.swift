@@ -61,7 +61,7 @@ struct ExerciseReading: Codable, Sendable {
                 lower = max(lower, y + (form ? 14 : 2))
             }
         }
-        for marker in text.matches(of: #/(?im)\bsee[ \t]+next[ \t]+page\.?[ \t]*$/#) {
+        for marker in text.matches(of: #/(?im)\b(?:see|(?:question|problem)\s+\d+\s+continues?\s+on(?:\s+the)?)[ \t]+next[ \t]+page\.?[ \t]*$/#) {
             if let y = top(marker.range), y < area.minY + area.height * 0.14 {
                 lower = max(lower, y + 3)
             }
@@ -134,7 +134,43 @@ struct ExerciseReading: Codable, Sendable {
     }
 }
 
+struct PracticeQuestion: Sendable {
+    let selection: Reference
+    let images: [Reference]
+
+    static let hint = "Give me one hint. Leave the conclusion for me to work out."
+    static let check = "Check my argument and explain the first gap, if any. Let me repair it before giving a solution."
+
+    var mode: TutorMode { selection.block == nil ? .hint : .proof }
+    var prompt: String { selection.block == nil ? Self.hint : Self.check }
+}
+
 extension Library {
+    func practiceQuestion(_ item: Saved, attempt id: UUID? = nil) throws -> PracticeQuestion {
+        guard !item.record.archived, let exercise = item.record.content.exercise else {
+            throw Problem.message("Open an available exercise.")
+        }
+        let attempt = exercise.attempts.first { $0.id == id }
+        guard id == nil || attempt != nil else {
+            throw Problem.message("Reopen the attempt you want to check.")
+        }
+        let ref = item.reference(block: id, quote: attempt?.summary ?? exercise.prompt)
+        var images = [Reference]()
+        if let source = attempt?.source ?? exercise.source, source.page != nil,
+           source.region != nil || source.unit != nil || !source.quote.isEmpty {
+            let paper = try dereference(source)
+            guard !paper.record.archived, paper.contains(source) else {
+                throw Problem.message("Check the exercise’s original reading before asking.")
+            }
+            for image in try exerciseReadings(for: source) {
+                var link = image.reference
+                if link.region?.snapshot == nil { link.region?.snapshot = try vault.put(image.png) }
+                images.append(link)
+            }
+        }
+        return PracticeQuestion(selection: ref, images: images)
+    }
+
     func exerciseReadings(for ref: Reference) throws -> [ExerciseReading] {
         guard let first = ref.page, ref.region != nil || ref.unit != nil || !ref.quote.isEmpty else { return [] }
         let saved = try dereference(ref)

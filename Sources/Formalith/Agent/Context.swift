@@ -25,7 +25,8 @@ struct ContextManifest: Codable, Sendable {
     var inventory: String?
     var inventoryRecords: [UUID]?
     var linkedWorkspaces: [WorkspaceBrief]?
-    var policyVersion: Int? = 12
+    var focusedExercise: Bool?
+    var policyVersion: Int? = 13
     var textDigest: String?
     var citations: [Citation]?
 
@@ -108,12 +109,14 @@ extension LibraryState {
         let selectionKind = selected.flatMap { current[$0.record]?.kind }
         let readings = [selected].compactMap { $0 } + (manifest.companions ?? [])
         let focusedUnit = selectionKind == .source && selected?.unit != nil
+        let practice = manifest.focusedExercise == true
         let eligible = active.filter { item in
             if item.id == conversation || request.excludes(item.id) { return false }
             if case .conversation = item.record.content { return false }
             if item.record.refers(to: request.excluded) { return false }
             if case .proposal = item.record.content { return false }
             if goal == item.id || item.id == selected?.record || additional.contains(item.id) { return true }
+            if practice { return false }
             // An attempt belongs to its question even when the page contains a whole sheet.
             if let exercise = item.record.content.exercise {
                 if selectionKind == .exercise { return false }
@@ -206,6 +209,11 @@ extension LibraryState {
             }
             switch record.content {
             case .goal(let g):
+                if practice {
+                    text = [g.notation.nonempty, g.guidance.nonempty].compactMap { $0 }.joined(separator: "\n")
+                    if text.isEmpty { continue }
+                    break
+                }
                 let fields = [
                     ("Goal", g.objective), ("Notation and assumptions", g.notation), ("Decisions", g.decisions),
                     ("Recent progress", g.progress), ("Open questions", g.questions), ("Learning preferences", g.guidance)
@@ -320,10 +328,11 @@ extension LibraryState {
             case .exercise(let exercise):
                 let active = selected?.record == item.id
                 let chosen = active ? selected?.block : nil
-                let work = chosen.map { id in exercise.attempts.first { $0.id == id } } ?? exercise.attempts.last
-                text = exercise.prompt
+                let work = chosen.flatMap { id in exercise.attempts.first { $0.id == id } } ?? (active && practice ? nil : exercise.attempts.last)
+                text = chosen == nil ? exercise.prompt : work?.question ?? exercise.prompt
+                if active && practice { text = "Use the selected question and any attached work." }
                 if let work, work.question == nil || work.question == exercise.prompt || chosen != nil {
-                    text += "\n" + work.summary
+                    if !active || !practice { text += "\n" + work.summary }
                     if !work.feedback.isEmpty { text += "\nLearner’s reflection: " + work.feedback }
                 }
                 if let source = work?.source ?? exercise.source {

@@ -71,7 +71,7 @@ struct ComposerInput: View {
                 }
                 MessageEditor(text: $desk.composer, focus: $focus, atEnd: $atEnd, fontSize: fontSize, send: send,
                               completion: { completion(snapshot, text: $0) })
-                    .id(ComposerKey(goal: desk.goal, chat: desk.activeChat))
+                    .id(desk.composerKey)
                     .frame(minHeight: max(42, fontSize * 3))
                 if empty, let suffix {
                     prediction(suffix, key: snapshot).padding(.top, 3)

@@ -238,7 +238,7 @@ extension Desk {
         navigate(visit.destination)
         referencePane = visit.reference
         if changed { returningViewport = visit.viewport }
-        if visit.chat == nil || visit.chat.flatMap({ state.current[$0] })?.record.archived == false {
+        if (visit.chat == nil && pendingCourseChat == nil) || visit.chat.flatMap({ state.current[$0] })?.record.archived == false {
             switchChat(visit.chat, in: goal)
         }
         inspector = visit.inspector
@@ -306,11 +306,18 @@ extension Desk {
         if isWorkspaceChat, next.screen.record != activeChat, next.screen.record.flatMap({ state.current[$0]?.kind }) != .conversation {
             switchChat(defaultChat(next.goal)?.id, in: next.goal)
         }
+        if pendingCourseChat != nil, next.screen.record.flatMap({ state.current[$0]?.kind }) != .exercise {
+            switchChat(defaultChat(next.goal)?.id, in: next.goal)
+        }
         location = next
         if let id = next.screen.record, let item = state.current[id] {
             if item.kind == .conversation {
                 switchChat(id, in: next.goal)
                 inspector = .chat
+            }
+            if item.kind == .exercise, let goal = next.goal, state.current[goal]?.record.content.goal?.kind == .course {
+                let discussion = try? CourseDiscussion.practice(item, goal: goal, in: state)
+                switchChat(discussion?.existing?.id, in: goal, pending: discussion?.existing == nil ? discussion?.record : nil)
             }
             if item.canPin { lastDocument = id }
         }

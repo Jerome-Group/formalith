@@ -61,6 +61,8 @@ final class Desk: ObservableObject {
     }
     @Published var notice: Notice?
     @Published var activeChat: UUID?
+    @Published var pendingCourseChat: Record?
+    var composerKey: ComposerKey { ComposerKey(goal: goal, chat: activeChat ?? pendingCourseChat?.id) }
     @Published var linkedWorkspaces: [WorkspaceBrief] = []
     var isWorkspaceChat: Bool { chat?.record.content.conversation?.workspace == true }
     @Published var preparedQuestion: Turn?
@@ -101,7 +103,9 @@ final class Desk: ObservableObject {
             return item.reference(block: block?.id)
         case .project(let project):
             return item.reference(file: anchor?.file ?? project.root, line: anchor?.line)
-        case .exercise, .result, .annotation: return item.ref
+        case .exercise(let exercise):
+            return mode == .hint ? item.reference(quote: exercise.prompt) : item.ref
+        case .result, .annotation: return item.ref
         default: return nil
         }
     }
@@ -369,6 +373,7 @@ final class Desk: ObservableObject {
                 preparedQuestion = nil
                 retryOf = nil
                 activeChat = nil
+                pendingCourseChat = nil
                 linkedWorkspaces = []
                 drawing = nil
                 sketch = nil

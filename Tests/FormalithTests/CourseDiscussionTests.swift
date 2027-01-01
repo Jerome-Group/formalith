@@ -225,6 +225,77 @@ final class CourseDiscussionTests: XCTestCase {
         XCTAssertEqual(desk.chat?.record.content.conversation?.turns.count, 0)
     }
 
+    @MainActor func testPracticeResumesOnlyItsStepAndPreservesUnsentDrafts() throws {
+        func problem(_ page: Int) throws -> Saved {
+            let exercise = Exercise(prompt: "Justify the substitution", source: paper.reference(page: page))
+            return try library.save(Record(title: "Problem \(page)", content: .exercise(exercise), goals: [course.id]))
+        }
+        let first = try problem(2), second = try problem(4)
+        let one = try discussion(0), two = try discussion(1)
+        let desk = Desk()
+        desk.library = library
+        desk.state = try library.read()
+        desk.visit(.item(first.id))
+        XCTAssertNil(desk.activeChat)
+        XCTAssertEqual(desk.composerKey.chat, one.record.id)
+        desk.composer = "Unfinished question"
+        desk.visit(.item(second.id))
+        XCTAssertEqual(desk.composerKey.chat, two.record.id)
+        XCTAssertTrue(desk.composer.isEmpty)
+        try desk.preparePractice(second.id)
+        XCTAssertEqual(desk.attachment?.record, second.id)
+        XCTAssertEqual(desk.mode, .hint)
+        XCTAssertEqual(desk.composer, PracticeQuestion.hint)
+        desk.back()
+        XCTAssertEqual(desk.composer, "Unfinished question")
+        XCTAssertNil(desk.attachment)
+        XCTAssertThrowsError(try desk.preparePractice(first.id))
+        XCTAssertEqual(desk.composer, "Unfinished question")
+        XCTAssertTrue(try library.read().records(.conversation).isEmpty)
+        desk.visit(.item(second.id))
+        XCTAssertEqual(desk.composer, PracticeQuestion.hint)
+        XCTAssertEqual(try desk.modelChat(), two.record.id)
+        XCTAssertNil(desk.pendingCourseChat)
+        XCTAssertEqual(desk.chat?.record.content.conversation?.origin, course.reference(block: steps[1].id))
+        desk.visit(.item(first.id))
+        XCTAssertEqual(desk.composer, "Unfinished question")
+        desk.visit(.item(second.id))
+        XCTAssertEqual(desk.activeChat, two.record.id)
+        XCTAssertEqual(desk.composer, PracticeQuestion.hint)
+        XCTAssertEqual(try library.read().records(.conversation).count, 1)
+        XCTAssertTrue(try library.get(second.id).record.content.exercise?.attempts.isEmpty == true)
+    }
+
+    @MainActor func testPracticeAvoidsUnrelatedOrAmbiguousCourseChats() throws {
+        let exercise = Exercise(prompt: "Find the area", source: paper.reference(page: 4))
+        let item = try library.save(Record(title: "Unit", content: .exercise(exercise), goals: [course.id]))
+        let lecture = try library.save(discussion(0).record)
+        let desk = Desk()
+        desk.library = library
+        desk.state = try library.read()
+        desk.visit(.item(lecture.id))
+        desk.composer = "Lecture question"
+        desk.visit(.item(item.id))
+        XCTAssertNil(desk.activeChat)
+        XCTAssertTrue(desk.composer.isEmpty)
+        desk.excludedContext = [paper.id]
+        XCTAssertThrowsError(try desk.preparePractice(item.id))
+        XCTAssertNil(desk.attachment)
+        desk.back()
+        XCTAssertEqual(desk.activeChat, lecture.id)
+        XCTAssertEqual(desk.composer, "Lecture question")
+        var goal = try XCTUnwrap(course.record.content.goal)
+        goal.path.append(Milestone(title: "Same page", source: paper.reference(page: 4)))
+        var revised = course.record
+        revised.content = .goal(goal)
+        _ = try library.save(revised, base: course.revision)
+        desk.state = try library.read()
+        XCTAssertNil(try CourseDiscussion.practice(item, goal: course.id, in: desk.state))
+        desk.visit(.item(item.id))
+        XCTAssertNil(desk.activeChat)
+        XCTAssertNil(desk.pendingCourseChat)
+    }
+
     func testRequiresCurrentCourseStep() throws {
         let ordinary = try library.save(Record(title: "Study", content: .goal(Goal(path: steps))))
         XCTAssertThrowsError(try CourseDiscussion(goal: ordinary.id, step: steps[0].id, in: library.read()))

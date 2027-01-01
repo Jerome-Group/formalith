@@ -8,7 +8,7 @@ enum WindowReviewAction: String, CaseIterable {
     case display, capture, preview, usage, settings, dismiss, outside, escape, tab, sketch, audit
     case workspaceChat = "workspace-chat"
     case compose, submit, manuscript, completion, calculator, latest, direction
-    case outline, openExchange = "open-exchange"
+    case outline, openExchange = "open-exchange", practiceHint = "practice-hint"
     case sources, openSource = "open-source"
     case hoverPDF = "hover-pdf", model, attachDrawing = "attach-drawing"
     case hoverCitation = "hover-citation", followCitation = "follow-citation", followPage = "follow-page"
@@ -90,7 +90,7 @@ extension Desk {
             guard composer == draft.text else { throw Problem.message("The draft did not reach the composer.") }
         case .submit:
             guard Self.reviewingCodex, AgentOptions.load().route == .codexChatGPT,
-                  let id = activeChat, let input = window.contentView?.messageEditor,
+                  let id = composerKey.chat, let input = window.contentView?.messageEditor,
                   !composer.isEmpty, input.string == composer, window.makeFirstResponder(input),
                   let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
@@ -176,6 +176,17 @@ extension Desk {
                 inspected.append("\(count ?? 0)")
             }
             throw Problem.message("No named citation in \(surfaces.count) web views, with \(inspected) citation counts.")
+        case .practiceHint:
+            guard let item = selected, item.kind == .exercise, composer.isEmpty else {
+                throw Problem.message("Open an exercise with an empty composer.")
+            }
+            try await window.pressReviewButton("practice-hint")
+            let deadline = ContinuousClock.now + .seconds(2)
+            while composer.isEmpty, .now < deadline { try await Task.sleep(for: .milliseconds(50)) }
+            guard attachment?.record == item.id, mode == .hint, composer == PracticeQuestion.hint else {
+                throw Problem.message("The exercise did not reach the hint draft.")
+            }
+            return try .success(["chat": composerKey.chat?.uuidString ?? "", "pages": String(visibleReadings.count)])
         case .outline:
             try await window.pressReviewButton("chat-contents")
         case .openExchange:
