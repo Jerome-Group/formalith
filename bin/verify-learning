@@ -510,7 +510,8 @@ def main():
                     assert observed["selection"] == chat and observed["reference"]["record"] == source
                     capture("beside-" + label)
                     command("select", "--back")
-                    command("window", "usage")
+                    opened = command("window", "usage")
+                    assert opened["control"] == "usage-period", opened
                     capture("usage-" + label)
                     command("window", "outside" if label == "1728" else "escape")
                     time.sleep(0.45)
