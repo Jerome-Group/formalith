@@ -71,6 +71,8 @@ For chat contents, use `bin/verify-learning` and check the second exchange out o
 
 For a long discussion, run `swift test --filter 'DiscussionHistoryTests|PlanAnswerTests'`. Compare problem numbers and a companion page against old replies. Check that an omitted middle is visible and the correct final result survives. For solution checks, compare just the attached parts. Verify a continued question in the same edition, then try a crop, a gap, another edition and an explicit whole-paper request. Excluded, cancelled and unsent answers must stay out.
 
+Check a sheet with several attempts on the same page. Compare a focused unit, a direct exercise, an extra attachment and the whole page in `GuidanceTests/testFocusedQuestion`. Check both the visible excerpts and the record revisions.
+
 For study context, run `swift test --filter 'GuidanceTests|RoutingTests'`. Compare a late selected page with a whole-plan request. Verify the nearby step, explicitly attached material, study preferences, exclusions and tool choices.
 
 For PDF lookups, run `swift test --filter 'WorkspaceAgentTests|GuidanceTests'`. Compare the page and edition of each batch citation. Skip a permission prompt between two authorized pages and check that the batch returns no text or citations.

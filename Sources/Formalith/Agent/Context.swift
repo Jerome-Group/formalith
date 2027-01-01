@@ -105,12 +105,27 @@ extension LibraryState {
             chat?.origin?.record == goal && chat?.origin?.block != nil
         let reviews = Dictionary(grouping: reviewSteps, by: \.note)
         var remaining = limit - (selected?.quote.count ?? 0)
+        let selectionKind = selected.flatMap { current[$0.record]?.kind }
+        let readings = [selected].compactMap { $0 } + (manifest.companions ?? [])
+        let focusedUnit = selectionKind == .source && selected?.unit != nil
         let eligible = active.filter { item in
             if item.id == conversation || request.excludes(item.id) { return false }
             if case .conversation = item.record.content { return false }
             if item.record.refers(to: request.excluded) { return false }
             if case .proposal = item.record.content { return false }
             if goal == item.id || item.id == selected?.record || additional.contains(item.id) { return true }
+            // An attempt belongs to its question even when the page contains a whole sheet.
+            if let exercise = item.record.content.exercise {
+                if selectionKind == .exercise { return false }
+                if focusedUnit {
+                    guard let source = exercise.source else { return false }
+                    guard readings.contains(where: { reading in
+                        guard reading.record == source.record, reading.revision == source.revision else { return false }
+                        if let unit = reading.unit { return unit == source.unit }
+                        return reading.sharesReadingPage(with: source)
+                    }) else { return false }
+                }
+            }
             if courseStep, item.id != study?.id, item.record.content.note?.collectsExchanges == true,
                reviews[item.id] == nil { return false }
             if let goal, item.record.goals.contains(goal) { return true }
@@ -264,12 +279,13 @@ extension LibraryState {
                     ref.unit = unit.id
                 }
                 if let summary = source.abstract.nonempty { text += "\nAbstract: \(summary.clipped(1200))" }
-                if let unit = source.units.first(where: { $0.id == relevance.unit && $0.id != ref.unit }) {
+                if !(focusedUnit && item.id == selected?.record),
+                   let unit = source.units.first(where: { $0.id == relevance.unit && $0.id != ref.unit }) {
                     text += "\nMatching unit: \(unit.title), \(unit.label)"
                     if ref.unit == nil { ref.unit = unit.id; ref.page = unit.first }
                 }
                 if let pageFocus, !additional.contains(item.id) {
-                    if item.id == pageFocus.record, let page = pageFocus.page {
+                    if item.id == pageFocus.record, pageFocus.unit == nil, let page = pageFocus.page {
                         for unit in source.units.lazy.filter({ $0.first <= page && page <= $0.last && $0.id != ref.unit }).prefix(4) {
                             text += "\nOn this page: \(unit.title), \(unit.label)"
                         }
