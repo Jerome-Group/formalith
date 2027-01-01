@@ -5,9 +5,18 @@ struct DiscussionHistory {
     let focused: [Int]
     let recent: [Int]
 
+    private static func asksForWholePaper(_ text: String) -> Bool {
+        text.contains(#/(?i)\b(?:(?:whole|entire|full|complete) (?:paper|document|exam|answer key|solutions?|worksheet)|all (?:the )?(?:questions|problems|pages))\b/#)
+    }
+
+    static func reviewsFeedback(_ question: String) -> Bool {
+        !asksForWholePaper(question) && (comparesSolutions(question) ||
+            question.contains(#/(?i)\b(?:examiner(?:['’]s)?|grader(?:['’]s)?|marking scheme|review annotations|written feedback)\b/#))
+    }
+
     static func comparesSolutions(_ question: String) -> Bool {
         let text = question.lowercased()
-        guard !text.contains(#/\b(?:(?:whole|entire|full|complete) (?:paper|document|exam|answer key|solutions?|worksheet)|all (?:the )?(?:questions|problems|pages))\b/#) else { return false }
+        guard !asksForWholePaper(text) else { return false }
         return text.contains(#/\b(?:solutions?|answer key|mark(?:ing)? scheme)\b/#) &&
                text.contains(#/\b(?:earlier|previous|prior|our work|walkthroughs?|in this chat)\b/#) &&
                text.contains(#/\b(?:check|compare|comparing|verify|review|reconcile|against)\b/#)

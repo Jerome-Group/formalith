@@ -130,6 +130,12 @@ extension Question {
             if let range, DiscussionHistory.comparesSolutions(text) {
                 lines.append("Compare only the parts on \(range.label) with their earlier answers. ‘Each part’ means each visible part. Do not fetch the rest of the paper or discuss unrelated answers unless explicitly asked. Flag any missing comparison for these parts.")
             }
+            if mode == .discuss, let range, !text.asksForHint, DiscussionHistory.reviewsFeedback(text) {
+                lines.append("""
+                Review \(range.label) as margin notes. Begin with one sentence naming the key distinction. No title. Use at most \(assigned.count) headings, one per problem or page in order, with exact page links. Give the correct argument once in a short paragraph and one aligned calculation. Then cover each requested example or error in a numbered item: the step, why it fails and the repair in one or two sentences. Keep short formulas inline. Use at most two display blocks per page, combining related lines. No extra methods, repeated solutions, checklist or recap.
+                Target \(max(300, assigned.count * 170)) words. Distinguish printed feedback, earlier work and your own observations. Omit grading statistics and marks unless requested. Preserve ambiguous wording in a rubric, never infer missing marks. Keep every requested part, all requested proofs and essential intermediate steps. The learner’s requested format and depth take priority.
+                """)
+            }
             if mode == .teach, let selection, !text.asksForHint {
                 if let range {
                     lines.append("Assigned reading: \(range.label). For ‘these pages’, teach only this range and stop after PDF page \(range.pages.upperBound). A chapter or section name identifies the reading. Do not fetch or explain neighboring pages unless the learner asks for them.")
