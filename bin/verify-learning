@@ -101,6 +101,36 @@ def seed(command, root, bundle):
     cited = dict(record=history["id"], revision=history["revision"], block=examples[1]["id"], quote="")
     examples[8].update(answer="The earlier count [[H1]] should give $12/3=4$ cosets.",
                        inlineLinks=[dict(text="[[H1]]", label="Earlier count", targets=[cited])])
+    examples[-1]["answer"] = r"""## What an action on cosets remembers
+
+Let $H$ be a subgroup of $G$. The left action on the set of cosets sends $xH$ to $gxH$.
+Changing the representative $x$ to $xh$ for $h\in H$ does not affect this action.
+
+### 1. Which elements fix a point?
+
+To find the stabilizer of $xH$, compare $gxH$ with $xH$. Multiplying both sets on the left by $x^{-1}$ gives
+
+$$
+gxH=xH \quad\Longleftrightarrow\quad x^{-1}gx\in H.
+$$
+
+So the stabilizer is $xHx^{-1}$. At the identity coset we recover $H$ itself.
+
+### 2. Which elements fix every point?
+
+An element acting trivially belongs to every stabilizer. Intersecting them gives the kernel
+
+$$
+K=\bigcap_{x\in G} xHx^{-1}.
+$$
+
+As the kernel of a group homomorphism, $K$ is a normal subgroup of $G$.
+
+### 3. What happens when the subgroup is normal?
+
+Each conjugate is $H$, so the kernel is precisely $H$. Conversely, if the kernel is $H$,
+then $H$ is normal because the kernel always is. This explains why the left action exists
+even in cases where coset multiplication is ill-defined."""
     change(history, turns=examples)
     recovery = create("conversation", "Interrupted reading", *group)
     interrupted = turn(3, "Where do we use the subgroup condition?", "")
@@ -138,6 +168,19 @@ Multiplying by $k\in H$ still leaves an element of $H$. Hence $(ah)(bk)H=abH$.
                                    draft=TAB_QUESTION))
     change(chat, turns=[lesson])
     return goal["id"], note["id"], chat["id"], source["id"], quoted["id"], history["id"], examples[1]["id"], examples[8]["id"], recovery["id"], interrupted["id"]
+
+
+def check_following(command, capture, discussion, source):
+    command("select", source, "--page", "2", "--beside")
+    for label, width, height in [("beside", 1728, 1117), ("narrow", 995, 750), ("wide", 1728, 1117)]:
+        command("window", str(width), str(height))
+        capture(f"latest-{label}")
+        state = command("observe")
+        view = state["transcript"]
+        assert state["selection"] == discussion and state["reference"]["record"] == source
+        assert view["chat"] == discussion and view["following"] and not view["paused"], view
+        assert view["range"] > height and abs(view["offset"] - view["range"]) < 3, view
+    command("select", "--back")
 
 
 def seed_audit(command, goal, source):
@@ -524,8 +567,12 @@ def main():
                         capture("contents")
                         command("window", "open-exchange", earlier)
                         capture("earlier")
-                        place = command("observe")["transcript"]
-                        assert place.get("readingTurn") == earlier and place["offset"] < place["range"] / 2, place
+                        for width, height in (("995", "750"), ("1728", "1117")):
+                            command("window", width, height)
+                            capture("earlier-" + width)
+                            place = command("observe")["transcript"]
+                            assert place.get("readingTurn") == earlier and not place["following"], place
+                            assert place["offset"] < place["range"] / 2, place
                         command("window", "discussion", later)
                         capture("later-discussion")
                         command("window", "discussion", earlier)
@@ -540,6 +587,7 @@ def main():
                         command("window", "latest")
                         time.sleep(0.45)
                         assert command("observe")["transcript"]["following"]
+                        check_following(command, capture, discussion, source)
                         command("select", recovery)
                         capture("interrupted")
                         draft = command("window", "prepare-retry", interrupted)

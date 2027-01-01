@@ -115,7 +115,7 @@ struct ChatScroll: NSViewRepresentable {
         @objc private func resized() { align() }
 
         @objc private func changed() {
-            guard !aligning else { return }
+            guard !aligning else { align(); return }
             if live || NSApp.currentEvent?.type == .scrollWheel || NSApp.currentEvent?.type == .leftMouseDragged { moved() }
             else if position.following { align() }
         }
@@ -127,7 +127,8 @@ struct ChatScroll: NSViewRepresentable {
         }
 
         private func align() {
-            guard !queued, !aligning else { return }
+            // Scrolling to the end can lay out more lazy rows and change the range again.
+            guard !queued, !aligning || position.following else { return }
             queued = true
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
