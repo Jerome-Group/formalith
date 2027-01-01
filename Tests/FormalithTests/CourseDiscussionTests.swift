@@ -27,6 +27,72 @@ final class CourseDiscussionTests: XCTestCase {
         try CourseDiscussion(goal: course.id, step: steps[index].id, in: library.read())
     }
 
+    func testHomeResumesTheCourseChatWithItsOwnMaterialsAndNoInventedProgress() throws {
+        let note = try library.save(Record(title: "Second notes", content: .note(Note()), goals: [course.id]))
+        var chat = try discussion(1).record
+        var content = try XCTUnwrap(chat.content.conversation)
+        content.study = note.id
+        content.turns = [Turn(mode: .teach, question: "Example?", answer: "Lines", status: .finished),
+                         Turn(mode: .teach, question: "More?", answer: "Interrupted", status: .cancelled)]
+        chat.content = .conversation(content)
+        let saved = try library.save(chat)
+        _ = try library.save(Record(title: "Unrelated", content: .note(Note()), goals: [course.id]))
+        _ = try library.save(Record(title: "Newer", content: .conversation(Dialogue(turns: content.turns)), goals: [course.id]))
+        let state = try library.read()
+        let home = WorkspaceOverview(state).companions(of: course, in: state)
+        XCTAssertEqual(home.map(\.target), [paper.reference(page: 4), note.ref, saved.ref])
+        let guide = try XCTUnwrap(CourseGuide(course, in: state))
+        XCTAssertEqual(guide.rows.map(\.step.id), steps.map(\.id))
+        XCTAssertEqual(guide.current?.id, steps[1].id)
+        XCTAssertEqual(guide.rows.map(\.replies), [0, 1])
+        XCTAssertEqual(guide.rows[0].label, "Step 1")
+        XCTAssertEqual(guide.rows[1].label, "Continue")
+        XCTAssertEqual(guide.rows[1].note, note)
+        XCTAssertTrue(guide.rows.allSatisfy { $0.step.stage == .next })
+        XCTAssertEqual(guide.summary, "1 of 2 chats started")
+        var historical = course!
+        historical.revision = "older"
+        XCTAssertNil(CourseGuide(historical, in: state))
+        var pending = state
+        pending.waiting[saved.id] = ["pending"]
+        XCTAssertEqual(CourseGuide(course, in: pending)?.current?.id, steps[0].id)
+        XCTAssertEqual(WorkspaceOverview(pending).companions(of: course, in: pending).map(\.target), [paper.reference(page: 2)])
+    }
+
+    func testPracticeStaysWithTheRightPaperAndEditionAndFollowsQuestionOrder() throws {
+        func question(_ title: String, page: Int, goalID: UUID? = nil) throws -> Saved {
+            let exercise = Exercise(prompt: "Choose the bounds", source: paper.reference(page: page))
+            return try library.save(Record(title: title, content: .exercise(exercise), goals: [goalID ?? course.id]))
+        }
+        let tenth = try question("Set · Q10", page: 6)
+        let second = try question("Set · Q2", page: 4)
+        let first = try question("Set · Q1", page: 2)
+        let other = try library.save(Record(title: "Another", content: .goal(Goal())))
+        _ = try question("Other", page: 4, goalID: other.id)
+        var state = try library.read()
+        let shared = try XCTUnwrap(CourseGuide(course, in: state))
+        XCTAssertEqual(shared.rows.map { $0.exercises.map(\.id) }, [[first.id], [second.id]])
+        XCTAssertFalse(shared.represented.contains(tenth.id))
+        var goal = try XCTUnwrap(course.record.content.goal)
+        goal.path.removeLast()
+        var updated = course.record
+        updated.content = .goal(goal)
+        course = try library.save(updated, base: course.revision)
+        state = try library.read()
+        let guide = try XCTUnwrap(CourseGuide(course, in: state))
+        XCTAssertEqual(guide.rows.first?.exercises.map(\.id), [first.id, second.id, tenth.id])
+        XCTAssertEqual(guide.summary, "0 of 1 chat started · 0 of 3 exercises attempted")
+        let overview = WorkspaceOverview(state)
+        XCTAssertEqual(overview.suggestions(for: course.id).first?.item.id, first.id)
+        XCTAssertTrue(overview.recent.allSatisfy { !guide.represented.contains($0.id) || $0.kind == .source })
+        XCTAssertEqual(guide.rows.first?.label, "Up next")
+        state.current[tenth.id]?.record.archived = true
+        state.waiting[second.id] = ["pending"]
+        XCTAssertEqual(CourseGuide(course, in: state)?.rows.first?.exercises.map(\.id), [first.id])
+        state.current[paper.id]?.revision = "new edition"
+        XCTAssertTrue(try XCTUnwrap(CourseGuide(course, in: state)).rows[0].exercises.isEmpty)
+    }
+
     func testIdenticalTitlesStaySeparateAcrossRenamesAndReordering() throws {
         let unrelated = try library.save(Record(title: "Lecture", content: .conversation(Dialogue()), goals: [course.id]))
         let first = try discussion(0)

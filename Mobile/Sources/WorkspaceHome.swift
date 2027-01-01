@@ -184,7 +184,8 @@ struct WorkspaceHome: View {
                             }
                         }.accessibilityHidden(true)
                     }
-                    let status = "Step \(index + 1) of \(goal.path.count) · \(step.stage.rawValue)"
+                    let label = overview.courses[item.id]?.current?.label ?? step.stage.rawValue
+                    let status = "Step \(index + 1) of \(goal.path.count) · \(label)"
                     NavigationLink(value: Destination.map(item.ref, item.id)) {
                         HStack(spacing: 6) {
                             Text(status).multilineTextAlignment(.leading)
@@ -212,7 +213,15 @@ struct WorkspaceHome: View {
                     HStack(spacing: 8) { goalActions(item, goal, short: true) }.fixedSize()
                     VStack(alignment: .leading, spacing: 8) { goalActions(item, goal) }
                 }
-                let links = overview.companions(of: item, in: workspace.state)
+                if let guide = overview.courses[item.id] {
+                    NavigationLink(value: Destination.record(item.id)) {
+                        Label(guide.summary, systemImage: "list.number")
+                            .font(.subheadline).multilineTextAlignment(.leading)
+                            .frame(minHeight: 44).contentShape(Rectangle())
+                    }.accessibilityHint("Open the course outline").accessibilityIdentifier("course-outline")
+                }
+                let course = overview.courses[item.id] != nil
+                let links = overview.companions(of: item, in: workspace.state).filter { !course || $0.item.kind != .conversation }
                 if !links.isEmpty {
                     Divider()
                     VStack(spacing: 0) {
@@ -220,9 +229,11 @@ struct WorkspaceHome: View {
                             NavigationLink(value: Destination.record(link.item.id, link.target)) {
                                 HStack(spacing: 10) {
                                     Image(systemName: link.item.kind.glyph).foregroundStyle(Theme.accent).frame(width: 20)
-                                    Text(mathLabel: link.item.record.displayTitle).lineLimit(2).multilineTextAlignment(.leading)
+                                    Text(mathLabel: course ? link.courseAction : link.item.record.displayTitle).lineLimit(2).multilineTextAlignment(.leading)
                                     Spacer(minLength: 4)
-                                    Text(link.target.locator.nonempty ?? link.role).font(.caption).foregroundStyle(Theme.secondary)
+                                    if !course || !link.target.locator.isEmpty {
+                                        Text(link.target.locator.nonempty ?? link.role).font(.caption).foregroundStyle(Theme.secondary)
+                                    }
                                     Image(systemName: "chevron.right").font(.caption2).foregroundStyle(Theme.secondary)
                                 }.font(.subheadline).frame(minHeight: 44).contentShape(Rectangle())
                             }.buttonStyle(.plain)
@@ -259,15 +270,25 @@ struct WorkspaceHome: View {
                 Text(step == nil ? "Open goal" : "Resume step").font(.subheadline.weight(.semibold))
             }.buttonStyle(ActionStyle(.primary))
         }
-        Button {
+        let ask = {
             let body = [step?.title, step?.reason.nonempty, goal.objective.nonempty].compactMap { $0 }
             path.excerpt = ReadingExcerpt(item, text: body.isEmpty ? item.title : body.joined(separator: "\n"), origin: target)
-        } label: {
-            Label(short ? "Ask" : "Ask about this", systemImage: "bubble.left").font(.subheadline)
-                .frame(minHeight: 44).accessibilityLabel("Ask about this")
         }
-        .buttonStyle(ActionStyle())
+        if step != nil && goal.kind == .course {
+            NavigationLink(value: Destination.record(item.id, target)) {
+                Label(short ? "Step" : "Step materials", systemImage: "books.vertical")
+                    .font(.subheadline).frame(minHeight: 44)
+            }.buttonStyle(ActionStyle())
+        } else {
+            Button(action: ask) {
+                Label(short ? "Ask" : "Ask about this", systemImage: "bubble.left").font(.subheadline)
+                    .frame(minHeight: 44).accessibilityLabel("Ask about this")
+            }.buttonStyle(ActionStyle())
+        }
         Menu {
+            if step != nil && goal.kind == .course {
+                Button("Ask about this step", systemImage: "bubble.left", action: ask)
+            }
             Button("New chat for this goal", systemImage: "bubble.left") { create(.conversation, item.id) }
             Button("Sketch this step", systemImage: "pencil.tip") { workspace.drawing = workspace.newDrawing(goal: item.id, origin: target) }
             Button("Add note", systemImage: "note.text") { create(.note, item.id) }

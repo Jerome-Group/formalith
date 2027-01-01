@@ -61,6 +61,8 @@ For page images, use `swift test --filter CatalogTests` and a disposable PDF. Ch
 
 For text readings, run `swift test --filter CatalogTests` and `bin/mobile verify "$SIMULATOR_UDID"`. Verify a Markdown link on the other side of a sync. A saved text file has one reading location.
 
+For the course outline, use `window audit course-step-2` and the mobile course fixture. Match questions to the original PDF and edition. Check that opening a question leaves attempts empty and the course chat untouched.
+
 For course conversations, run `swift test --filter CourseDiscussionTests`, `bin/verify` and `bin/mobile interact "$SIMULATOR_UDID"`. Check that two steps with the same name retain separate questions after a relaunch. Opening one must not send a message. Retain two guided answers and check that the drafts are separate unless the goal specifies a notebook.
 
 For chat contents, use `bin/verify-learning` and check the second exchange out of 16. Compare the turn ID in `observe` and the visible topic against the selected row. Check an older prediction, an unsent draft and an excluded source in ComposerTests. On iPad and iPhone search for a page in Contents and confirm that the active reply’s headings open.

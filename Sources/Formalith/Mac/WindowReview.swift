@@ -213,7 +213,7 @@ extension Desk {
             return try .success(["draft": composer])
         case .sources, .openSource:
             let name = action == .sources ? "source-disclosure" : "open-reference"
-            try await window.pressReviewButton(name)
+            try await window.pressReviewButton(name, value: route)
         case .sketch:
             beginDrawing()
             guard var draft = drawing else { throw Problem.message("The drawing surface did not open.") }
@@ -309,7 +309,7 @@ extension Desk {
             inspector = section
         } else if let kind = Kind.creatable.first(where: { route == "create-" + $0.rawValue }) {
             begin(kind)
-        } else if route.hasPrefix("settings-") {
+        } else if route.hasPrefix("settings-") || route.hasPrefix("course-step-") {
             try await window.pressReviewButton(route)
         } else {
             switch route {
@@ -366,13 +366,13 @@ private struct ReviewControl: NSViewRepresentable {
 
 @MainActor
 private extension NSWindow {
-    func reviewButton(_ name: String) async throws -> ReviewControl.Indicator {
+    func reviewButton(_ name: String, value: String? = nil) async throws -> ReviewControl.Indicator {
         let limit = ContinuousClock.now + .seconds(3)
         repeat {
             var queue = [contentView].compactMap { $0 }
             while let view = queue.popLast() {
                 if let target = view as? ReviewControl.Indicator, target.name == name,
-                   target.bounds.intersects(target.visibleRect),
+                   value == nil || target.value == value, target.bounds.intersects(target.visibleRect),
                    !target.isHiddenOrHasHiddenAncestor { return target }
                 queue.append(contentsOf: view.subviews)
             }
@@ -381,8 +381,8 @@ private extension NSWindow {
         throw Problem.message("No visible \(name) button.")
     }
 
-    func pressReviewButton(_ name: String) async throws {
-        let target = try await reviewButton(name)
+    func pressReviewButton(_ name: String, value: String? = nil) async throws {
+        let target = try await reviewButton(name, value: value)
         let rect = target.convert(target.bounds.intersection(target.visibleRect), to: nil)
         func mouse(_ type: NSEvent.EventType) throws -> NSEvent {
             guard let event = NSEvent.mouseEvent(with: type, location: NSPoint(x: rect.midX, y: rect.midY),

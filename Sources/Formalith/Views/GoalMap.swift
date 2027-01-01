@@ -68,6 +68,7 @@ private struct GoalMap: View {
                 Button("Plan in chat") { desk.visit(.item(item.id)); desk.newChat(expanded: true) }
             } else {
                 let current = item.resumeStep(in: desk.state)?.id
+                let guide = desk.overview.courses[item.id]
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(goal.path.enumerated()), id: \.element.id) { index, step in
                         let color = step.stage == .revisit ? Color.rust : current == step.id || step.stage == .done ? Color.jade : .secondary
@@ -87,7 +88,7 @@ private struct GoalMap: View {
                                     desk.visit(.item(item.id), anchor: item.reference(block: step.id))
                                 } label: {
                                     VStack(alignment: .leading, spacing: 5) {
-                                        Text(step.stage.rawValue).font(.caption.weight(.semibold)).foregroundStyle(color)
+                                        Text(guide?.row(for: step)?.mapLabel ?? step.stage.rawValue).font(.caption.weight(.semibold)).foregroundStyle(color)
                                         Text(mathLabel: step.displayTitle).font(.title3.weight(.medium))
                                     }.multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                                 }.buttonStyle(.plain).help(step.title)
@@ -109,7 +110,9 @@ private struct GoalMap: View {
 
     private var material: some View {
         let materials = GoalMaterials(item, in: desk.state)
-        let work = materials.work, sources = materials.sources
+        let guide = desk.overview.courses[item.id]
+        let work = materials.work.filter { $0.kind != .exercise || guide?.represented.contains($0.id) != true }
+        let sources = materials.sources
         return VStack(alignment: .leading, spacing: 15) {
             SectionTitle("Work in this goal", work.count)
             if work.isEmpty { Text("Notes, exercises and conversations will appear here.").foregroundStyle(.secondary) }

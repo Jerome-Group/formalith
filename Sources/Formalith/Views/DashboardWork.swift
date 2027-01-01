@@ -6,7 +6,8 @@ struct GoalCompanions: View {
     let overview: WorkspaceOverview
 
     var body: some View {
-        let links = overview.companions(of: item, in: desk.state)
+        let course = overview.courses[item.id] != nil
+        let links = overview.companions(of: item, in: desk.state).filter { !course || $0.item.kind != .conversation }
         if !links.isEmpty {
             Divider()
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 178), spacing: 16, alignment: .topLeading)],
@@ -14,10 +15,12 @@ struct GoalCompanions: View {
                 ForEach(links) { link in
                     Button { desk.follow(link.target, in: item.id) } label: {
                         VStack(alignment: .leading, spacing: 5) {
-                            Label([link.role, link.target.locator.nonempty].compactMap { $0 }.joined(separator: " · "),
+                            Label([course ? link.courseAction : link.role, link.target.locator.nonempty].compactMap { $0 }.joined(separator: " · "),
                                   systemImage: link.item.kind.symbol)
                                 .font(.callout.weight(.medium)).foregroundStyle(Theme.secondary)
-                            Text(mathLabel: link.item.record.displayTitle).fontWeight(.medium).multilineTextAlignment(.leading).lineLimit(2)
+                            if !course || link.item.kind == .source && link.item.record.displayTitle != overview.courses[item.id]?.current?.step.displayTitle {
+                                Text(mathLabel: link.item.record.displayTitle).fontWeight(.medium).multilineTextAlignment(.leading).lineLimit(2)
+                            }
                         }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                     }.buttonStyle(.plain).help(desk.state.caption(link.target))
                 }

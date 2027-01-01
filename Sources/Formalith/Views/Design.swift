@@ -205,7 +205,7 @@ struct ReferenceButton: View {
                 }.buttonStyle(.link)
                     .background { ReferenceAnchor(ref: ref, desk: desk) }
                     .accessibilityHint("Open the reference beside your current work")
-                    .reviewControl("open-reference")
+                    .reviewControl("open-reference", value: ref.record.uuidString)
                 if moved {
                     Glyph("Open original", "clock.arrow.circlepath") { desk.openReference(ref, fromInspector: inInspector) }
                 } else if let link, link.route == .choose, let item = desk.state.current[ref.record] {

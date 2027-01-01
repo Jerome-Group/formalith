@@ -457,6 +457,7 @@ struct GoalReader: View {
     let edit: (RecordDraft) -> Void
 
     var body: some View {
+        let guide = saved.revision == workspace.state.current[saved.id]?.revision ? workspace.overview.courses[saved.id] : nil
         let steps = goal.path.filter { focus == nil || focus == $0.id }
         let practice = ReadingExercises(workspace.state, goal: saved.id)
         let exercises = Set(steps.flatMap { practice.at($0.source).map(\.id) })
@@ -471,7 +472,14 @@ struct GoalReader: View {
                 ReferenceLink(reference: syllabus)
             }
         }
-        if !goal.path.isEmpty || goal.guidance.nonempty != nil {
+        if let guide {
+            SectionTitle(focus == nil ? "Course outline" : "Course step")
+            if focus == nil { Subtitle(guide.summary) }
+            MobileCourseRows(item: saved, guide: guide, focus: focus)
+            if let guidance = goal.guidance.nonempty, focus == nil {
+                DisclosureGroup("How to study this course") { MathText(guidance) }
+            }
+        } else if !goal.path.isEmpty || goal.guidance.nonempty != nil {
             HStack {
                 SectionTitle("Learning path")
                 Spacer()
@@ -501,11 +509,12 @@ struct GoalReader: View {
         ForEach(fields.filter { $0.1.nonempty != nil }, id: \.0) { title, text in
             Panel { SectionTitle(title); MathText(text) }
         }
-        if let source = goal.primarySource, source != common?.id, let item = workspace.state.current[source] {
+        if let source = goal.primarySource, source != common?.id, guide?.represented.contains(source) != true, let item = workspace.state.current[source] {
             SectionTitle("Main reference")
             NavigationLink(value: Destination.record(source)) { EntryRow(saved: item) }.buttonStyle(.plain)
         }
         let items = workspace.state.active.filter { item in
+            if let guide, focus != nil || guide.represented.contains(item.id) || item.id == goal.syllabus?.record { return false }
             if case .goal(let nested) = item.record.content { return nested.parent == saved.id }
             return item.record.goals.contains(saved.id) && !exercises.contains(item.id) &&
                 item.id != common?.id && item.id != goal.primarySource
@@ -528,6 +537,28 @@ struct GoalReader: View {
               paper.kind == .source, paper.revision == ref.revision,
               workspace.state.conflicts[paper.id] == nil, workspace.state.waiting[paper.id] == nil else { return nil }
         return paper
+    }
+}
+
+struct MobileCourseRows: View {
+    let item: Saved
+    let guide: CourseGuide
+    var focus: UUID?
+
+    var body: some View {
+        CourseRows(guide: guide, focus: focus) { step in
+            CourseChatLink(item: item, step: step).buttonStyle(ActionStyle())
+        } reading: { ref in
+            ReferenceLink(reference: ref, compact: true).frame(minHeight: 44)
+        } work: { entry in
+            NavigationLink(value: Destination.record(entry.id)) {
+                Label(MathLabel.plain(entry.title), systemImage: entry.kind.glyph)
+                    .font(.subheadline).multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+        }
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 14))
     }
 }
 

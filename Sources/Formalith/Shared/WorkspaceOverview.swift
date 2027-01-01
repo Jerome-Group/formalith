@@ -100,6 +100,7 @@ struct WorkspaceOverview {
     let goals: [Saved]
     let recent: [Saved]
     let materials: [Saved]
+    let courses: [UUID: CourseGuide]
     private let queue: [Suggestion]
     private let searchable: [Saved]
 
@@ -118,11 +119,23 @@ struct WorkspaceOverview {
         materials = work.filter { $0.kind != .goal }
         searchable = active.filter { $0.kind != .proposal && $0.kind != .relation }
         let ready = work.filter { state.conflicts[$0.id] == nil && state.waiting[$0.id] == nil }
+        goals = ready.filter { $0.kind == .goal }
+        let guides = goals.compactMap { goal in CourseGuide(goal, in: state).map { (goal.id, $0) } }
+        courses = Dictionary(uniqueKeysWithValues: guides)
+        var sequence: [UUID: Int] = [:]
+        for (_, guide) in guides {
+            let start = guide.rows.firstIndex(where: \.isCurrent) ?? 0
+            for row in guide.rows.dropFirst(start) + guide.rows.prefix(start) {
+                for item in row.exercises where sequence[item.id] == nil { sequence[item.id] = sequence.count }
+            }
+        }
         recent = Array(ready.lazy.filter {
             if let chat = $0.record.content.conversation { return !chat.turns.isEmpty }
+            if let exercise = $0.record.content.exercise, sequence[$0.id] != nil {
+                return !exercise.attempts.isEmpty || exercise.draft != nil
+            }
             return $0.kind != .goal
         }.prefix(4))
-        goals = ready.filter { $0.kind == .goal }
         var attempts = [Suggestion](), unclear = [Suggestion](), drafts = [Suggestion](), practice = [Suggestion]()
         for item in ready {
             switch item.record.content {
@@ -140,6 +153,9 @@ struct WorkspaceOverview {
                 drafts.append(Suggestion(item, "Review a draft", "doc.text.magnifyingglass"))
             default: break
             }
+        }
+        if !sequence.isEmpty {
+            practice.sort { sequence[$0.item.id, default: .max] < sequence[$1.item.id, default: .max] }
         }
         queue = attempts + unclear + drafts + practice
         var rows = [UUID: [Saved]]()
@@ -180,6 +196,9 @@ struct WorkspaceOverview {
         if let lastOpened, let item = searchable.first(where: { $0.id == lastOpened }),
            let previous = goals.first(where: { readings.includes(item, under: $0.id) }),
            previous.record.content.goal?.resumeStep != nil { return previous }
+        if let active = goals.compactMap({ item in
+            courses[item.id]?.current?.chat.map { (item, $0.date) }
+        }).max(by: { $0.1 < $1.1 }) { return active.0 }
         for stage in [Milestone.Stage.reading, .revisit, .next] {
             if let match = goals.first(where: { $0.record.content.goal?.resumeStep?.stage == stage }) { return match }
         }
@@ -202,14 +221,32 @@ struct WorkspaceOverview {
         let target: Reference
         let role: String
         var id: UUID { item.id }
+        var courseAction: String {
+            switch item.kind {
+            case .source: "Open reading"
+            case .note: "Study notes"
+            case .conversation: "Chat history"
+            default: item.record.displayTitle
+            }
+        }
     }
 
     func companions(of item: Saved, in state: LibraryState) -> [Companion] {
         guard let goal = item.record.content.goal else { return [] }
         let materials = self.materials.lazy.filter { $0.record.goals.contains(item.id) }
-        let reading = goal.resumeStep?.source ?? goal.primarySource.flatMap { state.current[$0]?.ref }
-        let study = goal.study.flatMap { state.current[$0] } ?? materials.first { $0.kind == .note }
-        let chat = materials.first { $0.record.content.conversation?.turns.isEmpty == false }
+        let reading: Reference?
+        let study: Saved?
+        let chat: Saved?
+        if goal.kind == .course, !goal.path.isEmpty {
+            guard let row = courses[item.id]?.current else { return [] }
+            reading = row.step.source
+            study = row.note
+            chat = row.chat
+        } else {
+            reading = goal.resumeStep?.source ?? goal.primarySource.flatMap { state.current[$0]?.ref }
+            study = goal.study.flatMap { state.current[$0] } ?? materials.first { $0.kind == .note }
+            chat = materials.first { $0.record.content.conversation?.turns.isEmpty == false }
+        }
         var seen = Set<UUID>()
         let links: [(String, Reference?)] = [("Reading", reading), ("Note", study?.ref), ("Chat", chat?.ref)]
         return links.compactMap { role, target in

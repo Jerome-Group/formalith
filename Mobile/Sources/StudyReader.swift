@@ -6,8 +6,17 @@ struct StudyArticle: Equatable, Encodable {
     let subtitle: String?
     let record: UUID
     let revision: String
+    let lastQuestion: UUID?
 
-    var placeKey: String { "studyPlace." + record.uuidString }
+    var placeKey: String {
+        let key = "studyPlace." + record.uuidString
+        #if DEBUG && targetEnvironment(simulator)
+        if let run = ProcessInfo.processInfo.environment["FORMALITH_TEST_RUN"].flatMap(UUID.init(uuidString:)) {
+            return run.uuidString + "." + key
+        }
+        #endif
+        return key
+    }
 }
 
 @MainActor @Observable
@@ -88,7 +97,10 @@ struct StudyReader: View {
     private var article: StudyArticle {
         let title: String? = saved.kind == .conversation ? nil : saved.title
         let version = isHistory ? "Saved version · " + saved.date.formatted(date: .abbreviated, time: .shortened) : nil
-        return StudyArticle(heading: title, subtitle: version, record: saved.id, revision: saved.revision)
+        let chat = saved.record.content.conversation
+        let course = chat?.origin.flatMap { workspace.overview.courses[$0.record] }
+        let last = !isHistory && course != nil ? chat?.turns.last?.id : nil
+        return StudyArticle(heading: title, subtitle: version, record: saved.id, revision: saved.revision, lastQuestion: last)
     }
 
     private var parts: [MathPart] {

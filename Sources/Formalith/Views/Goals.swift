@@ -6,6 +6,7 @@ struct GoalPage: View {
     @Binding var goal: Goal
     @State private var section = "Overview"
     @State private var editing: UUID?
+    @State private var more = false
     @State private var newStep = ""
     private var sources: [Saved] { GoalMaterials(item, in: desk.state).sources }
     private var reviews: [ReviewStep] { desk.state.reviewSteps.filter { desk.state.current[$0.note]?.record.goals.contains(item.id) == true } }
@@ -66,7 +67,9 @@ struct GoalPage: View {
     }
 
     private var overview: some View {
-        Group {
+        let guide = desk.overview.courses[item.id]
+        let other = work.filter { guide == nil || (guide?.represented.contains($0.id) != true && $0.id != goal.syllabus?.record) }
+        return Group {
             if goal.objective.isEmpty {
                 LabeledText("Objective", $goal.objective, "What are you trying to understand or prove?", lines: 2)
             } else {
@@ -74,7 +77,7 @@ struct GoalPage: View {
             }
             if let first = item.resumeStep(in: desk.state) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(first.stage.rawValue).subhead()
+                    Text(guide?.current?.label ?? first.stage.rawValue).subhead()
                     Text(mathLabel: first.title).serif(19)
                     if !first.reason.isEmpty { Text(first.reason).lineSpacing(3) }
                     HStack {
@@ -83,10 +86,17 @@ struct GoalPage: View {
                         teach(first)
                         Button("View path") { section = "Path" }
                     }
-                    exercises(ReadingExercises(desk.state, goal: item.id).at(first.source))
+                    if guide == nil { exercises(ReadingExercises(desk.state, goal: item.id).at(first.source)) }
                 }.padding(15).frame(maxWidth: .infinity, alignment: .leading).background(Color.chalk, in: RoundedRectangle(cornerRadius: 9))
             } else if goal.path.isEmpty {
                 Button("Build a reading path") { section = "Path" }
+            }
+            if let guide {
+                VStack(alignment: .leading, spacing: 10) {
+                    SectionTitle("Course outline", guide.rows.count)
+                    Text(guide.summary).foregroundStyle(.secondary).monospacedDigit()
+                    MacCourseRows(guide: guide, item: item)
+                }
             }
             if !goal.questions.isEmpty {
                 SectionTitle("Open questions")
@@ -98,16 +108,21 @@ struct GoalPage: View {
                 ForEach(children) { child in EntryRow(item: child, detail: child.record.text) }
             }
             HStack {
-                SectionTitle("Work in this goal")
+                SectionTitle(guide == nil ? "Work in this goal" : "Other materials", other.count)
                 Spacer()
                 Button("Import…") { desk.chooseImport() }
                 NewMenu(kinds: [.note, .exercise, .manuscript, .lean, .notebook, .python, .sage])
             }
-            if work.isEmpty { Empty("Bring in your material", "Import a paper or start a note. You can use a source in more than one goal.", symbol: "books.vertical") }
+            if work.isEmpty && guide == nil { Empty("Bring in your material", "Import a paper or start a note. You can use a source in more than one goal.", symbol: "books.vertical") }
+            if let syllabus = goal.syllabus, guide != nil { ReferenceButton(ref: syllabus, title: "Syllabus") }
             LazyVStack(spacing: 0) {
-                ForEach(work) { entry in
+                ForEach(other.prefix(guide == nil || more ? other.count : 5)) { entry in
                     EntryRow(item: entry, detail: entry.id == goal.primarySource ? "Main reference" : entry.kind.label, showDate: true)
                     Divider()
+                }
+                if guide != nil && other.count > 5 {
+                    Button(more ? "Show less" : "Show all \(other.count) materials") { more.toggle() }
+                        .buttonStyle(.link).padding(.top, 10)
                 }
             }
         }
@@ -199,7 +214,10 @@ struct GoalPage: View {
                         Spacer()
                         Menu {
                             ForEach(Milestone.Stage.allCases, id: \.self) { stage in Button(stage.rawValue) { change(step.id) { $0.stage = stage } } }
-                        } label: { Badge(step.stage.rawValue, step.stage == .revisit ? .rust : .jade) }
+                        } label: {
+                            let later = step.stage == .next && desk.overview.courses[item.id].map { $0.current?.id != step.id } == true
+                            Badge(later ? "Planned" : step.stage.rawValue, step.stage == .revisit ? .rust : .jade)
+                        }
                             .menuStyle(.borderlessButton).fixedSize()
                         Menu {
                             Button("Edit step") { editing = step.id }
@@ -415,6 +433,25 @@ struct SubjectPage: View {
         desk.perform("Load MSC2020") { _ in
             defer { loading = false }
             catalog = try await MSCCatalog.load()
+        }
+    }
+}
+
+struct MacCourseRows: View {
+    @EnvironmentObject private var desk: Desk
+    let guide: CourseGuide
+    let item: Saved
+
+    var body: some View {
+        CourseRows(guide: guide) { step in
+            CourseChatButton(item: item, step: step).buttonStyle(ActionStyle())
+        } reading: { ref in
+            ReferenceButton(ref: ref)
+        } work: { entry in
+            Button { desk.follow(entry.ref, in: item.id) } label: {
+                Label(MathLabel.plain(entry.title), systemImage: entry.kind.symbol)
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+            }.buttonStyle(.link)
         }
     }
 }

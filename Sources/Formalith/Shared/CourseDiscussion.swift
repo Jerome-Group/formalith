@@ -14,6 +14,26 @@ struct CourseDiscussion {
     let record: Record
 
     init(goal: UUID, step id: UUID, in state: LibraryState) throws {
+        try self.init(goal: goal, step: id, in: state, candidates: nil)
+    }
+
+    static func chats(for item: Saved, in state: LibraryState) -> [UUID: Saved] {
+        guard let course = item.record.content.goal, course.kind == .course else { return [:] }
+        var candidates: [UUID: [Saved]] = [:]
+        for entry in state.current.values {
+            guard let origin = entry.record.content.conversation?.origin,
+                  origin.record == item.id, let step = origin.block else { continue }
+            candidates[step, default: []].append(entry)
+        }
+        var chats: [UUID: Saved] = [:]
+        for step in course.path {
+            chats[step.id] = try? Self(goal: item.id, step: step.id, in: state,
+                                       candidates: candidates[step.id] ?? []).existing
+        }
+        return chats
+    }
+
+    private init(goal: UUID, step id: UUID, in state: LibraryState, candidates: [Saved]?) throws {
         guard let item = state.current[goal], !item.record.archived,
               let course = item.record.content.goal, course.kind == .course,
               let step = course.path.first(where: { $0.id == id }) else {
@@ -39,7 +59,7 @@ struct CourseDiscussion {
             key = key.derived("replacement")
         }
         try check(key)
-        if let chat = state.current[key] ?? state.current.values.filter(matches).max(by: {
+        if let chat = state.current[key] ?? (candidates?.filter(matches) ?? state.current.values.filter(matches)).max(by: {
             $0.date == $1.date ? $0.id.uuidString < $1.id.uuidString : $0.date < $1.date
         }) {
             try check(chat.id)

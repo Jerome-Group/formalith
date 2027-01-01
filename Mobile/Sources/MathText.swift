@@ -570,6 +570,8 @@ private struct MathWeb: UIViewRepresentable {
                 if anchor == nil, let place = UserDefaults.standard.dictionary(forKey: article.placeKey),
                    place["revision"] as? String == article.revision {
                     layout["place"] = place
+                } else if anchor == nil, let question = article.lastQuestion {
+                    layout["place"] = ["id": question.uuidString, "fraction": 0]
                 }
             }
             web.callAsyncJavaScript("""
