@@ -112,7 +112,7 @@ struct EarlierPanel: View {
                             MathPaper(turn.question)
                             Divider()
                             Text(turn.provider.nonempty ?? "Agent").subhead()
-                            MathPaper(turn.answer, reading: true, links: turn.inlineLinks)
+                            MathPaper(turn.reviewedAnswer, reading: true, links: turn.inlineLinks)
                         }
                     } else if !json, let blocks = version.record.content.note?.blocks {
                         MathPaper(sections: blocks.map(PaperSection.init),

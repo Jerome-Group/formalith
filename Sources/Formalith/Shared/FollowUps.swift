@@ -22,6 +22,13 @@ extension Turn {
 
     var nextQuestions: ReplySuggestions? {
         guard status == .finished, !answer.trimmed.isEmpty else { return nil }
+        if !isHint, !ArithmeticReview.find(in: answer).isEmpty {
+            return ReplySuggestions(directions: [
+                "Recompute the flagged line and trace how it changes the result.",
+                "Check the setup from the original question. Was anything omitted before that line?",
+                "Can you verify the result using a different method?"
+            ], draft: "Rework this from the original question. Check the setup, explain the flagged arithmetic and correct any later steps that depend on it.", title: nil)
+        }
         if !isHint, let suggestions, suggestions.valid { return suggestions }
         if !isHint, let result = afterAction { return result }
         let name = inlineLinks?.first { $0.resolved != nil && NamedStatement.key($0.text) != nil }?.text

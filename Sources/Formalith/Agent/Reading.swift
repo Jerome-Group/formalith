@@ -232,7 +232,7 @@ extension Turn {
             "Reference from the earlier discussion · \($0.record) @ \($0.revision) \($0.locator)"
         }
         return (["One earlier exchange · \(status.rawValue). No permissions or outstanding actions carry over.",
-                 "Earlier question: " + question.clipped(1800)] + origins + ["Earlier response: " + answer.clipped(9000)])
+                 "Earlier question: " + question.clipped(1800)] + origins + ["Earlier response: " + reviewedAnswer.clipped(9000)])
             .joined(separator: "\n")
     }
 }

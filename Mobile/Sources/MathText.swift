@@ -57,7 +57,7 @@ struct MathPart: Encodable, Equatable {
 
     init(_ block: Block) {
         let unlabelled: [Block.Role] = [.paragraph, .heading, .equation, .code]
-        self.init(block.text, role: block.role, label: unlabelled.contains(block.role) ? nil : block.role.rawValue, id: block.id)
+        self.init(block.reviewedText, role: block.role, label: unlabelled.contains(block.role) ? nil : block.role.rawValue, id: block.id)
     }
 }
 

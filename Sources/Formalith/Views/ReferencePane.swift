@@ -41,7 +41,7 @@ struct ReferencePane: View {
             ForEach(turns) { turn in
                 if let sketch = turn.sketch { SketchLink(reference: sketch) }
                 MathPaper(turn.question, size: size).tableSurface()
-                MathPaper(turn.answer, size: size, reading: true, lesson: true, links: turn.inlineLinks)
+                MathPaper(turn.reviewedAnswer, size: size, reading: true, lesson: true, links: turn.inlineLinks)
                 Divider()
             }
         case .note(let note):

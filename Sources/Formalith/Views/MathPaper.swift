@@ -10,7 +10,7 @@ struct PaperSection: Equatable {
 
 extension PaperSection {
     init(_ block: Block) {
-        self.init(key: block.id, source: block.text.isEmpty ? "_Empty section_" : block.text, links: block.inlineLinks,
+        self.init(key: block.id, source: block.text.isEmpty ? "_Empty section_" : block.reviewedText, links: block.inlineLinks,
                   role: block.text.isEmpty ? nil : block.role)
     }
 }

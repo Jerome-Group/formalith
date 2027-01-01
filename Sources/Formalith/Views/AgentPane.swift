@@ -161,7 +161,10 @@ struct AgentPane: View {
                 }
             }
         }
-        .onChange(of: desk.activeChat) { _, _ in contents = nil; replyFromContents = nil }
+        .onChange(of: desk.activeChat) { _, chat in
+            contents = nil
+            if replyFromContents?.record != chat { replyFromContents = nil }
+        }
         .onChange(of: follow) { _, following in
             if following, let replyFromContents { _ = desk.focusReply(nil, replacing: replyFromContents) }
         }
@@ -259,7 +262,7 @@ struct AgentPane: View {
             }
             .onChange(of: desk.location.anchor, initial: true) { _, anchor in
                 guard let anchor, anchor.record == desk.activeChat, let turn = anchor.block else { return }
-                if let old = replyFromContents { replyFromContents = desk.focusReply(turn, replacing: old) }
+                replyFromContents = desk.focusReply(turn, replacing: replyFromContents)
                 read(from: turn)
             }
             .onChange(of: turns.last?.id) { _, _ in if follow { reader.scrollTo("tail", anchor: .bottom) } }
@@ -712,7 +715,7 @@ private struct TurnView: View {
                 if !delta.isEmpty { MathPaper(delta, size: chatSize, lesson: true) }
             } else {
                 if !turn.answer.isEmpty {
-                    MathPaper(turn.answer, size: chatSize, lesson: true, links: turn.inlineLinks) { _, selection, action in
+                    MathPaper(turn.reviewedAnswer, size: chatSize, lesson: true, links: turn.inlineLinks) { _, selection, action in
                         guard let chat = desk.chat, !selection.isEmpty else { desk.highlight = nil; return }
                         desk.selectPassage(chat.reference(block: turn.id, quote: selection), action: action)
                     }

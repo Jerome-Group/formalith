@@ -212,7 +212,7 @@ struct Session: Sendable {
                 annotation.turn = turn.id
                 annotation.reply = final.reference(block: turn.id)
                 annotation.settled = false
-                annotation.answer = Self.summary(turn.answer)
+                annotation.answer = Self.summary(turn.reviewedAnswer)
                 var record = original.record
                 record.content = .annotation(annotation)
                 do {
