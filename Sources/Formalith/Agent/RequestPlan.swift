@@ -81,11 +81,12 @@ extension Question {
         let reading: Set<String> = ["search_workspace", "read_passage"]
         guard !workspaceChat, !options.literature, options.instructions.nonempty == nil, !allowsTool("bind_premise"),
               mode != .research, mode != .formalize, mode != .edit else { return nil }
-        var prompt = text.trimmed.lowercased()
+        var prompt = actionRequest.trimmed
         if mode == .teach || mode == .proof || mode == .hint {
             prompt = prompt.replacing(#/\b(?:give|write|show) (?:me )?(?:an? |the )?outline of (?:this |the )?(?:proof|solution)\b/#, with: "explain")
             if selection != nil {
-                prompt = prompt.replacing(#/\blink to (?:the |this |my )?(?:selected |attached )?exercise(?:[.?!]|$)/#, with: "cite the selection.")
+                prompt = prompt.replacing(#/\bstart with (?=why|what|how|explaining|defining|showing)/#, with: "explain ")
+                prompt = prompt.replacing(#/\b(?:exercise (?:bank|sheet|set)|(?:the|these|any) exercises)\b/#, with: "problems")
             }
         }
         if limitsExtras, prompt.contains(#/\b(?:create|write|make)\b.{0,35}\b(?:manuscript|latex|paper)\b/#),
@@ -121,6 +122,9 @@ extension Question {
                 lines.append("Organize this workspace. Use workspace_index for record IDs and revisions, read_passage for content and curate_record for filing. Use setting_catalog and change_setting for app preferences when available. Linked title snapshots are read-only.")
             }
             lines.append("Use the selection directly. Cite only inspected evidence. Attach the exact [[R1]], [[H1]] or [[T1]] key once at its claim, including in saved work. Narrow with :p2:s4 for PDF page 2 section 4 or :b2 for note block b2. Write plain labels like Lemma 6.1 [[R1:p9]]. The app makes the links. Never add a workspace URL, Markdown link, or record ID for these keys. The link previews the original statement. Quote it verbatim when asked for the statement or when introducing a definition that needs its exact wording. Never invent wording or keys. Omit unnecessary proofs and repeated document titles.")
+            if selection?.region != nil {
+                lines.append("Use the attached page images directly. Reread a page only if unclear. Group missing pages of the same PDF in one read_passage call.")
+            }
             if offered.contains("edit_text") {
                 lines.append("Read the exact target before replacing text. Keep unrelated sections. Proposals await review.")
             }

@@ -14,6 +14,7 @@ struct ContextAttention {
         var score = 0
         var matched = false
         var strong = false
+        var linked = false
         var reasons: [String] = []
         var block: UUID?
         var unit: UUID?
@@ -66,12 +67,14 @@ struct ContextAttention {
         case .relation(let link):
             matched.formUnion(termsIn(link.reason))
         case .exercise(let work):
+            if let source = work.source { anchored = samePassage(source) }
             matched.formUnion(termsIn(work.prompt))
         case .project(let project):
             if let ref = project.basis { anchored = samePassage(ref) }
             matched.formUnion(termsIn(project.proofTarget ?? ""))
         default: break
         }
+        result.linked = anchored
         result.matched = anchored || !matched.isEmpty
         result.strong = anchored || !header.isEmpty || matched.count > 1
         if anchored {
@@ -104,8 +107,22 @@ struct ContextAttention {
     private static func words(_ text: String) -> [String] {
         let prefix: Substring = text.prefix(16_000)
         let words: [Substring] = prefix.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber })
-        return words.filter { (3...50).contains($0.count) }.map { String($0) }
+        var result: [String] = []
+        var index = words.startIndex
+        while index < words.endIndex {
+            let word = words[index]
+            index += 1
+            if numbered.contains(word), index < words.endIndex, let n = Int(words[index]) {
+                result.append("\(word) \(n)")
+                index += 1
+            } else if (3...50).contains(word.count) {
+                result.append(String(word))
+            }
+        }
+        return result
     }
+
+    private static let numbered: Set<Substring> = ["lecture", "tutorial", "chapter", "week", "sheet"]
 
     private static let common = Set("the and but this that with for from are where which does what why how when used show explain could would please can you using help answer first step about point our have into not these give just there then here start understand need proof example each either before after short paragraph draft drafts current cite full exact reading second tell same words edits".split(separator: " ").map(String.init))
 }

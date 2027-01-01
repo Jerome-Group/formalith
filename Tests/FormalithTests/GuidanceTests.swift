@@ -131,6 +131,60 @@ final class GuidanceTests: XCTestCase {
             .assemble(in: library, state: library.read()))
     }
 
+    func testNumberedReadingRanksAboveGenericLectureMatches() {
+        let question = ContextAttention(question: "What did we use in lecture 7?", reading: nil)
+        func match(_ title: String) -> ContextAttention.Match {
+            question.match(Saved(record: Record(title: title, content: .source(Source())), revision: "r", date: .now, author: "Test"), in: nil)
+        }
+        XCTAssertTrue(match("Lecture 07 • Angles").strong)
+        XCTAssertFalse(match("Lecture 17 • Angles").matched)
+        XCTAssertFalse(match("Tutorial 7").matched)
+    }
+
+    func testPageLessonReachesLateStepsAndKeepsAttachedEvidence() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let lib = try Library(dir, create: true)
+        let id = UUID()
+        let units = (1...32).map { SourceUnit(title: "Topic \($0)", first: $0, last: $0) }
+        let book = try lib.save(Record(title: "Lecture text", content: .source(Source(pages: 32, units: units)), goals: [id]))
+        let steps = units.map { unit in
+            Milestone(title: "Explore topic \(unit.first)", reason: String(repeating: "Background. ", count: 12),
+                      source: book.reference(page: unit.first, unit: unit.id))
+        }
+        let selection = book.reference(page: 27, unit: units[26].id, quote: "Let G act on X.")
+        let block = Block(text: "Use left cosets", citations: [selection])
+        let note = try lib.save(Record(title: "Conventions", content: .note(Note(blocks: [block])), goals: [id]))
+        let extra = try lib.save(Record(title: "Attachment", content: .note(Note(blocks: [Block(text: "Extra condition")]))))
+        for n in 1...12 {
+            _ = try lib.save(Record(title: "Lecture on lifts \(n)", content: .source(Source(pages: 2)), goals: [id]))
+        }
+        let excluded = try lib.save(Record(title: "Private lecture on lifts", content: .source(Source(pages: 1)), goals: [id]))
+        let goal = Goal(objective: "Study symmetries", notation: "Act on the left.", path: steps, guidance: "Keep one example.")
+        _ = try lib.save(Record(id: id, title: "Actions", content: .goal(goal)))
+        var request = ContextRequest(goal: id, selection: selection, additional: [extra.id], excluded: [excluded.id],
+                                     question: "Explain the lifts on this lecture page.", fullWorkspace: true)
+        let state = try lib.read()
+        let context = try request.assemble(in: lib, state: state)
+        XCTAssertEqual(context.selection, selection)
+        XCTAssertTrue(context.text.contains("Act on the left."))
+        XCTAssertTrue(context.text.contains("Keep one example."))
+        XCTAssertTrue(context.text.contains("Explore topic 27"))
+        XCTAssertFalse(context.text.contains("Explore topic 1 ·"))
+        XCTAssertFalse(context.text.contains("Topic 1\n"))
+        XCTAssertTrue(context.text.contains("Use left cosets"))
+        XCTAssertTrue(context.text.contains("Extra condition"))
+        XCTAssertEqual(context.revisions[note.id], note.revision)
+        XCTAssertNil(context.revisions[excluded.id])
+        XCTAssertLessThanOrEqual(context.excerpts.filter { $0.title.hasPrefix("Lecture on lifts") }.count, 3)
+        XCTAssertGreaterThanOrEqual(context.omitted, 9)
+        request.question = "Review my whole study plan and outline the chapters."
+        let plan = try request.assemble(in: lib, state: state)
+        XCTAssertTrue(plan.text.contains("Explore topic 1 ·"))
+        XCTAssertTrue(plan.text.contains("Explore topic 8 ·"))
+        XCTAssertGreaterThan(plan.text.count, context.text.count)
+    }
+
     func testReadingUsesSelectedEditionAndPassageSpecificCorrection() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }

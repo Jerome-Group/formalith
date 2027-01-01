@@ -25,7 +25,7 @@ struct ContextManifest: Codable, Sendable {
     var inventory: String?
     var inventoryRecords: [UUID]?
     var linkedWorkspaces: [WorkspaceBrief]?
-    var policyVersion: Int? = 11
+    var policyVersion: Int? = 12
     var textDigest: String?
     var citations: [Citation]?
 
@@ -115,6 +115,11 @@ extension LibraryState {
         let attention = ContextAttention(question: request.question, reading: selected)
         let primary = goal.flatMap { current[$0]?.record.content.goal?.primarySource }
         let focused = request.fullWorkspace && !request.question.isEmpty
+        let pageFocus = selected.flatMap { ref -> Reference? in
+            guard focused, ref.page != nil, current[ref.record]?.kind == .source, manifest.inventory == nil,
+                  !request.question.lowercased().contains(#/\b(?:plan|roadmap|syllabus|outline|whole|entire|all (?:the )?(?:lectures|sources|steps|readings|chapters)|compare (?:the )?(?:two )?(?:lectures|sources|chapters|editions))\b/#) else { return nil }
+            return ref
+        }
         let ranked = eligible.compactMap { item -> (Saved, ContextAttention.Match, Bool)? in
             var value = attention.match(item, in: goal)
             let other = item.id != goal && item.id != selected?.record && !additional.contains(item.id) &&
@@ -134,9 +139,15 @@ extension LibraryState {
         }
         var nearby = 0
         var background = 0
+        var related = 0
         for (item, relevance, other) in ranked.sorted(by: { $0.1.score > $1.1.score }) {
             let attached = selected?.record == item.id || additional.contains(item.id) || item.id == goal
-            let secondary = !attached && !relevance.matched && reviews[item.id] == nil && item.id != study?.id && item.id != primary
+            let optional = !attached && reviews[item.id] == nil && item.id != study?.id && item.id != primary
+            let secondary = optional && !relevance.matched
+            if pageFocus != nil && optional && !relevance.linked {
+                guard related < 3 else { manifest.omitted += 1; continue }
+                related += 1
+            }
             if other { nearby += 1 }
             if secondary { background += 1 }
             if focused && (nearby > 3 && other || background > 1 && secondary) { manifest.omitted += 1; continue }
@@ -183,9 +194,7 @@ extension LibraryState {
                 if let syllabus = g.syllabus {
                     text += "\nSyllabus · \(g.syllabusUse?.nonempty ?? "Optional reference"). Use only for this purpose. \(passage(syllabus, length: 260))"
                 }
-                let steps = g.path.enumerated().filter { $0.element.stage != .done }
-                let groups = [[Milestone.Stage.revisit, .reading], [.next], [.discussed]]
-                for (index, step) in groups.flatMap({ stages in steps.filter { stages.contains($0.element.stage) } }) {
+                for (index, step) in g.readingSteps(near: pageFocus) {
                     if text.count >= budget { break }
                     text += "\nStep \(index + 1) · \(step.stage.rawValue) · \(step.id) · \(step.title) · \(step.reason)"
                     if let source = step.source { text += " (\(passage(source, length: 150)))" }
@@ -254,9 +263,17 @@ extension LibraryState {
                     text += "\nMatching unit: \(unit.title), \(unit.label)"
                     if ref.unit == nil { ref.unit = unit.id; ref.page = unit.first }
                 }
-                if !source.units.isEmpty { text += "\nOutline (PDF pages, in source order):" }
-                for unit in source.units.prefix(24) {
-                    text += "\n\(unit.label) · \(unit.title)"
+                if let pageFocus, !additional.contains(item.id) {
+                    if item.id == pageFocus.record, let page = pageFocus.page {
+                        for unit in source.units.lazy.filter({ $0.first <= page && page <= $0.last && $0.id != ref.unit }).prefix(4) {
+                            text += "\nOn this page: \(unit.title), \(unit.label)"
+                        }
+                    }
+                } else if !source.units.isEmpty {
+                    text += "\nOutline (PDF pages, in source order):"
+                    for unit in source.units.prefix(24) {
+                        text += "\n\(unit.label) · \(unit.title)"
+                    }
                 }
             case .relation(let link):
                 text = "\(link.tentative ? "Tentative link" : "Link") from \(link.from.record) to \(link.to.record) · \(link.kind.rawValue) · \(link.reason)"
@@ -303,6 +320,29 @@ extension LibraryState {
             }
             remaining -= excerpt.text.count + 150
         }
+    }
+}
+
+private extension Goal {
+    func readingSteps(near reading: Reference?) -> [(offset: Int, element: Milestone)] {
+        let steps = path.enumerated().filter { $0.element.stage != .done }
+        let groups = [[Milestone.Stage.revisit, .reading], [.next], [.discussed]]
+        let ordered = groups.flatMap { stages in steps.filter { stages.contains($0.element.stage) } }
+        guard let reading, let page = reading.page else { return ordered }
+
+        func distance(_ step: Milestone) -> Int? {
+            ([step.source].compactMap { $0 } + (step.companions ?? [])).compactMap { ref -> Int? in
+                guard ref.record == reading.record, ref.revision == reading.revision ||
+                        (ref.sourceDigest != nil && ref.sourceDigest == reading.sourceDigest) else { return nil }
+                if let unit = ref.unit, unit == reading.unit, ref.page == nil { return 0 }
+                guard let start = ref.page, start > 0, start <= page else { return nil }
+                return page - start
+            }.min()
+        }
+
+        let closest = ordered.compactMap { step in distance(step.element).map { ($0, step) } }
+            .sorted { $0.0 < $1.0 }
+        return closest.isEmpty ? Array(ordered.prefix(2)) : closest.prefix(2).map(\.1)
     }
 }
 

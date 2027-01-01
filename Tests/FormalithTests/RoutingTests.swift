@@ -84,6 +84,25 @@ final class RoutingTests: XCTestCase {
         XCTAssertNil(question(filing, workspace: false).chore)
     }
 
+    func testCitingTheOpenPageDoesNotAdvertiseWorkspaceWrites() {
+        func tools(_ text: String) -> Set<String> {
+            var request = question(text, mode: .teach, workspace: false)
+            request.selection = Reference(record: UUID(), revision: "edition", page: 14)
+            return Set(request.offeredTools(preferences: false).map(\.name))
+        }
+        let reading: Set<String> = ["read_passage", "search_workspace", "calculate"]
+        XCTAssertEqual(tools("Start with why it matters. Explain the examples and any exercises. Link each key claim to its page."), reading)
+        XCTAssertEqual(tools("Show the proof and link back to the problem."), reading)
+        XCTAssertEqual(tools("Check the assumptions and link the relevant pages."), reading)
+        XCTAssertEqual(tools("Explain the derivation before the exercise bank."), reading)
+        XCTAssertTrue(tools("Link each result to its page and save one note.").contains("save_note"))
+        XCTAssertTrue(tools("Explain the idea and give me two new exercises.").contains("save_exercise"))
+        XCTAssertTrue(tools("Link the two records. Add a reading to my plan.").contains("organize_study"))
+        XCTAssertTrue(tools("Link this assumption to the proof as a dependency.").contains("bind_premise"))
+        XCTAssertTrue(tools("Link back to the problem as a premise.").contains("bind_premise"))
+        XCTAssertTrue(tools("Start with a Python notebook and run the code.").contains("run_project"))
+    }
+
     func testToolsMatchTheRequestAndStillRespectConsent() {
         func offers(_ text: String, _ mode: TutorMode = .teach) -> Set<String> {
             Set(question(text, mode: mode, workspace: false).offeredTools(preferences: false).map(\.name))
