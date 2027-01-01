@@ -152,7 +152,7 @@ struct ExercisePage: View {
                 DisclosureGroup(turn.mode.rawValue + " · " + turn.question.clipped(70)) {
                     VStack(alignment: .leading) {
                         Text("Agent · " + turn.status.rawValue).subhead()
-                        MathPaper(turn.answer, reading: true, links: turn.inlineLinks)
+                        MathPaper(turn.reviewedAnswer, reading: true, links: turn.inlineLinks)
                         ReferenceButton(ref: chat.reference(block: turn.id, quote: turn.question))
                     }
                 }

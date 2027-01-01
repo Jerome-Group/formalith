@@ -119,7 +119,7 @@ struct StudyReader: View {
             if chat.turns.isEmpty { return [MathPart("Choose Reply in chat to start asking questions.")] }
             let totals = isHistory ? nil : workspace.usage?.group(saved.id)?.totals
             return chat.turns.enumerated().map { index, turn in
-                var part = MathPart(turn.answer, label: "Question \(index + 1)", id: turn.id)
+                var part = MathPart(turn.reviewedAnswer, label: "Question \(index + 1)", id: turn.id)
                 part.question = turn.question
                 part.submittedExcerpt = turn.submittedExcerpt
                 if directions && !isHistory { part.directions = turn.nextQuestions?.directions }
@@ -166,7 +166,7 @@ struct StudyReader: View {
                         let lead = turn.replyLead(in: saved.record.content.conversation?.turns ?? [])
                         path.newConversation = RecordDraft(record: saved.record, base: saved.revision, prefill: lead + prompt)
                     } else {
-                        path.excerpt = ReadingExcerpt(saved, text: turn.answer, origin: saved.reference(block: id), prompt: prompt)
+                        path.excerpt = ReadingExcerpt(saved, text: turn.reviewedAnswer, origin: saved.reference(block: id), prompt: prompt)
                     }
                 }).background(Theme.card)
             }

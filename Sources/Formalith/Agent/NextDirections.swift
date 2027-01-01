@@ -9,7 +9,7 @@ struct NextDirections {
               !question.workspaceChat, question.allowsPredictions,
               [.discuss, .teach, .proof, .example, .research].contains(question.mode),
               turn.status == .finished, turn.suggestions == nil, turn.changes?.isEmpty != false,
-              turn.answer.count >= 240, turn.sketch == nil, !turn.isHint else { return nil }
+              turn.answer.count >= 240, turn.sketch == nil, !turn.isHint, ArithmeticReview.find(in: turn.answer).isEmpty else { return nil }
         let pick = MathProfile.routine
         func excerpt(_ text: String, _ limit: Int) -> String {
             text.clipped(limit).replacing(#/\[\[[RHT]\d[^\]\n]{0,60}\]\]/#, with: "")

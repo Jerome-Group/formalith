@@ -24,7 +24,7 @@ extension Desk {
         focusAgent()
     }
 
-    /// Only an explicit jump from Contents can change the focus of an empty composer.
+    /// Explicit jumps from Contents or a saved exchange link can focus an empty composer.
     func focusReply(_ id: UUID?, replacing previous: Reference? = nil) -> Reference? {
         guard let chat, let turns = chat.record.content.conversation?.turns, composer.isEmpty,
               preparedQuestion == nil, retryOf == nil, replyingTo == nil, extraContext.isEmpty,

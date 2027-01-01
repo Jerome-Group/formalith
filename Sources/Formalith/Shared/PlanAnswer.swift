@@ -20,7 +20,7 @@ struct PlanPrompt: Sendable {
             var turn = history[position]
             let limit = focused.contains(position) ? 22_000 / focused.count : available
             turn.question = DiscussionHistory.excerpt(turn.question, bytes: limit / 3)
-            turn.answer = DiscussionHistory.excerpt(turn.answer, bytes: limit - turn.question.utf8.count)
+            turn.answer = DiscussionHistory.excerpt(turn.reviewedAnswer, bytes: limit - turn.question.utf8.count)
             available -= turn.question.utf8.count + turn.answer.utf8.count
             result.append((position, turn))
         }

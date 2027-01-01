@@ -94,7 +94,7 @@ struct AskOnMac: View {
 
     private func follow(_ prompt: String, after exchange: Exchange) {
         question += (question.isEmpty ? "" : "\n") + prompt
-        passage = exchange.turn.answer
+        passage = exchange.turn.reviewedAnswer
         replyingTo = exchange.id
         focus = .question
     }
@@ -301,7 +301,7 @@ struct AskOnMac: View {
             if let page = exchange.sketch?.record.content.note?.sketch {
                 MobileSketchImage(sketch: page).frame(maxHeight: 180)
             }
-            MathText(parts: [MathPart(lesson: exchange.turn.answer)])
+            MathText(parts: [MathPart(lesson: exchange.turn.reviewedAnswer)])
             Subtitle([exchange.turn.provider, exchange.answer.effort].compactMap { $0 }.joined(separator: " · "))
             if let value = exchange.answer.usage { CostDisclosure(value: value, saved: exchange.turn.usage != nil) }
             if directions, let options = exchange.turn.nextQuestions {

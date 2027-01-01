@@ -268,6 +268,9 @@ function mathBlock(text, role) {
     for (const paragraph of body.querySelectorAll(":scope > p")) {
         styleStatement(paragraph, named && paragraph === body.firstElementChild ? role : null);
     }
+    if (text.startsWith("> **Arithmetic check**")) {
+        body.querySelector(":scope > blockquote")?.classList.add("arithmetic-check");
+    }
     keepPunctuationWithMath(body);
     return body;
 }

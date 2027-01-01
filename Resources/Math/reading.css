@@ -63,6 +63,11 @@ main .lesson .prose :is(h1,h2) { font-size: 1.26em; }
   background: var(--wash); margin: 1em 0; padding: .65em .95em; color: inherit; font-style: normal;
 }
 .lesson .statement-name { color: var(--topic); font: 650 .92em/1.42 -apple-system, sans-serif; }
+main :is(section, .lesson) .prose blockquote.arithmetic-check {
+  border-inline-start: 3px solid #c38926; background: color-mix(in srgb, #c38926 11%, transparent);
+  padding: .65em .95em; color: inherit; font-style: normal; border-radius: 0 8px 8px 0;
+}
+.arithmetic-check strong { font: 620 .94em/1.55 -apple-system, sans-serif; }
 .lesson .prose blockquote > :first-child { margin-top: 0; }
 .lesson .prose blockquote > :last-child { margin-bottom: 0; }
 .lesson .prose > .katex-display { margin-block: .8em; padding-block: .5em; }

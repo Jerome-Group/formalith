@@ -70,7 +70,7 @@ struct ReadingCopy {
     }
 
     mutating func answer(_ turn: Turn) -> String {
-        resolve(turn.answer, links: turn.inlineLinks ?? [])
+        resolve(turn.reviewedAnswer, links: turn.inlineLinks ?? [])
     }
 
     mutating func text(_ block: Block) -> String {

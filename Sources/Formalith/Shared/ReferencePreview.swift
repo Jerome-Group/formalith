@@ -110,7 +110,7 @@ struct ReferencePreview: Sendable {
             }
         } else if let dialogue = saved.record.content.conversation,
                   let turn = ref.block.map({ id in dialogue.turns.first { $0.id == id } }) ?? dialogue.turns.last {
-            excerpt = [turn.question, turn.answer].joined(separator: "\n\n")
+            excerpt = [turn.question, turn.reviewedAnswer].joined(separator: "\n\n")
         } else if let file = ref.file, let text = saved.record.content.project?.files[file]?.text {
             let start = max(0, (ref.line ?? 1) - 1)
             excerpt = text.components(separatedBy: "\n").dropFirst(start).prefix(12).joined(separator: "\n")

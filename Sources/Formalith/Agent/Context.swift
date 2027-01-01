@@ -238,7 +238,7 @@ extension LibraryState {
                         text += "b\(number) \(block.role.rawValue) [\(block.author)] · see selected evidence above.\n"
                         continue
                     }
-                    var body = block.text
+                    var body = block.reviewedText
                     var mentioned = Set<Int>()
                     for link in block.inlineLinks ?? [] where link.text.hasPrefix("[[") {
                         let prior = link.resolved.flatMap { cited[$0] }

@@ -72,7 +72,7 @@ extension ContextManifest {
             let prompt = DiscussionHistory.excerpt(turn.question, bytes: min(1_200, room / 3))
             let space = room - prompt.utf8.count
             let length = focused ? space : min(4_000, space)
-            var reply = DiscussionHistory.excerpt(turn.answer, bytes: length)
+            var reply = DiscussionHistory.excerpt(turn.reviewedAnswer, bytes: length)
             if !focused && reply.count > 100 && material.contains(reply) { reply = "Already included in the study record." }
             else {
                 for link in turn.inlineLinks ?? [] where link.text.hasPrefix("[[") {
